@@ -4,6 +4,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { NotificationController } from '@/controllers/notification.controller';
 import { TBNotification } from '@/entities/notifications.entity';
+import { TBUserDeviceToken } from '@/entities/user_device_token.entity';
 import { NotificationRepository } from '@/repositories/notification.repository';
 import { NotificationService } from '@/services/notification.service';
 
@@ -16,7 +17,7 @@ import { NotificationService } from '@/services/notification.service';
         secret: configService.getOrThrow<string>('JWT_ACCESS_SECRET'),
       }),
     }),
-    TypeOrmModule.forFeature([TBNotification]),
+    TypeOrmModule.forFeature([TBNotification, TBUserDeviceToken]),
   ],
   controllers: [NotificationController],
   providers: [NotificationService, NotificationRepository],

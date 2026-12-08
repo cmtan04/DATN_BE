@@ -1,8 +1,15 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { NotificationResponseDto } from '@/dtos/notification.dto';
+import {
+  DeviceTokenResponseDto,
+  NotificationResponseDto,
+} from '@/dtos/notification.dto';
 import { TBNotification } from '@/entities/notifications.entity';
+import {
+  DevicePlatform,
+  TBUserDeviceToken,
+} from '@/entities/user_device_token.entity';
 
 export interface CreateNotificationData {
   userId: number;
@@ -10,10 +17,19 @@ export interface CreateNotificationData {
   message: string;
 }
 
+export interface UpsertDeviceTokenData {
+  userId: number;
+  token: string;
+  platform: DevicePlatform;
+}
+
 @Injectable()
 export class NotificationRepository {
   @InjectRepository(TBNotification)
   private readonly notification: Repository<TBNotification>;
+
+  @InjectRepository(TBUserDeviceToken)
+  private readonly deviceToken: Repository<TBUserDeviceToken>;
 
   public async createMany(
     items: CreateNotificationData[],
@@ -46,6 +62,34 @@ export class NotificationRepository {
 
   public async markRead(id: number): Promise<void> {
     await this.notification.update(id, { isRead: true });
+  }
+
+  public async upsertDeviceToken(
+    data: UpsertDeviceTokenData,
+  ): Promise<DeviceTokenResponseDto> {
+    const existing = await this.deviceToken.findOne({
+      where: { token: data.token },
+      withDeleted: true,
+    });
+
+    const entity = existing
+      ? Object.assign(existing, {
+          userId: data.userId,
+          platform: data.platform,
+          deletedAt: undefined,
+        })
+      : this.deviceToken.create(data);
+
+    const saved = await this.deviceToken.save(entity);
+
+    return {
+      id: saved.id,
+      userId: saved.userId,
+      token: saved.token,
+      platform: saved.platform,
+      createdAt: saved.createdAt,
+      updatedAt: saved.updatedAt,
+    };
   }
 
   public mapResponse(notification: TBNotification): NotificationResponseDto {

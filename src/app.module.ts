@@ -4,6 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { dataSourceOptions } from './data-source';
 import { AuthModule } from './modules/auth.module';
 import { LocationModule } from './modules/location.module';
+import { LocationReviewModule } from './modules/location-review.module';
 import { UserModule } from './modules/user.module';
 import { AdminModule } from './modules/admin.module';
 import { NotificationModule } from './modules/notification.module';
@@ -41,6 +42,7 @@ import { OwnerModule } from './modules/owner.module';
 
     AuthModule,
     LocationModule,
+    LocationReviewModule,
     UserModule,
     AdminModule,
     OwnerModule,

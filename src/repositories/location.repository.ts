@@ -1,4 +1,5 @@
 import { CreateLocationRepositoryDto } from '@/dtos/location/createLocation.dto';
+import { UpdateLocationRequestDto } from '@/dtos/location/updateLocation.dto';
 import { AdminLocationListResponseDto } from '@/dtos/admin/location.dto';
 import {
   GetLocationsQueryDto,
@@ -16,7 +17,11 @@ import { TBLocationAddress } from '@/entities/location/location-address.entity';
 import { TBLocationType } from '@/entities/location/location_type.entity';
 import { TBLocation } from '@/entities/location/location.entity';
 import { TBLocationAvailability } from '@/entities/location_availability.entity';
-import { Injectable } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository, Brackets } from 'typeorm';
 import { TBLocationFavourite } from '@/entities/location/location_favourite.entity';
@@ -850,5 +855,47 @@ export class LocationRepository {
         totalPages: Math.ceil(total / filter.limit),
       },
     };
+  }
+
+  public async updateOwnerLocation(
+    locationId: number,
+    ownerId: number,
+    payload: UpdateLocationRequestDto,
+  ): Promise<TBLocation> {
+    const location = await this.location.findOne({
+      where: { id: locationId },
+    });
+
+    if (!location) {
+      throw new NotFoundException('Khong tim thay dia diem');
+    }
+
+    if (location.ownerId !== ownerId) {
+      throw new ForbiddenException(
+        'Ban khong co quyen chinh sua dia diem nay',
+      );
+    }
+
+    const updatableFields: (keyof UpdateLocationRequestDto)[] = [
+      'name',
+      'description',
+      'price',
+      'priceUnit',
+      'hourlyPrice',
+      'nightlyPrice',
+      'minHours',
+      'bufferMinutes',
+      'area',
+      'quantity',
+    ];
+
+    for (const field of updatableFields) {
+      if (payload[field] !== undefined) {
+        (location as unknown as Record<string, unknown>)[field] =
+          payload[field];
+      }
+    }
+
+    return await this.location.save(location);
   }
 }

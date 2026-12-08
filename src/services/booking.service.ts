@@ -15,8 +15,14 @@ import {
   UserBookingItemDto,
   RawBookingData,
 } from '@/dtos/booking.dto';
-import { BookingStatus } from '@/assets/enum/payment.enum';
-import { getDateRange, formatDateString } from '@/utils/date.util';
+import { BookingStatus, BookingType } from '@/assets/enum/payment.enum';
+import {
+  calculateDurationHours,
+  formatDateString,
+  getDateRange,
+  getTouchedDateStrings,
+  resolveBookingWindow,
+} from '@/utils/date.util';
 import { generateCode } from '@/utils/nanoID.util';
 import { DataSource, EntityManager, FindOptionsWhere } from 'typeorm';
 import { TBLocation } from '@/entities/location/location.entity';
@@ -43,8 +49,11 @@ export class BookingService {
       (b: RawBookingData) => ({
         id: Number(b.id),
         bookingCode: String(b.bookingCode),
+        bookingType: b.bookingType ?? BookingType.NIGHTLY,
         startDate: b.startDate,
         endDate: b.endDate,
+        startTime: b.startTime ?? null,
+        endTime: b.endTime ?? null,
         roomNumber: Number(b.roomNumber),
         note: b.note,
         status: b.status,
@@ -55,6 +64,8 @@ export class BookingService {
           id: Number(b.locationId),
           name: String(b.locationName),
           price: Number(b.price),
+          hourlyPrice: b.hourlyPrice != null ? Number(b.hourlyPrice) : null,
+          nightlyPrice: b.nightlyPrice != null ? Number(b.nightlyPrice) : null,
           priceUnit: String(b.priceUnit),
           area: Number(b.area),
           address: String(b.fullAddress),
@@ -83,20 +94,64 @@ export class BookingService {
     userId: number,
     payload: CreateBookingRequestDto,
   ): Promise<CreateBookingResponseDto> {
-    const dates = getDateRange(payload.startDate, payload.endDate);
-    const dateStrings = dates.map((d) => formatDateString(d));
+    const window = resolveBookingWindow(payload);
 
     return this.dataSource.manager.transaction(
       async (transactionalEntityManager) => {
         const location = await transactionalEntityManager.findOne(TBLocation, {
           where: { id: payload.locationId },
-          select: { id: true, quantity: true },
+          select: {
+            id: true,
+            quantity: true,
+            price: true,
+            hourlyPrice: true,
+            nightlyPrice: true,
+            minHours: true,
+            bufferMinutes: true,
+          },
         });
 
         if (!location) {
           throw new NotFoundException('Địa điểm không tồn tại');
         }
+
+        if (window.bookingType === BookingType.HOURLY) {
+          if (location.hourlyPrice == null || Number(location.hourlyPrice) <= 0) {
+            throw new BadRequestException(
+              'Địa điểm này không hỗ trợ thuê theo giờ',
+            );
+          }
+          const durationHours = calculateDurationHours(
+            window.startTime,
+            window.endTime,
+          );
+          const minHours = Number(location.minHours ?? 1);
+          if (durationHours < minHours) {
+            throw new BadRequestException(
+              `Thời gian thuê theo giờ tối thiểu là ${minHours} giờ`,
+            );
+          }
+        } else {
+          const nightlyPrice = Number(location.nightlyPrice ?? location.price);
+          if (!Number.isFinite(nightlyPrice) || nightlyPrice <= 0) {
+            throw new BadRequestException(
+              'Địa điểm này không hỗ trợ thuê theo đêm',
+            );
+          }
+        }
+
         const maxQuantity = location.quantity ?? 0;
+        const bufferMinutes = Number(location.bufferMinutes ?? 0);
+        const dateStrings =
+          window.bookingType === BookingType.NIGHTLY
+            ? getDateRange(window.startDate, window.endDate).map((d) =>
+                formatDateString(d),
+              )
+            : getTouchedDateStrings(
+                window.startTime,
+                window.endTime,
+                bufferMinutes,
+              );
 
         await this.bookingRepository.seedLocationAvailabilities(
           transactionalEntityManager,
@@ -104,15 +159,45 @@ export class BookingService {
           dateStrings,
         );
 
-        await this.bookingRepository.updateAvailabilities(
+        await this.bookingRepository.lockLocationAvailabilities(
           transactionalEntityManager,
           payload.locationId,
           dateStrings,
-          payload.roomNumber,
-          maxQuantity,
         );
+
+        const availableRooms = await this.bookingRepository.getAvailableRooms(
+          payload.locationId,
+          window,
+          location,
+          transactionalEntityManager,
+        );
+
+        if (availableRooms < payload.roomNumber) {
+          throw new BadRequestException(
+            'Phòng đã hết trong khoảng thời gian này.',
+          );
+        }
+
+        if (window.bookingType === BookingType.NIGHTLY) {
+          await this.bookingRepository.updateAvailabilities(
+            transactionalEntityManager,
+            payload.locationId,
+            dateStrings,
+            payload.roomNumber,
+            maxQuantity,
+          );
+        }
+
         return await transactionalEntityManager.save(TBBooking, {
-          ...payload,
+          locationId: payload.locationId,
+          roomNumber: payload.roomNumber,
+          totalAmount: payload.totalAmount,
+          currency: payload.currency || 'vnd',
+          bookingType: window.bookingType,
+          startDate: window.startDate,
+          endDate: window.endDate,
+          startTime: window.startTime,
+          endTime: window.endTime,
           bookingCode: generateCode(),
           userId,
         });
@@ -123,11 +208,10 @@ export class BookingService {
   public async getAvailableRooms(
     payload: GetAvailableRoomsRequestDto,
   ): Promise<GetAvailableRoomsResponseDto> {
-    const dates: Date[] = getDateRange(payload.startDate, payload.endDate);
-    const dateStrings = dates.map((d) => formatDateString(d));
+    const window = resolveBookingWindow(payload);
     const availableRooms = await this.bookingRepository.getAvailableRooms(
       payload.locationId,
-      dateStrings,
+      window,
     );
     return {
       availableRooms,
@@ -172,6 +256,21 @@ export class BookingService {
       locationId,
       dateStrings,
       rooms,
+    );
+  }
+
+  public async restoreBookingAvailabilities(booking: TBBooking): Promise<void> {
+    if (booking.bookingType === BookingType.HOURLY) {
+      return;
+    }
+
+    const dateStrings = getDateRange(booking.startDate, booking.endDate).map(
+      (d) => formatDateString(d),
+    );
+    await this.bookingRepository.restoreAvailabilities(
+      booking.locationId,
+      dateStrings,
+      booking.roomNumber,
     );
   }
 

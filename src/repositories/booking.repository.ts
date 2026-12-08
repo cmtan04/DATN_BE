@@ -13,7 +13,15 @@ import {
   RawBookingData,
 } from '@/dtos/booking.dto';
 import { TBLocation } from '@/entities/location/location.entity';
-import { BookingStatus } from '@assets/enum/payment.enum';
+import { BookingStatus, BookingType } from '@assets/enum/payment.enum';
+import {
+  addMinutes,
+  formatDateString,
+  getDateRange,
+  getTouchedDateStrings,
+  resolveBookingWindow,
+  ResolvedBookingWindow,
+} from '@/utils/date.util';
 import { FindOptionsWhere } from 'typeorm';
 
 @Injectable()
@@ -34,6 +42,9 @@ export class BookingRepository {
     locationId: number,
     dateStrings: string[],
   ): Promise<void> {
+    if (dateStrings.length === 0) {
+      return;
+    }
     await manager
       .createQueryBuilder()
       .insert()
@@ -47,6 +58,208 @@ export class BookingRepository {
       )
       .orIgnore()
       .execute();
+  }
+
+  async lockLocationAvailabilities(
+    manager: EntityManager,
+    locationId: number,
+    dateStrings: string[],
+  ): Promise<TBLocationAvailability[]> {
+    if (dateStrings.length === 0) {
+      return [];
+    }
+    return await manager
+      .createQueryBuilder(TBLocationAvailability, 'availability')
+      .setLock('pessimistic_write')
+      .where('availability.locationId = :locationId', { locationId })
+      .andWhere('availability.date IN (:...dates)', { dates: dateStrings })
+      .orderBy('availability.date', 'ASC')
+      .getMany();
+  }
+
+  async findOverlappingActiveBookings(
+    locationId: number,
+    startTime: Date,
+    endTime: Date,
+    bufferMinutes = 0,
+    manager?: EntityManager,
+  ): Promise<TBBooking[]> {
+    const repo = manager
+      ? manager.getRepository(TBBooking)
+      : this.bookingRepository;
+
+    const reqStartMinusBuffer = addMinutes(startTime, -bufferMinutes);
+    const reqEndWithBuffer = addMinutes(endTime, bufferMinutes);
+
+    return await repo
+      .createQueryBuilder('booking')
+      .where('booking.locationId = :locationId', { locationId })
+      .andWhere('booking.status != :cancelledStatus', {
+        cancelledStatus: BookingStatus.CANCELLED,
+      })
+      .andWhere('booking.deletedAt IS NULL')
+      .andWhere(
+        "COALESCE(booking.startTime, TIMESTAMP(booking.startDate, '14:00:00')) < :reqEndWithBuffer",
+        { reqEndWithBuffer },
+      )
+      .andWhere(
+        "COALESCE(booking.endTime, TIMESTAMP(booking.endDate, '12:00:00')) > :reqStartMinusBuffer",
+        { reqStartMinusBuffer },
+      )
+      .getMany();
+  }
+
+  async findNightlyBookingsCoveringDates(
+    locationId: number,
+    dateStrings: string[],
+    manager?: EntityManager,
+  ): Promise<TBBooking[]> {
+    if (dateStrings.length === 0) {
+      return [];
+    }
+    const repo = manager
+      ? manager.getRepository(TBBooking)
+      : this.bookingRepository;
+
+    const sortedDates = [...dateStrings].sort();
+    const minDate = sortedDates[0];
+    const maxDate = sortedDates[sortedDates.length - 1];
+
+    return await repo
+      .createQueryBuilder('booking')
+      .where('booking.locationId = :locationId', { locationId })
+      .andWhere('booking.bookingType = :nightlyType', {
+        nightlyType: BookingType.NIGHTLY,
+      })
+      .andWhere('booking.status != :cancelledStatus', {
+        cancelledStatus: BookingStatus.CANCELLED,
+      })
+      .andWhere('booking.deletedAt IS NULL')
+      .andWhere('booking.startDate <= :maxDate', { maxDate })
+      .andWhere('booking.endDate > :minDate', { minDate })
+      .getMany();
+  }
+
+  /**
+   * Tính số phòng còn trống bằng thuật toán Sweep-Line trên các booking giao thoa
+   * kết hợp với phần bookedCount ngoại sinh (nếu có) trong tb_location_availability.
+   */
+  public computeAvailableRoomsFromData(params: {
+    maxQuantity: number;
+    requestStartTime: Date;
+    requestEndTime: Date;
+    bufferMinutes: number;
+    dateStrings: string[];
+    overlappingBookings: Pick<
+      TBBooking,
+      'startDate' | 'endDate' | 'startTime' | 'endTime' | 'roomNumber'
+    >[];
+    nightlyBookings: Pick<
+      TBBooking,
+      'startDate' | 'endDate' | 'roomNumber'
+    >[];
+    availabilities: Pick<TBLocationAvailability, 'date' | 'bookedCount'>[];
+  }): number {
+    const {
+      maxQuantity,
+      requestStartTime,
+      requestEndTime,
+      bufferMinutes,
+      dateStrings,
+      overlappingBookings,
+      nightlyBookings,
+      availabilities,
+    } = params;
+
+    if (maxQuantity <= 0) {
+      return 0;
+    }
+
+    const reqStartMs = requestStartTime.getTime();
+    const reqEndWithBufferMs = addMinutes(
+      requestEndTime,
+      bufferMinutes,
+    ).getTime();
+
+    const events: Array<{ time: number; delta: number }> = [];
+    for (const booking of overlappingBookings) {
+      const bStart = resolveBookingWindow({
+        bookingType: BookingType.HOURLY,
+        startTime:
+          booking.startTime ??
+          resolveBookingWindow({
+            bookingType: BookingType.NIGHTLY,
+            startDate: booking.startDate,
+            endDate: booking.endDate,
+          }).startTime,
+        endTime:
+          booking.endTime ??
+          resolveBookingWindow({
+            bookingType: BookingType.NIGHTLY,
+            startDate: booking.startDate,
+            endDate: booking.endDate,
+          }).endTime,
+      });
+
+      const bStartMs = bStart.startTime.getTime();
+      const bEndWithBufferMs = addMinutes(
+        bStart.endTime,
+        bufferMinutes,
+      ).getTime();
+
+      const overlapStart = Math.max(reqStartMs, bStartMs);
+      const overlapEnd = Math.min(reqEndWithBufferMs, bEndWithBufferMs);
+      if (overlapStart < overlapEnd) {
+        events.push({ time: overlapStart, delta: Number(booking.roomNumber) });
+        events.push({ time: overlapEnd, delta: -Number(booking.roomNumber) });
+      }
+    }
+
+    events.sort((a, b) => a.time - b.time || a.delta - b.delta);
+
+    let currentConcurrent = 0;
+    let peakFromBookings = 0;
+    for (const event of events) {
+      currentConcurrent += event.delta;
+      if (currentConcurrent > peakFromBookings) {
+        peakFromBookings = currentConcurrent;
+      }
+    }
+
+    const dateSet = new Set(dateStrings);
+    const nightlyBookedByDate = new Map<string, number>();
+    for (const nb of nightlyBookings) {
+      const stayDates = getDateRange(nb.startDate, nb.endDate).map((d) =>
+        formatDateString(d),
+      );
+      for (const ds of stayDates) {
+        if (dateSet.has(ds)) {
+          nightlyBookedByDate.set(
+            ds,
+            (nightlyBookedByDate.get(ds) ?? 0) + Number(nb.roomNumber),
+          );
+        }
+      }
+    }
+
+    let maxExternalBlocked = 0;
+    for (const avail of availabilities) {
+      const dateStr = formatDateString(avail.date);
+      if (!dateSet.has(dateStr)) {
+        continue;
+      }
+      const nightlyCount = nightlyBookedByDate.get(dateStr) ?? 0;
+      const externalBlocked = Math.max(
+        0,
+        Number(avail.bookedCount) - nightlyCount,
+      );
+      if (externalBlocked > maxExternalBlocked) {
+        maxExternalBlocked = externalBlocked;
+      }
+    }
+
+    const totalOccupied = peakFromBookings + maxExternalBlocked;
+    return Math.max(0, maxQuantity - totalOccupied);
   }
 
   async updateAvailabilities(
@@ -93,30 +306,74 @@ export class BookingRepository {
 
   async getAvailableRooms(
     locationId: number,
-    dateStrings: string[],
+    window: ResolvedBookingWindow,
+    locationOverride?: Pick<TBLocation, 'quantity' | 'bufferMinutes'>,
+    manager?: EntityManager,
   ): Promise<number> {
-    const location = await this.locationRepository.findOne({
-      where: { id: locationId },
-      select: { quantity: true },
-    });
+    let location = locationOverride;
     if (!location) {
-      throw new NotFoundException('Location not exist');
+      const locRepo = manager
+        ? manager.getRepository(TBLocation)
+        : this.locationRepository;
+      const found = await locRepo.findOne({
+        where: { id: locationId },
+        select: { quantity: true, bufferMinutes: true },
+      });
+      if (!found) {
+        throw new NotFoundException('Location not exist');
+      }
+      location = found;
     }
 
-    const maxQuantity = location?.quantity ?? 0;
+    const maxQuantity = location.quantity ?? 0;
+    const bufferMinutes = Number(location.bufferMinutes ?? 0);
 
-    const result = await this.locationAvailabilityRepository
-      .createQueryBuilder('availability')
-      .select(['MAX(availability.bookedCount) AS maxBooked'])
-      .where('availability.locationId = :locationId', {
-        locationId: locationId,
-      })
-      .andWhere('availability.date IN (:...dates)', { dates: dateStrings })
-      .getRawOne();
+    const dateStrings =
+      window.bookingType === BookingType.NIGHTLY
+        ? getDateRange(window.startDate, window.endDate).map((d) =>
+            formatDateString(d),
+          )
+        : getTouchedDateStrings(
+            window.startTime,
+            window.endTime,
+            bufferMinutes,
+          );
 
-    const maxBookedCount = Number(result?.maxBooked ?? 0);
+    const availRepo = manager
+      ? manager.getRepository(TBLocationAvailability)
+      : this.locationAvailabilityRepository;
 
-    return Math.max(0, maxQuantity - maxBookedCount);
+    const [overlappingBookings, nightlyBookings, availabilities] =
+      await Promise.all([
+        this.findOverlappingActiveBookings(
+          locationId,
+          window.startTime,
+          window.endTime,
+          bufferMinutes,
+          manager,
+        ),
+        this.findNightlyBookingsCoveringDates(locationId, dateStrings, manager),
+        dateStrings.length > 0
+          ? availRepo
+              .createQueryBuilder('availability')
+              .where('availability.locationId = :locationId', { locationId })
+              .andWhere('availability.date IN (:...dates)', {
+                dates: dateStrings,
+              })
+              .getMany()
+          : Promise.resolve([]),
+      ]);
+
+    return this.computeAvailableRoomsFromData({
+      maxQuantity,
+      requestStartTime: window.startTime,
+      requestEndTime: window.endTime,
+      bufferMinutes,
+      dateStrings,
+      overlappingBookings,
+      nightlyBookings,
+      availabilities,
+    });
   }
 
   async updateBooking(
@@ -239,8 +496,11 @@ export class BookingRepository {
       .select([
         'booking.id as id',
         'booking.bookingCode as bookingCode',
+        'booking.bookingType as bookingType',
         'booking.startDate as startDate',
         'booking.endDate as endDate',
+        'booking.startTime as startTime',
+        'booking.endTime as endTime',
         'booking.roomNumber as roomNumber',
         'booking.note as note',
         'booking.status as status',
@@ -250,6 +510,8 @@ export class BookingRepository {
         'location.id as locationId',
         'location.name as locationName',
         'location.price as price',
+        'location.hourlyPrice as hourlyPrice',
+        'location.nightlyPrice as nightlyPrice',
         'location.priceUnit as priceUnit',
         'location.area as area',
         'address.fullAddress as fullAddress',

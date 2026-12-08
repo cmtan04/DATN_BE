@@ -23,7 +23,6 @@ import {
   PaymentStatus,
   RefundStatus,
 } from '@/assets/enum/payment.enum';
-import { getDateRange, formatDateString } from '@/utils/date.util';
 import { TBBooking } from '@/entities/booking.entity';
 import { TBPayment } from '@/entities/payment.entity';
 import { Webhook } from '@payos/node';
@@ -251,15 +250,7 @@ export class BookingProcessService {
       );
 
       // Hoàn trả phòng
-      const dateStrings = getDateRange(booking.startDate, booking.endDate).map(
-        (d) => formatDateString(d),
-      );
-
-      await this.bookingService.restoreAvailabilities(
-        booking.locationId,
-        dateStrings,
-        booking.roomNumber,
-      );
+      await this.bookingService.restoreBookingAvailabilities(booking);
     }
   }
 
@@ -275,10 +266,6 @@ export class BookingProcessService {
     });
 
     this.bookingService.validateBookingCanBeCancelled(booking.status);
-
-    const dateStrings = getDateRange(booking.startDate, booking.endDate).map(
-      (d) => formatDateString(d),
-    );
 
     // 2. Tìm Payment tương ứng
     const payment = await this.paymentService.findPaymentByBookingId(
@@ -301,12 +288,7 @@ export class BookingProcessService {
           console.warn('Không thể hủy link PayOS:', error.message);
         }
       }
-      return await this.handleUnpaidCancellation(
-        booking,
-        payment,
-        payload,
-        dateStrings,
-      );
+      return await this.handleUnpaidCancellation(booking, payment, payload);
     }
 
     // Neu da thanh toan: Tạo yêu cầu hoàn tiền
@@ -315,7 +297,6 @@ export class BookingProcessService {
       payment,
       payload,
       userId,
-      dateStrings,
     );
   }
 
@@ -327,7 +308,6 @@ export class BookingProcessService {
     booking: TBBooking,
     payment: TBPayment | null,
     payload: CancelBookingRequestDto,
-    dateStrings: string[],
   ): Promise<CancelBookingResponseDto> {
     await this.bookingService.updateBookingStatus(
       booking.id,
@@ -342,11 +322,7 @@ export class BookingProcessService {
       );
     }
 
-    await this.bookingService.restoreAvailabilities(
-      booking.locationId,
-      dateStrings,
-      booking.roomNumber,
-    );
+    await this.bookingService.restoreBookingAvailabilities(booking);
 
     return {
       bookingCode: booking.bookingCode,
@@ -369,7 +345,6 @@ export class BookingProcessService {
     payment: TBPayment | null,
     payload: CancelBookingRequestDto,
     userId: number,
-    dateStrings: string[],
   ): Promise<CancelBookingResponseDto> {
     this.bookingService.validateBankDetails(payload);
 
@@ -396,11 +371,7 @@ export class BookingProcessService {
       );
     }
 
-    await this.bookingService.restoreAvailabilities(
-      booking.locationId,
-      dateStrings,
-      booking.roomNumber,
-    );
+    await this.bookingService.restoreBookingAvailabilities(booking);
 
     const refundRequest = await this.paymentService.createAndSaveRefundRequest({
       userId,
@@ -490,13 +461,6 @@ export class BookingProcessService {
     );
 
     // 3. Hoàn lại số lượng phòng
-    const dates = getDateRange(booking.startDate, booking.endDate);
-    const dateStrings = dates.map((d) => formatDateString(d));
-
-    await this.bookingService.restoreAvailabilities(
-      booking.locationId,
-      dateStrings,
-      booking.roomNumber,
-    );
+    await this.bookingService.restoreBookingAvailabilities(booking);
   }
 }

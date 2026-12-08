@@ -25,6 +25,36 @@ export class TBLocation extends BaseEntity {
   price: number;
 
   @Column({
+    type: 'int',
+    nullable: true,
+    comment: 'Gia thue theo gio VND',
+  })
+  hourlyPrice?: number | null;
+
+  @Column({
+    type: 'int',
+    nullable: true,
+    comment: 'Gia thue theo dem VND',
+  })
+  nightlyPrice?: number | null;
+
+  @Column({
+    type: 'int',
+    nullable: false,
+    default: 1,
+    comment: 'So gio thue toi thieu',
+  })
+  minHours: number;
+
+  @Column({
+    type: 'int',
+    nullable: false,
+    default: 0,
+    comment: 'Thoi gian don phong dem (phut)',
+  })
+  bufferMinutes: number;
+
+  @Column({
     type: 'varchar',
     length: 50,
     nullable: false,

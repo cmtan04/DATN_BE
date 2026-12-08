@@ -1,20 +1,26 @@
 import {
+  Body,
   Controller,
   Get,
   Param,
   ParseIntPipe,
   Patch,
+  Post,
   Query,
   Sse,
   UnauthorizedException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { JwtService } from '@nestjs/jwt';
-import { ApiTags } from '@nestjs/swagger';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import { fromEvent, map, Observable } from 'rxjs';
 import { Public } from '@/common/decorators/public.decorator';
 import { JwtPayload } from '@/dtos/jwt.dto';
-import { NotificationResponseDto } from '@/dtos/notification.dto';
+import {
+  DeviceTokenResponseDto,
+  NotificationResponseDto,
+  RegisterDeviceTokenDto,
+} from '@/dtos/notification.dto';
 import { NotificationService } from '@/services/notification.service';
 import { User } from '@/common/decorators/user.decorator';
 
@@ -32,6 +38,15 @@ export class NotificationController {
     @User('id') userId: number,
   ): Promise<NotificationResponseDto[]> {
     return await this.notificationService.getCurrentUserNotifications(userId);
+  }
+
+  @Post('device-token')
+  @ApiOperation({ summary: 'Register or update FCM device token for user' })
+  public async registerDeviceToken(
+    @User('id') userId: number,
+    @Body() dto: RegisterDeviceTokenDto,
+  ): Promise<DeviceTokenResponseDto> {
+    return await this.notificationService.registerDeviceToken(userId, dto);
   }
 
   @Public()

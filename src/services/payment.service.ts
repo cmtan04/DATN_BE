@@ -137,6 +137,13 @@ export class PaymentService {
       booking.startDate,
       booking.endDate,
       booking.roomNumber,
+      {
+        bookingType: booking.bookingType,
+        hourlyPrice: location.hourlyPrice,
+        nightlyPrice: location.nightlyPrice,
+        startTime: booking.startTime,
+        endTime: booking.endTime,
+      },
     );
     return Math.round(calculatedTotal);
   }

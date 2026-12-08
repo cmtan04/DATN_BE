@@ -1,3 +1,8 @@
+export enum BookingType {
+  HOURLY = 'HOURLY',
+  NIGHTLY = 'NIGHTLY',
+}
+
 export enum BookingStatus {
   CREATED = 0,
   PENDING_PAYMENT = 1,

@@ -1,11 +1,72 @@
 import { AdminLocationListResponseDto } from '@/dtos/admin/location.dto';
-import { BookingStatus, PaymentStatus } from '@/assets/enum/payment.enum';
-import { ApiProperty } from '@nestjs/swagger';
+import {
+  BookingStatus,
+  BookingType,
+  PaymentStatus,
+} from '@/assets/enum/payment.enum';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsDate, IsInt, IsOptional, IsString, Min } from 'class-validator';
-import { DateRangeDto } from './dateRange.dto';
+import {
+  IsDate,
+  IsEnum,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Min,
+  ValidateIf,
+} from 'class-validator';
+import { IsAfter } from '@/common/validators/validators';
 
-export class GetAvailableRoomsRequestDto extends DateRangeDto {
+export class BookingTimeRangeDto {
+  @ApiPropertyOptional({
+    description: 'Hinh thuc thue',
+    enum: BookingType,
+    default: BookingType.NIGHTLY,
+    example: BookingType.NIGHTLY,
+  })
+  @IsOptional()
+  @IsEnum(BookingType)
+  bookingType?: BookingType = BookingType.NIGHTLY;
+
+  @ApiPropertyOptional({ description: 'Ngay bat dau', example: '2030-01-31' })
+  @ValidateIf((o) => (o.bookingType ?? BookingType.NIGHTLY) === BookingType.NIGHTLY)
+  @Type(() => Date)
+  @IsDate()
+  @IsNotEmpty()
+  startDate?: Date;
+
+  @ApiPropertyOptional({ description: 'Ngay ket thuc', example: '2030-02-01' })
+  @ValidateIf((o) => (o.bookingType ?? BookingType.NIGHTLY) === BookingType.NIGHTLY)
+  @Type(() => Date)
+  @IsDate()
+  @IsNotEmpty()
+  @IsAfter('startDate', { message: 'Ngay ket thuc phai sau ngay bat dau' })
+  endDate?: Date;
+
+  @ApiPropertyOptional({
+    description: 'Thoi diem bat dau (bat buoc khi thue HOURLY)',
+    example: '2030-01-31T09:00:00.000Z',
+  })
+  @ValidateIf((o) => o.bookingType === BookingType.HOURLY)
+  @Type(() => Date)
+  @IsDate()
+  @IsNotEmpty()
+  startTime?: Date;
+
+  @ApiPropertyOptional({
+    description: 'Thoi diem ket thuc (bat buoc khi thue HOURLY)',
+    example: '2030-01-31T12:00:00.000Z',
+  })
+  @ValidateIf((o) => o.bookingType === BookingType.HOURLY)
+  @Type(() => Date)
+  @IsDate()
+  @IsNotEmpty()
+  @IsAfter('startTime', { message: 'endTime phai sau startTime' })
+  endTime?: Date;
+}
+
+export class GetAvailableRoomsRequestDto extends BookingTimeRangeDto {
   @ApiProperty({ description: 'ID dia diem', example: 1 })
   @Type(() => Number)
   @IsInt()
@@ -16,7 +77,7 @@ export class GetAvailableRoomsResponseDto {
   availableRooms: number;
 }
 
-export class CreateBookingRequestDto extends DateRangeDto {
+export class CreateBookingRequestDto extends BookingTimeRangeDto {
   @ApiProperty({ description: 'ID dia diem', example: 1 })
   @Type(() => Number)
   @IsInt()
@@ -48,9 +109,12 @@ export class ConfirmBookingRequestDto extends CreateBookingRequestDto {
 
 export class CreateBookingResponseDto {
   bookingCode: string;
+  bookingType: BookingType;
   locationId: number;
   startDate: Date;
   endDate: Date;
+  startTime?: Date | null;
+  endTime?: Date | null;
   roomNumber: number;
   status: BookingStatus;
   totalAmount: number;
@@ -177,8 +241,11 @@ export class GetUserBookingsRequestDto {
 export interface RawBookingData {
   id: number;
   bookingCode: string;
+  bookingType: BookingType;
   startDate: Date;
   endDate: Date;
+  startTime?: Date | null;
+  endTime?: Date | null;
   roomNumber: number;
   note: string;
   status: BookingStatus;
@@ -188,6 +255,8 @@ export interface RawBookingData {
   locationId: number;
   locationName: string;
   price: number;
+  hourlyPrice?: number | null;
+  nightlyPrice?: number | null;
   priceUnit: string;
   area: number;
   fullAddress: string;
@@ -198,6 +267,8 @@ export class LocationSummaryDto {
   id: number;
   name: string;
   price: number;
+  hourlyPrice?: number | null;
+  nightlyPrice?: number | null;
   priceUnit: string;
   area: number;
   address: string;
@@ -207,8 +278,11 @@ export class LocationSummaryDto {
 export class UserBookingItemDto {
   id: number;
   bookingCode: string;
+  bookingType: BookingType;
   startDate: Date;
   endDate: Date;
+  startTime?: Date | null;
+  endTime?: Date | null;
   roomNumber: number;
   note?: string;
   status: BookingStatus;

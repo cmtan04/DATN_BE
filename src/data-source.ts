@@ -5,9 +5,11 @@ import { TBLocationMedia } from './entities/location/location_media.entity';
 import { TBLocationService } from './entities/location/location_service.entity';
 import { TBLocationType } from './entities/location/location_type.entity';
 import { TBLocation } from './entities/location/location.entity';
+import { TBLocationReview } from './entities/location/location_review.entity';
 import { TBLocationAvailability } from './entities/location_availability.entity';
 import { TBService } from './entities/service.entity';
 import { TBNotification } from './entities/notifications.entity';
+import { TBUserDeviceToken } from './entities/user_device_token.entity';
 import { TBBooking } from './entities/booking.entity';
 import { TBPayment } from './entities/payment.entity';
 import { TBPayosWebhookEvent } from './entities/payos-webhook-event.entity';
@@ -35,6 +37,7 @@ const baseDataSourceOptions: DataSourceOptions = {
   timezone: 'Z',
   entities: [
     TBLocation,
+    TBLocationReview,
     TBLocationAvailability,
     TBLocationAddress,
     TBLocationMedia,
@@ -42,6 +45,7 @@ const baseDataSourceOptions: DataSourceOptions = {
     TBLocationType,
     TBBooking,
     TBNotification,
+    TBUserDeviceToken,
     TBPayment,
     TBPayosWebhookEvent,
     TBService,

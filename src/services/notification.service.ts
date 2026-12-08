@@ -3,7 +3,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { NotificationResponseDto } from '@/dtos/notification.dto';
+import {
+  DeviceTokenResponseDto,
+  NotificationResponseDto,
+  RegisterDeviceTokenDto,
+} from '@/dtos/notification.dto';
 import {
   CreateNotificationData,
   NotificationRepository,
@@ -59,5 +63,16 @@ export class NotificationService {
     }
 
     return this.notificationRepository.mapResponse(notification);
+  }
+
+  public async registerDeviceToken(
+    userId: number,
+    dto: RegisterDeviceTokenDto,
+  ): Promise<DeviceTokenResponseDto> {
+    return await this.notificationRepository.upsertDeviceToken({
+      userId,
+      token: dto.token,
+      platform: dto.platform,
+    });
   }
 }
