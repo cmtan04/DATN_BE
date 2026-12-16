@@ -1,5 +1,6 @@
 import { UserRole } from '@/assets/enum/user.enum';
 import { Role } from '@/common/decorators/role.decorator';
+import { Audience } from '@/common/decorators/audience.decorator';
 import { User } from '@/common/decorators/user.decorator';
 import {
   CreateLocationRequestDto,
@@ -25,6 +26,7 @@ import {
 
 @Controller('owner/location')
 @Role(UserRole.OWNER)
+@Audience('cms')
 export class LocationController {
   constructor(private readonly locationService: LocationService) {}
   @Post()

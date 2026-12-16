@@ -19,7 +19,9 @@
     "migration:run": "npm run typeorm -- migration:run -d ./src/data-source.ts",
     "migration:revert": "npm run typeorm -- migration:revert -d ./src/data-source.ts",
     "seed:run": "ts-node -r tsconfig-paths/register src/seed/seed.ts",
-    "seed:undo": "ts-node -r tsconfig-paths/register src/seed/unseed.ts"
+    "seed:undo": "ts-node -r tsconfig-paths/register src/seed/unseed.ts",
+    "test": "jest",
+    "test:e2e": "jest --config ./test/jest-e2e.json"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",

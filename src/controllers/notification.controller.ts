@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Param,
   ParseIntPipe,
@@ -8,14 +9,12 @@ import {
   Post,
   Query,
   Sse,
-  UnauthorizedException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { JwtService } from '@nestjs/jwt';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
-import { fromEvent, map, Observable } from 'rxjs';
+import { fromEvent, map, Observable, takeUntil } from 'rxjs';
 import { Public } from '@/common/decorators/public.decorator';
-import { JwtPayload } from '@/dtos/jwt.dto';
+import { StreamAuthService } from '@/common/jwt/stream-auth.service';
 import {
   DeviceTokenResponseDto,
   NotificationResponseDto,
@@ -30,7 +29,7 @@ export class NotificationController {
   constructor(
     private readonly notificationService: NotificationService,
     private readonly eventEmitter: EventEmitter2,
-    private readonly jwtService: JwtService,
+    private readonly streamAuthService: StreamAuthService,
   ) {}
 
   @Get('me')
@@ -51,13 +50,22 @@ export class NotificationController {
 
   @Public()
   @Sse('stream/:userId')
-  public streamNotifications(
+  public async streamNotifications(
     @Param('userId', ParseIntPipe) userId: number,
     @Query('token') token?: string,
-  ): Observable<MessageEvent> {
-    this.assertStreamToken(token, userId);
+  ): Promise<Observable<MessageEvent>> {
+    const session = await this.streamAuthService.verifyStreamToken(token);
+    if (session.userId !== userId) {
+      throw new ForbiddenException('Cannot access this notification stream');
+    }
+
+    const revocation$ = this.streamAuthService.createRevocationSignal(
+      session.userId,
+      session.jti,
+    );
 
     return fromEvent(this.eventEmitter, `notification.${userId}`).pipe(
+      takeUntil(revocation$),
       map(
         (data) =>
           ({
@@ -76,21 +84,5 @@ export class NotificationController {
       userId,
       notificationId,
     );
-  }
-
-  private assertStreamToken(token: string | undefined, userId: number): void {
-    if (!token) {
-      throw new UnauthorizedException('Missing stream token');
-    }
-
-    try {
-      const payload = this.jwtService.verify<JwtPayload>(token);
-
-      if (Number(payload.sub) !== userId) {
-        throw new UnauthorizedException('Invalid stream token');
-      }
-    } catch {
-      throw new UnauthorizedException('Invalid stream token');
-    }
   }
 }

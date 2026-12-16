@@ -2,6 +2,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import {
   DeviceTokenResponseDto,
@@ -12,14 +13,39 @@ import {
   CreateNotificationData,
   NotificationRepository,
 } from '@/repositories/notification.repository';
-import { EventEmitter2 } from '@nestjs/event-emitter';
+import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
+import { UserRepository } from '@/repositories/user.repository';
 
 @Injectable()
 export class NotificationService {
   constructor(
     private readonly notificationRepository: NotificationRepository,
     private readonly eventEmitter: EventEmitter2,
+    @Optional()
+    private readonly userRepository?: UserRepository,
   ) {}
+
+  @OnEvent('owner-application.submitted')
+  public async handleOwnerApplicationSubmitted(payload: {
+    requesterName: string;
+  }): Promise<void> {
+    if (!this.userRepository) {
+      return;
+    }
+
+    const admins = await this.userRepository.findAdmins();
+    if (!admins.length) {
+      return;
+    }
+
+    await this.createMany(
+      admins.map((admin) => ({
+        userId: admin.id,
+        title: 'Yêu cầu đăng ký Chủ cơ sở mới',
+        message: `Bạn vừa nhận được hồ sơ đăng ký làm Chủ cơ sở từ ${payload.requesterName}.`,
+      })),
+    );
+  }
 
   public async createMany(
     items: CreateNotificationData[],

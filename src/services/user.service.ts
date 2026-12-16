@@ -1,24 +1,35 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { Transactional } from 'typeorm-transactional';
 import { UpdateCurrentUserRequestDto, User } from '@/dtos/user/user.dto';
+import { OwnerRequestDto } from '@/dtos/user/ownerRequest.dto';
 import {
   UpdateUserProfileData,
   UserRepository,
 } from '@/repositories/user.repository';
-import { NotificationService } from './notification.service';
-import { OwnerRequestStatus, UserRole } from '@assets/enum/user.enum';
+import { OwnerApplicationRepository } from '@/repositories/owner-application.repository';
+import {
+  OtpPurpose,
+  OwnerRequestStatus,
+  UserRole,
+} from '@assets/enum/user.enum';
 import { AuthService } from './auth.service';
+import { OtpService } from './OTP.service';
 import { ChangePasswordDto } from '@/dtos/auth/changePassword.dto';
 
 @Injectable()
 export class UserService {
   constructor(
     private readonly userRepository: UserRepository,
-    private readonly notificationService: NotificationService,
+    private readonly ownerApplicationRepository: OwnerApplicationRepository,
     private readonly authService: AuthService,
+    private readonly otpService: OtpService,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   public async getCurrentUser(userId: number): Promise<User> {
@@ -38,66 +49,78 @@ export class UserService {
     return await this.getCurrentUser(user.id);
   }
 
-  // public async submitOwnerRequest(
-  //   userId: number,
-  // ): Promise<SubmitOwnerRequestResponseDto> {
-  //   const { user, profile } = await this.getUserAndProfile(userId);
-  //   const ownerRequestStatus =
-  //     user.ownerRequestStatus ?? OwnerRequestStatus.NONE;
+  public async submitOwnerRequest(
+    userId: number,
+    payload: OwnerRequestDto,
+  ): Promise<User> {
+    const { user, profile } = await this.getUserAndProfile(userId);
+    const ownerRequestStatus =
+      user.ownerRequestStatus ?? Number(OwnerRequestStatus.NONE);
 
-  //   if (user.userRole === UserRole.ADMIN) {
-  //     throw new BadRequestException('Admin cannot apply to become owner');
-  //   }
+    if (user.userRole === Number(UserRole.ADMIN)) {
+      throw new BadRequestException('Admin cannot apply to become owner');
+    }
 
-  //   if (
-  //     user.userRole === UserRole.OWNER ||
-  //     ownerRequestStatus === OwnerRequestStatus.APPROVED
-  //   ) {
-  //     if (ownerRequestStatus !== OwnerRequestStatus.APPROVED) {
-  //       await this.userRepository.updateOwnerRequest(user.id, {
-  //         ownerRequestStatus: OwnerRequestStatus.APPROVED,
-  //         userRole: UserRole.OWNER,
-  //       });
-  //     }
+    if (
+      user.userRole === Number(UserRole.OWNER) ||
+      ownerRequestStatus === Number(OwnerRequestStatus.APPROVED)
+    ) {
+      throw new ConflictException('Account is already an approved owner');
+    }
 
-  //     return await this.getCurrentUser(user.id);
-  //   }
+    const existingActive =
+      await this.ownerApplicationRepository.findActiveByUserId(user.id);
+    if (
+      existingActive ||
+      ownerRequestStatus === Number(OwnerRequestStatus.PENDING)
+    ) {
+      throw new ConflictException(
+        'An active owner application is already pending or approved',
+      );
+    }
 
-  //   if (ownerRequestStatus === OwnerRequestStatus.PENDING) {
-  //     return await this.getCurrentUser(user.id);
-  //   }
-
-  //   if (
-  //     user.userRole !== UserRole.USER ||
-  //     ![OwnerRequestStatus.NONE, OwnerRequestStatus.REJECTED].includes(
-  //       ownerRequestStatus,
-  //     )
-  //   ) {
-  //     throw new BadRequestException('Invalid owner request status');
-  //   }
-
-  //   await this.userRepository.updateOwnerRequest(user.id, {
-  //     ownerRequestStatus: OwnerRequestStatus.PENDING,
-  //     userRole: UserRole.USER,
-  //   });
-
-  //   await this.notifyAdminsOwnerRequestCreated(profile.fullName || user.email);
-
-  //   return await this.getCurrentUser(user.id);
-  // }
-
-  private async notifyAdminsOwnerRequestCreated(
-    requesterName: string,
-  ): Promise<void> {
-    const admins = await this.userRepository.findAdmins();
-
-    await this.notificationService.createMany(
-      admins.map((admin) => ({
-        userId: admin.id,
-        title: 'Yeu cau chu phong moi',
-        message: `Ban vua nhan duoc yeu cau dang ki lam chu phong tu ${requesterName}.`,
-      })),
+    const application = await this.persistOwnerRequest(
+      user.id,
+      user.email,
+      payload,
     );
+
+    this.eventEmitter.emit('owner-application.submitted', {
+      userId: user.id,
+      applicationId: application.id,
+      requesterName: profile.fullName || payload.businessName || user.email,
+    });
+
+    return await this.getCurrentUser(user.id);
+  }
+
+  @Transactional()
+  private async persistOwnerRequest(
+    userId: number,
+    email: string,
+    payload: OwnerRequestDto,
+  ) {
+    await this.otpService.consumeVerificationForEmail({
+      email,
+      purpose: OtpPurpose.OWN,
+      verificationToken: payload.verificationToken,
+      otp: payload.otp,
+    });
+
+    const application = await this.ownerApplicationRepository.createAndSave({
+      userId,
+      businessName: payload.businessName,
+      businessAddress: payload.businessAddress,
+      identityDocUrl: payload.identityDocUrl ?? null,
+      description: payload.description ?? null,
+    });
+
+    await this.userRepository.updateOwnerRequest(userId, {
+      ownerRequestStatus: OwnerRequestStatus.PENDING,
+      userRole: UserRole.USER,
+    });
+
+    return application;
   }
 
   private async getUserAndProfile(userId: number) {
@@ -128,6 +151,10 @@ export class UserService {
 
     if (payload.phoneNumber !== undefined) {
       updateData.phoneNumber = payload.phoneNumber;
+    }
+
+    if (payload.avatarUrl !== undefined) {
+      updateData.avatarUrl = payload.avatarUrl;
     }
 
     if (Object.keys(updateData).length === 0) {

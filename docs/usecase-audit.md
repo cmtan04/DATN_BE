@@ -1,0 +1,415 @@
+# Use-Case-by-Use-Case Audit — Backend API (`be-datn`)
+
+- **Repository**: `CODE/be-datn`
+- **Audit Date**: `2026-12-16`
+- **Reference Specs**:
+  - `Báo cáo/Tuần 4/Tuan_04_Phan_tich_yeu_cau_SRS.md` (§4, `UC-01.1`–`UC-10.4`)
+  - `Báo cáo/Tuần 5/Tuan_05_Thiet_ke_he_thong.md`
+- **Gap Index**: `CODE/be-datn/docs/gap-analysis.md`
+
+## Summary Counts
+
+| Status | Count | Use Cases |
+| :--- | :---: | :--- |
+| **`PASS`** | **9** | `UC-01.1`, `UC-01.2`, `UC-01.3`, `UC-01.4`, `UC-01.5`, `UC-01.6`, `UC-01.7`, `UC-02.2`, `UC-03.4` |
+| **`PARTIAL`** | **19** | `UC-02.1`, `UC-02.3`, `UC-02.4`, `UC-03.3`, `UC-03.5`, `UC-04.2`, `UC-04.5`, `UC-06.1`, `UC-06.2`, `UC-06.4`, `UC-07.1`, `UC-07.2`, `UC-07.3`, `UC-07.4`, `UC-09.3`, `UC-09.4`, `UC-10.1`, `UC-10.2`, `UC-10.3` |
+| **`MISMATCH`** | **5** | `UC-03.1`, `UC-03.2`, `UC-04.1`, `UC-04.3`, `UC-04.4` |
+| **`MISSING`** | **13** | `UC-05.1`, `UC-05.2`, `UC-05.3`, `UC-06.3`, `UC-07.5`, `UC-07.6`, `UC-07.7`, `UC-08.1`, `UC-08.2`, `UC-08.3`, `UC-09.1`, `UC-09.2`, `UC-10.4` |
+| **`N/A`** | **0** | — |
+| **Total** | **46** | All 46 Use Cases (`UC-01.1` – `UC-10.4`) |
+
+---
+
+## UC-01: Quản lý tài khoản cá nhân
+
+- **Branch Verified**: `001-uc01-account-management`
+- **Verification Evidence**: `npm run build` (`nest build`) exited `0`; `npx eslint` on UC-01 `src/` files exited `0`; `npm test -- --runInBand` (`7/7` suites, `36/36` tests passed); `npm run test:e2e -- --runInBand` (`test/uc01-account.e2e-spec.ts`: `1/1` suite, `6/6` E2E specs passed, all latency assertions `< 500 ms`).
+
+### `UC-01.1`: Đăng nhập
+- **Status**: `[PASS]`
+- **Main Flow**:
+  - `POST /auth/sign-in` (`SignInRequestDto`, `AuthController.signIn` `@HttpCode(200)`, `AuthService.signIn`) defaults omitted `audience` to `'client'`, validates `isEmailVerified`, distinguishes `UserStatus.BLOCKED` vs inactive (`UnauthorizedException`), blocks `ADMIN` on `'client'` (`403`) and `USER` on `'cms'` (`403`), issues `aud` on both `accessToken` and `refreshToken`, and always returns `refreshToken`.
+  - `JwtStrategy.validate` and `RolesGuard.canActivate` (`@Audience`) block `'client'` Owner tokens on CMS routes (`/owner/*`, `/admin/*`, CMS review moderation routes).
+- **Alt/Exception Flows**: `2a` (`401`), `3a` (unverified/blocked `401`, wrong platform `403`), `5a` (`POST /auth/refresh` preserves `aud` and verifies blacklist/status/email) — **PASS**.
+- **Test Evidence**: `src/services/auth.service.spec.ts`, `src/common/jwt/jwt.strategy.spec.ts`, `src/common/guards/role.guard.spec.ts`, `test/uc01-account.e2e-spec.ts` (`UC-01.1`).
+- **Gap Ref**: Resolved (`BE-01`, `BE-02`, `BE-19`).
+
+### `UC-01.2`: Đăng xuất
+- **Status**: `[PASS]`
+- **Main Flow**:
+  - `@Public() @HttpCode(200) POST /auth/logout` (`AuthService.logout`) verifies JWT signatures (`ignoreExpiration: true`), extracts token from header/body/cookie, idempotently inserts `jti` into `tb_token_blacklist` (`orIgnore()`), and emits `session.revoked`.
+  - `StreamAuthService` enforces signature, `tb_token_blacklist`, `ACTIVE`, `isEmailVerified`, and `aud` on both `/notifications/stream/:userId` and `/transactions/stream`, terminating open SSE streams on `session.revoked` without logging raw tokens.
+- **Alt/Exception Flows**: `3a` (expired/repeated logout `200`), `4a` (blacklisted REST/refresh/SSE rejected `401` + payment SSE ownership `403`) — **PASS**.
+- **Test Evidence**: `src/services/auth.service.spec.ts`, `src/common/jwt/stream-auth.service.spec.ts`, `test/uc01-account.e2e-spec.ts` (`UC-01.2`).
+- **Gap Ref**: Resolved (`BE-09` auth/SSE security & logging, `BE-19`).
+
+### `UC-01.3`: Đổi mật khẩu
+- **Status**: `[PASS]`
+- **Main Flow**:
+  - `@HttpCode(200) POST /users/me/change-password` (`ChangePasswordDto`, `UserController.changePassword`, `AuthService.changePassword`) validates `currentPassword` via `bcrypt.compare`, enforces password strength (`MinLength(6)` + `PASSWORD_REGEX`) and optional matching `confirmPassword`, and hashes `newPassword`.
+- **Alt/Exception Flows**: `3a` (weak or mismatched `confirmPassword` `400`), `4a` (wrong current password `400`) — **PASS**.
+- **Test Evidence**: `src/services/auth.service.spec.ts`, `test/uc01-account.e2e-spec.ts` (`UC-01.3 & UC-01.4`).
+- **Gap Ref**: Resolved.
+
+### `UC-01.4`: Cập nhật hồ sơ cá nhân
+- **Status**: `[PASS]`
+- **Main Flow**:
+  - `GET /users/me` and `PATCH /users/me` (`UpdateCurrentUserRequestDto`, `UserService.getCurrentUser`, `UserService.updateCurrentUser`) read and update `fullName`, `phoneNumber` (`PHONE_REGEX`), and `avatarUrl` (`@IsUrl({ require_tld: false })`), and reject empty update payloads (`400`).
+- **Alt/Exception Flows**: `3a` (invalid phone/URL or empty body `400`), `3b` (missing/revoked JWT `401`) — **PASS**.
+- **Test Evidence**: `src/services/user.service.spec.ts`, `test/uc01-account.e2e-spec.ts` (`UC-01.3 & UC-01.4`).
+- **Gap Ref**: Resolved (`BE-19`).
+
+### `UC-01.5`: Quên mật khẩu
+- **Status**: `[PASS]`
+- **Main Flow**:
+  - `POST /otp/send` (`purpose: RESET`), `POST /otp/verify`, and `@HttpCode(200) POST /auth/reset-password` generate `crypto.randomInt(100000, 1000000)` 6-digit codes, require registered user existence (`404` before SMTP dispatch), verify & mark `TBOTP.isUsed = true`, validate `ResetPasswordDto` strength, and consume `resetToken` once.
+- **Alt/Exception Flows**: `2a` (unregistered email `404`, no mail sent), `3a` (wrong/expired/reused OTP or resetToken) — **PASS**.
+- **Test Evidence**: `src/services/OTP.service.spec.ts`, `src/services/auth.service.spec.ts`, `test/uc01-account.e2e-spec.ts` (`UC-01.5`).
+- **Gap Ref**: Resolved (`BE-24`).
+
+### `UC-01.6`: Đăng ký tài khoản
+- **Status**: `[PASS]`
+- **Main Flow**:
+  - `POST /auth/sign-up` creates `TBUserDefault` with `isEmailVerified: false` (or refreshes unverified pending account) and dispatches `OtpPurpose.REG` outside the DB transaction.
+  - `@Public() @HttpCode(200) POST /auth/verify-email` validates `REG` OTP, marks `TBOTP.isUsed = true`, and activates `isEmailVerified = true`.
+- **Alt/Exception Flows**: `2a` (verified duplicate email `409`), pre-OTP login blocked (`401`), `4a` (invalid/expired OTP rejected) — **PASS**.
+- **Test Evidence**: `src/services/OTP.service.spec.ts`, `src/services/auth.service.spec.ts`, `test/uc01-account.e2e-spec.ts` (`UC-01.6`).
+- **Gap Ref**: Resolved (`BE-02`, `BE-24`).
+
+### `UC-01.7`: Đăng ký làm Chủ cơ sở (Gửi hồ sơ chờ duyệt)
+- **Status**: `[PASS]`
+- **Main Flow**:
+  - Supports both authenticated Customer upgrade (`POST /users/me/owner-request`) and unauthenticated direct sign-up (`POST /auth/owner-register`) with `OWN` Email OTP verification (`otp` or `verificationToken`), required `businessName` + `businessAddress`, optional `identityDocUrl` + `description`, `TBOwnerApplication` (`tb_owner_application`, `PENDING`), `ownerRequestStatus = PENDING`, and async `owner-application.submitted` Admin notifications.
+- **Alt/Exception Flows**: `1a` (duplicate `PENDING`/`APPROVED` `409`, `ADMIN` rejected), `3a` (missing required fields `400`, missing/invalid `OWN` OTP rejected) — **PASS**.
+- **Test Evidence**: `src/services/user.service.spec.ts`, `src/services/auth.service.spec.ts`, `src/services/OTP.service.spec.ts`, `test/uc01-account.e2e-spec.ts` (`UC-01.7`).
+- **Gap Ref**: Resolved (`BE-10` UC-01.7 scope, `BE-24`).
+
+---
+
+## UC-02: Quản lý thông báo
+
+### `UC-02.1`: Xem danh sách thông báo cá nhân
+- **Status**: `[PARTIAL]`
+- **Main Flow**:
+  - **Works**: `GET /notifications/me` (`NotificationController` -> `NotificationRepository.findByUserId`) returns notifications ordered by `createdAt DESC`.
+  - **Fails**: `TBNotification` lacks `type`, response omits `unreadCount`, and no event listeners emit notifications for booking/payment/expiration/cancellation/check-in/out/review lifecycle events.
+- **Alt/Exception Flows**: `2a` (empty): **PASS** (returns `[]`).
+- **Gap Ref**: `BE-18`
+
+### `UC-02.2`: Đánh dấu thông báo đã đọc
+- **Status**: `[PASS]`
+- **Main Flow**: `PATCH /notifications/:id/read` (`NotificationService.markCurrentUserNotificationRead:45-66`) verifies ownership, sets `isRead = true`, and returns `NotificationResponseDto`.
+- **Alt/Exception Flows**: `2a` (not found / not owned): **PASS** (`NotFoundException`, `ForbiddenException`).
+- **Gap Ref**: `NONE`
+
+### `UC-02.3`: Nhận thông báo thời gian thực (SSE Web Stream)
+- **Status**: `[PARTIAL]`
+- **Main Flow**:
+  - **Works**: `@Sse('stream/:userId')` (`NotificationController.streamNotifications:52-68`) streams `EventEmitter2` events (`notification.${userId}`).
+  - **Fails**: Missing `EventEmitter2` listeners (`payment.succeeded`, booking/review/refund events), so most events never push.
+- **Alt/Exception Flows**:
+  - `2a` (invalid/revoked session): **PARTIAL** — verifies JWT & `sub === userId`, skips `tb_token_blacklist`, `ACTIVE`, and `aud`.
+  - `3a` (reconnect & resync): **PASS**.
+- **Gap Ref**: `BE-09`, `BE-18`
+
+### `UC-02.4`: Đăng ký thiết bị nhận thông báo (FCM Device Token)
+- **Status**: `[PARTIAL]`
+- **Main Flow**:
+  - **Works**: `POST /notifications/device-token` upserts `TBUserDeviceToken` (`UQ_USER_DEVICE_TOKEN_TOKEN`).
+  - **Fails**: `firebase-admin` not installed and `NotificationService` has zero FCM push dispatch logic.
+- **Alt/Exception Flows**: `1a`: **PASS**; `4a` (deactivate invalid FCM token): **FAIL**.
+- **Gap Ref**: `BE-18`
+
+---
+
+## UC-03: Tìm kiếm và lưu địa điểm yêu thích
+
+### `UC-03.1`: Tìm kiếm và lọc địa điểm (Từ khóa, bản đồ, giá, loại hình)
+- **Status**: `[MISMATCH]`
+- **Main Flow**:
+  - **Works**: `GET /locations` (`LocationRepository.baseQueryBuilder:177-369`) supports `locationTypeId`, `guestCount`, price/area filters, Haversine `lat`/`lng`/`radiusKm`, sorting, pagination, `isFavourite`.
+  - **Fails**: Public queries do NOT filter `isActive = true` or `isLocked = false`; `keyword` (`line 246`) matches only `address.normalFullAddress` (ignores `location.name`); `startDate`/`endDate` are unused; `serviceIds` filter is missing.
+- **Alt/Exception Flows**: `2a` (no results): **PASS**.
+- **Gap Ref**: `BE-05`
+
+### `UC-03.2`: Xem chi tiết địa điểm
+- **Status**: `[MISMATCH]`
+- **Main Flow**:
+  - **Works**: `GET /locations/:id` and `GET /locations/:id/related` return location details, address, type, media, services, `isFavourite`, related locations.
+  - **Fails**: Omits `quantity`, `hourlyPrice`, `nightlyPrice`, `minHours`, `bufferMinutes`, and owner info.
+- **Alt/Exception Flows**: `2a` (missing/inactive/locked): **FAIL** — returns `null` with `200 OK` instead of `404` when missing, and returns inactive/locked locations (same in `findRelatedLocations`).
+- **Gap Ref**: `BE-05`, `NEW`
+
+### `UC-03.3`: Kiểm tra lịch phòng trống (Theo giờ / Theo đêm)
+- **Status**: `[PARTIAL]`
+- **Main Flow**:
+  - **Works**: `GET /booking/available-rooms` (`BookingRepository.getAvailableRooms:147-377`) computes `HOURLY`/`NIGHTLY` Sweep-Line peak concurrent rooms accurately.
+  - **Fails**: Does not check `isActive && !isLocked` or mode pricing support; omits estimated total cost in response.
+- **Alt/Exception Flows**:
+  - `2a` (invalid/past range): **PARTIAL** — rejects `end <= start`, does not reject past `startTime`/`startDate`.
+  - `3a` (0 rooms): **PASS** (`{ availableRooms: 0 }`).
+- **Gap Ref**: `NEW`
+
+### `UC-03.4`: Lưu / bỏ lưu địa điểm yêu thích
+- **Status**: `[PASS]`
+- **Main Flow**: `POST /locations/:id/toggle-favourite` (`LocationService.toggleFavouriteLocation:49-64`) checks auth, verifies location exists, toggles `TBLocationFavourite`, returns `{ isFavourite }`.
+- **Alt/Exception Flows**: `1a` (`401`): **PASS**; `2a` (`NotFoundException`): **PASS**.
+- **Gap Ref**: `NONE`
+
+### `UC-03.5`: Xem danh sách địa điểm yêu thích
+- **Status**: `[PARTIAL]`
+- **Main Flow**:
+  - **Works**: `GET /locations?isFavourite=true` joins `tb_location_favourite`.
+  - **Fails**: Route is `@Public()` so unauthenticated calls with `isFavourite=true` return `200 []` instead of `401`; lacks `isActive`/`isLocked` filters.
+- **Alt/Exception Flows**: `2a` (empty): **PASS**.
+- **Gap Ref**: `BE-05`, `NEW`
+
+---
+
+## UC-04: Đặt phòng
+
+### `UC-04.1`: Tạo đơn đặt phòng
+- **Status**: `[MISMATCH]`
+- **Main Flow**:
+  - **Works**: `POST /booking` (`BookingService.createBooking:93-206`, `BookingRepository`) enforces Tier-2 `INSERT IGNORE` + `SELECT ... FOR UPDATE` + Sweep-Line.
+  - **Fails**: Missing Tier-1 Cache (`TTL = 600s`); no `location.ownerId !== userId` anti-self-booking check; no `isActive && !isLocked` check; trusts client `payload.totalAmount`; `CreateBookingRequestDto` omits `note`; `TBBooking` lacks `holdExpiresAt`; emits no hold SSE event.
+- **Alt/Exception Flows**:
+  - `2a`: **PARTIAL** (past start time/date not rejected).
+  - `3a`: **PASS** (`BadRequestException` + rollback).
+  - `4a` (10m hold expiration): **MISMATCH** — `handleExpiredBookings` uses **17m** (`17 * 60 * 1000`) inside `BookingProcessService` without distributed/skip-lock or SSE, and `restoreBookingAvailabilities` throws if row count mismatches.
+- **Gap Ref**: `BE-04`, `BE-06`, `BE-07`, `NEW`
+
+### `UC-04.2`: Thanh toán cọc trực tuyến (Quét VietQR PayOS)
+- **Status**: `[PARTIAL]`
+- **Main Flow**:
+  - **Works**: `POST /transactions/checkout`, `POST /transactions/webhook`, `GET /transactions/stream` (`BookingProcessService`, `PaymentService`, `PaymentPricingService`, `PayOSService`) separate DB `@Transactional()` from PayOS RPC, compute 15% deposit, verify HMAC-SHA256 webhook, update `PAID`/`CONFIRMED`, emit payment SSE, send email.
+  - **Fails**: Does not generate `qrTicketToken`; `PaymentService` couples `MailService` directly instead of `EventEmitter2` (`payment.succeeded`) and sends no in-app/FCM notification; `streamPaymentStatus` logs raw JWT, skips blacklist/ACTIVE/ownership checks.
+- **Alt/Exception Flows**:
+  - `1a` (expired hold at checkout): **PARTIAL** — checks `CANCELLED`/`CONFIRMED`, fails to reject >10m expired holds before cron sweeps.
+  - `5a` (invalid signature): **PASS**.
+  - `5b` (duplicate webhook): **PARTIAL** — sequential OK, concurrent requests race past `findWebhookEvent()` and hit `ER_DUP_ENTRY` -> 400.
+- **Gap Ref**: `BE-03`, `BE-06`, `BE-07`, `BE-09`, `BE-18`, `BE-21`
+
+### `UC-04.3`: Hủy đặt phòng
+- **Status**: `[MISMATCH]`
+- **Main Flow**:
+  - **Works**: `POST /transactions/cancel-booking` cancels PayOS link if unpaid, sets `CANCELLED`, restores `NIGHTLY` availability, or delegates paid bookings.
+  - **Fails**: No SSE update to Owner calendar; paid cancellation has refund bugs (`BE-08`).
+- **Alt/Exception Flows**: `3a`: **PARTIAL** — checks ownership & rejects `CANCELLED`, **fails** to reject `COMPLETED` (or `CHECKED_IN`).
+- **Gap Ref**: `BE-08`, `BE-18`
+
+### `UC-04.4`: Tạo yêu cầu hoàn tiền (Theo chính sách hủy)
+- **Status**: `[MISMATCH]`
+- **Main Flow**:
+  - **Works**: `handlePaidCancellation` (`BookingProcessService:343-406`) saves `TBRefundRequest` & updates `TBPayment`.
+  - **Fails**: `calculateRefundPercentage` forces `07:00 UTC` ignoring `startTime`; calculates refund from `booking.totalAmount` (100%) instead of `payment.amount` (15% deposit); emits no Customer/Admin notifications.
+- **Alt/Exception Flows**:
+  - `2a`: **PASS** (rejects missing bank details).
+  - `3a` (`< 24h` -> `0%`): **FAIL** — still requires bank details and still inserts `TBRefundRequest` (`PENDING`) when `refundPercentage === 0`.
+- **Gap Ref**: `BE-08`, `BE-18`
+
+### `UC-04.5`: Xem lịch sử đặt phòng
+- **Status**: `[PARTIAL]`
+- **Main Flow**:
+  - **Works**: `GET /booking/me` (`BookingRepository.getUserBookings:454-560`) returns paginated user bookings ordered by `createdAt DESC`.
+  - **Fails**: Status filter ignores `CREATED` (`0`, falsy check `if (queryDto.status)`) and `PENDING_PAYMENT` (`1`); `summary.allCount` excludes `0`/`1`; never joins `tb_payment` or `tb_refund_request`.
+- **Alt/Exception Flows**: `3a` (empty): **PASS**.
+- **Gap Ref**: `NEW`
+
+---
+
+## UC-05: Xác thực nhận và trả phòng (Check-in / Check-out)
+
+### `UC-05.1`: Xem / xuất trình vé điện tử QR
+- **Status**: `[MISSING]`
+- **Main Flow**: Missing `TBBooking.qrTicketToken`, ticket issuance on `CONFIRMED`, and `GET /booking/:bookingCode/ticket`.
+- **Alt/Exception Flows**: `1a`: **FAIL**.
+- **Gap Ref**: `BE-03`
+
+### `UC-05.2`: Quét mã QR nhận phòng (Check-in Scanner)
+- **Status**: `[MISSING]`
+- **Main Flow**: Missing `BookingStatus.CHECKED_IN`, `TBBooking.checkedInAt`, and `POST /booking/check-in`.
+- **Alt/Exception Flows**: `3a`, `3b`: **FAIL**.
+- **Gap Ref**: `BE-03`, `BE-01`
+
+### `UC-05.3`: Xác nhận trả phòng (Check-out hoàn tất đơn)
+- **Status**: `[MISSING]`
+- **Main Flow**: Missing `POST /booking/complete` (`COMPLETED` transition).
+- **Alt/Exception Flows**: `3a`: **FAIL**.
+- **Gap Ref**: `BE-03`, `BE-01`
+
+---
+
+## UC-06: Đánh giá và phản hồi
+
+### `UC-06.1`: Viết đánh giá & chấm điểm sao
+- **Status**: `[PARTIAL]`
+- **Main Flow**:
+  - **Works**: `POST /location-reviews` verifies booking ownership, `COMPLETED`, `UQ_location_review_booking`, saves review, recalculates `averageRating`.
+  - **Fails**: Does not notify Owner; lacks explicit `location.ownerId !== userId` check; unreachable while `UC-05.3` is missing.
+- **Alt/Exception Flows**: `2a`: **PARTIAL** (`comment` is `@IsOptional()`); `3a`: **PASS**.
+- **Gap Ref**: `BE-17`, `BE-03`, `BE-18`
+
+### `UC-06.2`: Xem danh sách đánh giá
+- **Status**: `[PARTIAL]`
+- **Main Flow**:
+  - **Works**: `GET /location-reviews/location/:locationId` returns paginated visible reviews with `ownerReply` & `averageRating`.
+  - **Fails**: Missing star rating filter and star distribution breakdown.
+- **Alt/Exception Flows**: `3a`: **PASS**.
+- **Gap Ref**: `BE-17`
+
+### `UC-06.3`: Báo cáo đánh giá vi phạm
+- **Status**: `[MISSING]`
+- **Main Flow**: Missing `tb_review_report` entity, `POST /location-reviews/:id/report`, and Admin notification.
+- **Alt/Exception Flows**: `1a`, `3a`: **FAIL**.
+- **Gap Ref**: `BE-17`, `BE-20`
+
+### `UC-06.4`: Phản hồi đánh giá
+- **Status**: `[PARTIAL]`
+- **Main Flow**:
+  - **Works**: `PATCH /location-reviews/:id/reply` verifies `location.ownerId === ownerId` and saves `ownerReply`.
+  - **Fails**: Missing `repliedAt` column, Customer notification, and `aud = "cms"` guard.
+- **Alt/Exception Flows**: `2a`, `3a`: **PASS**.
+- **Gap Ref**: `BE-17`, `BE-18`, `BE-20`, `BE-01`
+
+---
+
+## UC-07: Quản lý địa điểm, biểu giá và lịch biểu
+
+### `UC-07.1`: Thêm mới địa điểm / phòng
+- **Status**: `[PARTIAL]`
+- **Main Flow**:
+  - **Works**: `POST /owner/location` persists `TBLocation`, `TBLocationAddress`, `TBLocationMedia`, `TBLocationService`.
+  - **Fails**: `CreateLocationRequestDto` omits `hourlyPrice`, `nightlyPrice`, `minHours`, `bufferMinutes`; skips `locationTypeExists` / `serviceIds` validation; lacks `aud = "cms"` guard.
+- **Alt/Exception Flows**: `2a`, `5a`: **PASS**.
+- **Gap Ref**: `BE-11`, `BE-01`, `NEW`
+
+### `UC-07.2`: Cấu hình biểu giá (Theo giờ & Theo đêm)
+- **Status**: `[PARTIAL]`
+- **Main Flow**:
+  - **Works**: `TBLocation` & `UpdateLocationRequestDto` hold flat `hourlyPrice`, `nightlyPrice`, `minHours`, `bufferMinutes`.
+  - **Fails**: Omitted from `CreateLocationRequestDto`; `tb_location_pricing` (`HOUR`/`NIGHT`/`PKG`) & CRUD endpoints do not exist.
+- **Alt/Exception Flows**: `3a`: **FAIL** (`UpdateLocationRequestDto` uses `@Min(0)` permitting `0`).
+- **Gap Ref**: `BE-11`, `BE-20`, `NEW`
+
+### `UC-07.3`: Cập nhật thông tin & tiện ích
+- **Status**: `[PARTIAL]`
+- **Main Flow**:
+  - **Works**: `PATCH /owner/location/:id` verifies ownership and updates basic info & `quantity`.
+  - **Fails**: `UpdateLocationRequestDto` omits `maxGuestCount`, `locationTypeId`, `address`, `services`, `media`; lacks `aud = "cms"` guard.
+- **Alt/Exception Flows**: `4a`: **PASS**; `4b` (reduce `quantity` below active bookings): **FAIL**.
+- **Gap Ref**: `BE-11`, `BE-01`
+
+### `UC-07.4`: Tải lên và quản lý hình ảnh
+- **Status**: `[PARTIAL]`
+- **Main Flow**:
+  - **Works**: `POST /upload/signature`, `/upload/image`, `/upload/video` (`CloudinaryController`).
+  - **Fails**: Lacks `@Role(...)` guard; no location media update/reorder/delete endpoint (`deleteMedia` unused).
+- **Alt/Exception Flows**: `2a`, `3a`: **PASS**.
+- **Gap Ref**: `BE-11`, `BE-24`
+
+### `UC-07.5`: Bật / tắt trạng thái hoạt động
+- **Status**: `[MISSING]`
+- **Main Flow**: `UpdateLocationRequestDto` omits `isActive`, `isLocked` missing, public search ignores `isActive`.
+- **Alt/Exception Flows**: `3a`: **FAIL**.
+- **Gap Ref**: `BE-11`, `BE-14`, `BE-05`
+
+### `UC-07.6`: Theo dõi lịch biểu phòng (Calendar / Timeline)
+- **Status**: `[MISSING]`
+- **Main Flow**: Missing `GET /owner/calendar` and booking/hold/cancel/expire SSE events.
+- **Alt/Exception Flows**: `3a`: **FAIL**.
+- **Gap Ref**: `BE-11`, `BE-18`
+
+### `UC-07.7`: Quản lý danh sách đơn đặt phòng
+- **Status**: `[MISSING]`
+- **Main Flow**: Missing `GET /owner/bookings` and owner booking detail endpoint.
+- **Alt/Exception Flows**: `3a`: **FAIL**.
+- **Gap Ref**: `BE-11`
+
+---
+
+## UC-08: Thống kê và báo cáo doanh thu
+
+### `UC-08.1`: Xem thống kê doanh thu & tỷ lệ lấp đầy cơ sở
+- **Status**: `[MISSING]`
+- **Main Flow**: Missing `GET /owner/reports/revenue` and `GET /owner/dashboard`.
+- **Alt/Exception Flows**: `3a`: **FAIL**.
+- **Gap Ref**: `BE-12`
+
+### `UC-08.2`: Xem bảng điều khiển thống kê toàn hệ thống (Admin Dashboard)
+- **Status**: `[MISSING]`
+- **Main Flow**: Missing `GET /admin/reports/overview` and `GET /admin/dashboard`.
+- **Alt/Exception Flows**: `3a`: **FAIL**.
+- **Gap Ref**: `BE-12`
+
+### `UC-08.3`: Xuất báo cáo doanh thu & đối soát (Excel / CSV)
+- **Status**: `[MISSING]`
+- **Main Flow**: Missing `GET /*/reports/export` and Excel/CSV export dependency.
+- **Alt/Exception Flows**: `3a`: **FAIL**.
+- **Gap Ref**: `BE-12`
+
+---
+
+## UC-09: Quản trị người dùng và phân quyền
+
+### `UC-09.1`: Tra cứu và lọc danh sách người dùng
+- **Status**: `[MISSING]`
+- **Main Flow**: Missing `GET /admin/users`.
+- **Alt/Exception Flows**: `3a`: **FAIL**.
+- **Gap Ref**: `BE-13`
+
+### `UC-09.2`: Khóa / mở khóa tài khoản người dùng
+- **Status**: `[MISSING]`
+- **Main Flow**: Missing `PATCH /admin/users/:id/status`, session revocation, and lock notification.
+- **Alt/Exception Flows**: `3a` (self-lock guard): **FAIL**.
+- **Gap Ref**: `BE-13`
+
+### `UC-09.3`: Xem danh sách hồ sơ đăng ký Chủ cơ sở
+- **Status**: `[PARTIAL]`
+- **Main Flow**:
+  - **Works**: `GET /admin/owners` returns paginated owner applications by status & keyword.
+  - **Fails**: Reads `tb_user_default` instead of `tb_owner_application` (missing business/identity fields); lacks `aud = "cms"`.
+- **Alt/Exception Flows**: `3a`: **PASS**.
+- **Gap Ref**: `BE-10`, `BE-20`, `BE-01`
+
+### `UC-09.4`: Phê duyệt / từ chối hồ sơ đăng ký Chủ cơ sở
+- **Status**: `[PARTIAL]`
+- **Main Flow**:
+  - **Works**: `PATCH /admin/owners/:userId/status` updates status/role and sends in-app + SSE notification.
+  - **Fails**: Missing SMTP email, FCM push, `tb_owner_application` audit fields, and `aud = "cms"`.
+- **Alt/Exception Flows**: `2a` (missing `rejectReason`): **FAIL**; `3a` (non-`PENDING` overwrite): **FAIL**.
+- **Gap Ref**: `BE-10`, `BE-18`, `BE-01`
+
+---
+
+## UC-10: Kiểm duyệt hệ thống và xử lý hoàn tiền
+
+### `UC-10.1`: Khóa / mở khóa địa điểm vi phạm
+- **Status**: `[PARTIAL]`
+- **Main Flow**:
+  - **Works**: `GET /admin/locations` lists all locations.
+  - **Fails**: Missing `TBLocation.isLocked`, `PATCH /admin/locations/:id/status`, lock reason/notification, and public/booking lock enforcement.
+- **Alt/Exception Flows**: `4a`: **FAIL**.
+- **Gap Ref**: `BE-14`, `BE-05`, `BE-04`
+
+### `UC-10.2`: Quản lý danh mục loại hình & tiện ích dịch vụ
+- **Status**: `[PARTIAL]`
+- **Main Flow**:
+  - **Works**: `GET /services`, `POST /services`.
+  - **Fails**: `POST /services` lacks `@Role(UserRole.ADMIN)`; missing `PATCH /services/:id`, `icon`/`isActive`/`createdAt`, and all `TBLocationType` Admin CRUD (`isActive`, `UK(code)`).
+- **Alt/Exception Flows**: `2a`: **FAIL**; `3a`: **PARTIAL** (returns existing service silently instead of conflict error).
+- **Gap Ref**: `BE-16`, `BE-01`
+
+### `UC-10.3`: Ẩn / hiện đánh giá vi phạm
+- **Status**: `[PARTIAL]`
+- **Main Flow**:
+  - **Works**: `PATCH /location-reviews/:id/visibility` toggles `isHidden` and recalculates `averageRating`.
+  - **Fails**: Missing `tb_review_report` queue & resolution endpoints, and `aud = "cms"` guard.
+- **Alt/Exception Flows**: `3a`: **PASS** (`NotFoundException`).
+- **Gap Ref**: `BE-17`, `BE-20`, `BE-01`
+
+### `UC-10.4`: Đối soát và xác nhận hoàn tiền (Refund Processing)
+- **Status**: `[MISSING]`
+- **Main Flow**: Missing `GET /admin/refunds`, `PATCH /admin/refunds/:id`, `TBPayment` `REFUNDED` sync, audit fields (`processedBy`, `processedAt`), and Customer notifications.
+- **Alt/Exception Flows**: `2a`: **FAIL**.
+- **Gap Ref**: `BE-15`, `BE-20`

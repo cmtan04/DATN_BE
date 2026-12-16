@@ -45,6 +45,17 @@ export class PaymentRepository {
     return await this.paymentRepository.findOne({ where: { bookingId } });
   }
 
+  async findPaymentOwnerId(paymentOrOrderCode: number): Promise<number | null> {
+    const payment = await this.paymentRepository.findOne({
+      where: [
+        { id: paymentOrOrderCode },
+        { payosOrderCode: paymentOrOrderCode },
+      ],
+      select: ['id', 'userId'],
+    });
+    return payment?.userId ?? null;
+  }
+
   public async findBookingByCodeAndUser(
     bookingCode: string,
     userId: number,

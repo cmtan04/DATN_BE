@@ -32,22 +32,14 @@
 ## P0 (Blocker / Security / Core Flow)
 
 ### 1. BE-01: JWT Audience (`aud`: `"client"` vs `"cms"`) Isolation & Platform/Role Guard
-- **Status**: `[MISSING]`
+- **Status**: `[RESOLVED on 001-uc01-account-management]`
 - **Spec Ref**: `UC-01.1`, `FR-1.2`, `NFR-03`, `EXP-05`, Tuần 5 §3.4 & §5.2, Constitution III
-- **Code Evidence**:
-  - `src/dtos/auth/signIn.dto.ts` (`SignInRequestDto`) only accepts `email`, `password`, `rememberMe`; no audience/client scope field (`"client"` | `"cms"`) exists.
-  - `src/dtos/jwt.dto.ts` (`JwtPayload`) has no `aud` property.
-  - `src/services/auth.service.ts` (`AuthService.signIn`, `AuthService.refreshToken`) issues JWTs without `aud` and does NOT block `UserRole.ADMIN` (`0`) from signing into `"client"` or `UserRole.USER` (`2`) from signing into `"cms"`.
-  - `src/common/jwt/jwt.strategy.ts` (`JwtStrategy.validate`) and `src/common/guards/role.guard.ts` (`RolesGuard.canActivate`) never validate `aud`, allowing a `"client"` token of an `Owner` (`1`) to invoke `/owner/*` CMS APIs instead of returning `403 Forbidden`.
-- **Required Action**: Add `aud` (`"client"` | `"cms"`) to sign-in/refresh token issuance and enforce audience + role matrix validation in `JwtStrategy` / `RolesGuard`.
+- **Resolution**: Added `aud` (`'client' | 'cms'`, default `'client'`) to `SignInRequestDto`, `JwtPayload`, `AuthService.signIn`/`refreshToken`, `JwtStrategy`, `RolesGuard` (`@Audience`), and `StreamAuthService`. Verified via unit tests and `UC-01.1` E2E specs.
 
 ### 2. BE-02: Sign-Up Bypasses Email OTP & Sign-In Skips `isEmailVerified`
-- **Status**: `[MISMATCH]`
+- **Status**: `[RESOLVED on 001-uc01-account-management]`
 - **Spec Ref**: `UC-01.1` (Alt 3a), `UC-01.6` (Steps 3–5), `FR-1.1`
-- **Code Evidence**:
-  - `src/services/auth.service.ts:56` (`AuthService.signUp`) hardcodes `isEmailVerified: true` and creates an immediately active account without verifying OTP.
-  - `src/services/auth.service.ts:67-78` (`AuthService.signIn`) checks `user.status !== UserStatus.ACTIVE` but never checks `user.isEmailVerified`, issuing tokens even when email is unverified.
-- **Required Action**: Require 6-digit OTP verification during registration (`purpose: REG`) before setting `isEmailVerified = true`, and block sign-in for unverified accounts.
+- **Resolution**: `AuthService.signUp` now sets `isEmailVerified: false` and dispatches `OtpPurpose.REG`; `POST /auth/verify-email` activates verified emails, and `AuthService.signIn` / `refreshToken` / `JwtStrategy` / `StreamAuthService` enforce `isEmailVerified`. Verified via unit + `UC-01.6` E2E specs.
 
 ### 3. BE-03: QR Digital Ticket Issuance, Check-in Scanner & Check-out Flow
 - **Status**: `[MISSING]`
@@ -104,26 +96,21 @@
 - **Required Action**: Compute lead-time from exact start timestamp (`startDate` + `startTime`), base refund on `payment.amount`, skip bank requirement & refund record creation when `refundPercentage === 0`, and restrict cancellable statuses.
 
 ### 9. BE-09: SSE Stream Security & Token Logging Vulnerability
-- **Status**: `[PARTIAL]`
+- **Status**: `[RESOLVED on 001-uc01-account-management]`
 - **Spec Ref**: `UC-01.2`, `UC-02.3`, `UC-04.2`, `NFR-03`
-- **Code Evidence**:
-  - `src/controllers/bookingProcess.controller.ts:64` (`streamPaymentStatus`) runs `console.log('PAYLOAD:', { token, paymentId });`, leaking raw JWTs to logs.
-  - Both `BookingProcessController.assertStreamToken()` (`lines 77-87`) and `NotificationController.assertStreamToken()` (`src/controllers/notification.controller.ts:81-95`) only call `this.jwtService.verify()`, skipping `tb_token_blacklist` (`jti`) revocation checks and `UserStatus.ACTIVE` validation.
-  - `BookingProcessController.streamPaymentStatus` never verifies that `paymentId` belongs to `payload.sub` (IDOR on payment stream).
-- **Required Action**: Remove token logging, enforce `tb_token_blacklist` + `ACTIVE` + `aud` validation via shared `SseJwtGuard`, and verify payment/user ownership on streams.
+- **Resolution**: Removed raw token `console.log` in `BookingProcessController`, replaced inline `assertStreamToken` in both `NotificationController` and `BookingProcessController` with `StreamAuthService` (`tb_token_blacklist`, `ACTIVE`, `isEmailVerified`, `aud`, `session.revoked` stream termination), and enforced payment ownership on `/transactions/stream`.
 
 ---
 
 ## P1 (Required UC / Endpoint / Schema)
 
 ### 10. BE-10: Direct Owner Registration, `POST /users/me/owner-request` & `tb_owner_application`
-- **Status**: `[MISSING]`
+- **Status**: `[PARTIAL — UC-01.7 Resolved; UC-09.3/UC-09.4 Admin Review Pending]`
 - **Spec Ref**: `UC-01.7`, `UC-09.3`, `UC-09.4`, `FR-1.4`, `FR-9.2`, Tuần 5 §4.2 (`tb_owner_application`), §5.2
 - **Code Evidence**:
-  - `src/controllers/user.controller.ts:27-32` and `src/services/user.service.ts:41-87` have `submitOwnerRequest` commented out; no direct unauthenticated owner registration endpoint exists.
-  - `tb_owner_application` (`businessName`, `businessAddress`, `identityDocUrl`, `description`, `status`, `rejectReason`, `reviewedBy`, `reviewedAt`) does not exist in `src/entities/`.
-  - `src/dtos/admin/owner.dto.ts` (`UpdateOwnerStatusRequestDto`) lacks `rejectReason`; `src/services/admin/owner.service.ts` (`updateOwnerStatus`) does not require `PENDING` state, does not require `rejectReason` on rejection, and does not send SMTP email or FCM push.
-- **Required Action**: Implement `tb_owner_application`, enable `POST /users/me/owner-request` + direct owner registration with OTP, and enforce rejection reason + multi-channel notification on Admin review.
+  - **Resolved (`001-uc01-account-management`)**: Added `TBOwnerApplication` (`tb_owner_application` + migration `1786000000000-Uc01OtpAndOwnerApplication.ts`), enabled `POST /users/me/owner-request` and `POST /auth/owner-register` with `OWN` Email OTP + Admin notification dispatch.
+  - **Remaining (`UC-09.3` / `UC-09.4`)**: `src/dtos/admin/owner.dto.ts` (`UpdateOwnerStatusRequestDto`) lacks `rejectReason`; `src/services/admin/owner.service.ts` (`updateOwnerStatus`) still needs `PENDING` / `TBOwnerApplication` audit updates, `rejectReason` validation, and SMTP/FCM review notifications.
+- **Required Action**: Update Admin owner review flow (`UC-09.3` / `UC-09.4`) to persist review state in `tb_owner_application` with `rejectReason` and multi-channel notifications.
 
 ### 11. BE-11: Owner Bookings List, Real-Time Calendar & Full Location/Pricing Management
 - **Status**: `[MISSING]`
@@ -188,12 +175,9 @@
 - **Required Action**: Integrate `firebase-admin` FCM dispatch, decouple mail/notifications via `EventEmitter2` (`payment.succeeded` & booking/review events), add `type` column, and return `unreadCount`.
 
 ### 19. BE-19: User Profile Avatar/Update, Refresh Token Rotation & Logout Edge Cases
-- **Status**: `[PARTIAL]`
+- **Status**: `[RESOLVED on 001-uc01-account-management]`
 - **Spec Ref**: `UC-01.1`, `UC-01.2`, `UC-01.4`, `FR-1.2`, `FR-1.3`
-- **Code Evidence**:
-  - `src/dtos/user/user.dto.ts` (`UpdateCurrentUserRequestDto`) only supports `fullName` and `phoneNumber` — cannot update `avatarUrl`.
-  - `src/services/auth.service.ts`: `signIn` only returns `refreshToken` when `rememberMe` is `true` (`line 99`); `logout` (`lines 239-267`) uses `jwtService.decode()` instead of verifying signatures and calls `.insert()` without handling duplicate `jti` (`IDX_TOKEN_BLACKLIST_JTI` throws 500 if called twice).
-- **Required Action**: Allow `avatarUrl` updates in `PATCH /users/me`, issue refresh tokens consistently per auth policy, and make `logout` idempotent with signature verification.
+- **Resolution**: Added `avatarUrl` and phone regex to `UpdateCurrentUserRequestDto` (`PATCH /users/me`), consistently issued `refreshToken` on `signIn`, made `@Public() POST /auth/logout` idempotent with JWT signature verification (`ignoreExpiration: true`) + `orIgnore()` blacklist insertion.
 
 ### 20. BE-20: 21-Table 3NF Schema & Migration Completeness
 - **Status**: `[MISMATCH]`
@@ -232,10 +216,9 @@
 - **Required Action**: Add Docker Compose setup (Backend + MySQL 8.0 + Redis) and JMeter/k6 experiment scripts for `EXP-01`–`EXP-05`.
 
 ### 24. BE-24: OTP Purpose/Email Validation, Upload RBAC Guard & CORS Policy
-- **Status**: `[PARTIAL]`
+- **Status**: `[PARTIAL — OTP Purpose/Email Validation Resolved; Upload RBAC & CORS Pending]`
 - **Spec Ref**: `UC-01.5`–`UC-01.7`, `UC-07.4`, `NFR-03`, ERD #4 (`tb_otp`)
 - **Code Evidence**:
-  - `src/services/OTP.service.ts` does not validate `purpose` (`REG`/`RESET`/`OWN`) or email existence/uniqueness before sending, uses `crypto.randomInt(100000, 999999)` (excluding `999999`), and deletes OTPs on verify instead of marking `isUsed`.
-  - `src/controllers/cloudinary.controller.ts` has no `@Role(...)` guard on `POST /upload/*`.
-  - `src/main.ts:28-31` configures `origin: '*'` with `credentials: true`.
-- **Required Action**: Validate OTP purpose/email, enforce RBAC on upload routes, and restrict CORS origins via environment config.
+  - **Resolved (`001-uc01-account-management`)**: `OtpService` + `OtpRepository` now enforce `OtpPurpose` (`REG`/`RESET`/`OWN`), pre-check email existence/uniqueness, generate `[100000, 1000000)` (`100000`–`999999`), and mark `TBOTP.isUsed = true` instead of deleting records.
+  - **Remaining (`UC-07.4`, `NFR-03`)**: `src/controllers/cloudinary.controller.ts` still needs `@Role(...)` RBAC guard on `POST /upload/*`, and `src/main.ts` still configures `origin: '*'`.
+- **Required Action**: Enforce RBAC on upload routes (`UC-07.4`) and restrict CORS origins via environment config.

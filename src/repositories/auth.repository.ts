@@ -62,6 +62,25 @@ export class AuthRepository {
     await this.user.update({ id: userId }, { password: newPassword });
   };
 
+  public updateUnverifiedUser = async (
+    userId: number,
+    profileId: number | undefined,
+    password: string,
+    profileData: Partial<TBUserProfile>,
+  ): Promise<void> => {
+    await this.user.update(
+      { id: userId },
+      { password, isEmailVerified: false },
+    );
+    if (profileId) {
+      await this.userProfile.update({ id: profileId }, profileData);
+    }
+  };
+
+  public markEmailVerified = async (email: string): Promise<void> => {
+    await this.user.update({ email }, { isEmailVerified: true });
+  };
+
   async pingDatabase(): Promise<void> {
     await this.user.query('SELECT 1');
   }

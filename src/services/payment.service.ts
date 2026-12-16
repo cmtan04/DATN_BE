@@ -39,6 +39,12 @@ export class PaymentService {
     return await this.paymentRepository.findExistingUnpaidPayment(bookingId);
   }
 
+  public async getPaymentOwnerId(
+    paymentOrOrderCode: number,
+  ): Promise<number | null> {
+    return await this.paymentRepository.findPaymentOwnerId(paymentOrOrderCode);
+  }
+
   /**
    * Tìm payment theo bookingId
    * @param bookingId

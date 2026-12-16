@@ -1,5 +1,8 @@
 import {
+  BadRequestException,
   ConflictException,
+  ForbiddenException,
+  HttpException,
   Injectable,
   Logger,
   UnauthorizedException,
@@ -7,21 +10,35 @@ import {
 import { SignInRequestDto, SignInResponseDto } from '@/dtos/auth/signIn.dto';
 import { SignUpRequestDto, SignUpResponseDto } from '@/dtos/auth/signUp.dto';
 import { ChangePasswordDto } from '@/dtos/auth/changePassword.dto';
+import {
+  OwnerRegisterDto,
+  OwnerRegisterResponseDto,
+} from '@/dtos/auth/ownerRegister.dto';
+import { VerifyEmailDto } from '@/dtos/auth/verifyEmail.dto';
 import { AuthRepository } from '@/repositories/auth.repository';
+import { OwnerApplicationRepository } from '@/repositories/owner-application.repository';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import { JwtPayload } from '@/dtos/jwt.dto';
 import { JwtService } from '@nestjs/jwt';
-import { UserRole, UserStatus } from '@assets/enum/user.enum';
+import {
+  OtpPurpose,
+  OwnerRequestStatus,
+  UserRole,
+  UserStatus,
+} from '@assets/enum/user.enum';
 import { OtpService } from './OTP.service';
 import { ResetPasswordDto } from '@/dtos/auth/forgotPassword.dto';
-import { BadRequestException } from '@nestjs/common/exceptions';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
+import { TBOwnerApplication } from '@/entities/user/owner_application.entity';
 import { TBTokenBlacklist } from '@/entities/token_blacklist.entity';
 import { LessThan, Repository } from 'typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Cron } from '@nestjs/schedule';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { Transactional } from 'typeorm-transactional';
 import { randomUUID } from 'crypto';
+import { TokenAudience } from '@/common/decorators/audience.decorator';
 
 const DEFAULT_USER_ROLE = UserRole.USER;
 const ROUNDS = 10;
@@ -32,9 +49,11 @@ export class AuthService {
 
   constructor(
     private readonly authRepository: AuthRepository,
+    private readonly ownerApplicationRepository: OwnerApplicationRepository,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly otpService: OtpService,
+    private readonly eventEmitter: EventEmitter2,
     @InjectRepository(TBUserDefault)
     private readonly userRepository: Repository<TBUserDefault>,
     @InjectRepository(TBTokenBlacklist)
@@ -42,18 +61,100 @@ export class AuthService {
   ) {}
 
   public async signUp(payload: SignUpRequestDto): Promise<SignUpResponseDto> {
-    const existedEmail = await this.authRepository.findByEmail(payload.email);
-    if (existedEmail) {
+    const existing = await this.authRepository.findByEmail(payload.email);
+    if (existing && existing.isEmailVerified) {
       throw new ConflictException('Email already exists');
     }
 
-    await this.authRepository.createUser(
+    const hashedPassword = await this.hashPassword(payload.password);
+
+    if (existing && !existing.isEmailVerified) {
+      await this.authRepository.updateUnverifiedUser(
+        existing.id,
+        existing.userProfileId,
+        hashedPassword,
+        {
+          fullName: payload.fullName,
+          phoneNumber: payload.phoneNumber,
+        },
+      );
+    } else {
+      await this.authRepository.createUser(
+        {
+          email: payload.email,
+          password: hashedPassword,
+          userRole: DEFAULT_USER_ROLE,
+          status: UserStatus.ACTIVE,
+          isEmailVerified: false,
+        },
+        {
+          fullName: payload.fullName,
+          phoneNumber: payload.phoneNumber,
+        },
+      );
+    }
+
+    await this.otpService.sendOtp(payload.email, OtpPurpose.REG);
+
+    return {
+      message:
+        'Sign up successfully. Please verify your email using the OTP sent.',
+    };
+  }
+
+  public async verifyEmail(
+    payload: VerifyEmailDto,
+  ): Promise<{ success: boolean; message: string }> {
+    return await this.otpService.verifyOtp({
+      email: payload.email,
+      otp: payload.otp,
+      purpose: OtpPurpose.REG,
+    });
+  }
+
+  public async registerOwner(
+    payload: OwnerRegisterDto,
+  ): Promise<OwnerRegisterResponseDto> {
+    const existing = await this.authRepository.findByEmail(payload.email);
+    if (existing) {
+      throw new ConflictException('Email already exists');
+    }
+
+    const { user, application } = await this.persistOwnerRegistration(payload);
+
+    this.eventEmitter.emit('owner-application.submitted', {
+      userId: user.id,
+      applicationId: application.id,
+      requesterName: payload.fullName || payload.businessName || user.email,
+    });
+
+    return {
+      message: 'Owner registration application submitted successfully',
+      applicationId: application.id,
+      ownerRequestStatus: OwnerRequestStatus.PENDING,
+    };
+  }
+
+  @Transactional()
+  private async persistOwnerRegistration(
+    payload: OwnerRegisterDto,
+  ): Promise<{ user: TBUserDefault; application: TBOwnerApplication }> {
+    await this.otpService.consumeVerificationForEmail({
+      email: payload.email,
+      purpose: OtpPurpose.OWN,
+      verificationToken: payload.verificationToken,
+      otp: payload.otp,
+    });
+
+    const user = await this.authRepository.createUser(
       {
         email: payload.email,
         password: await this.hashPassword(payload.password),
-        userRole: DEFAULT_USER_ROLE,
+        userRole: UserRole.USER,
         status: UserStatus.ACTIVE,
-        isEmailVerified: true, // Tam thoi de la true, sau nay se dung OTP
+        isEmailVerified: true,
+        isApplyingForOwner: true,
+        ownerRequestStatus: OwnerRequestStatus.PENDING,
       },
       {
         fullName: payload.fullName,
@@ -61,7 +162,15 @@ export class AuthService {
       },
     );
 
-    return { message: 'Sign up successfully' };
+    const application = await this.ownerApplicationRepository.createAndSave({
+      userId: user.id,
+      businessName: payload.businessName,
+      businessAddress: payload.businessAddress,
+      identityDocUrl: payload.identityDocUrl ?? null,
+      description: payload.description ?? null,
+    });
+
+    return { user, application };
   }
 
   public async signIn(payload: SignInRequestDto): Promise<SignInResponseDto> {
@@ -73,42 +182,67 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email or password');
     }
 
-    if (user.status !== UserStatus.ACTIVE) {
-      throw new UnauthorizedException('User account is not active');
+    if (user.status === Number(UserStatus.BLOCKED)) {
+      throw new UnauthorizedException('User account is blocked');
+    }
+    if (user.status !== Number(UserStatus.ACTIVE)) {
+      throw new UnauthorizedException('User account is inactive');
+    }
+    if (!user.isEmailVerified) {
+      throw new UnauthorizedException('Email is not verified');
     }
 
+    const audience: TokenAudience = payload.audience ?? 'client';
+    this.assertRoleAllowedForAudience(user.userRole, audience);
+
+    const jwtPayload: JwtPayload = {
+      sub: user.id,
+      email: user.email,
+      status: user.status,
+      role: user.userRole,
+      isEmailVerified: user.isEmailVerified,
+      aud: audience,
+    };
+
     try {
-      const jwtPayload: JwtPayload = {
-        sub: user.id,
-        email: user.email,
-        status: user.status,
-        role: user.userRole,
-        isEmailVerified: user.isEmailVerified,
-      };
-      const rememberMe = payload.rememberMe || false;
       const accessToken = this.jwtService.sign(jwtPayload, {
         expiresIn: '1d',
         jwtid: randomUUID(),
       });
 
-      const result: SignInResponseDto = {
+      const refreshToken = this.jwtService.sign(
+        { ...jwtPayload, type: 'refresh' },
+        {
+          secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
+          expiresIn: payload.rememberMe ? '30d' : '7d',
+          jwtid: randomUUID(),
+        },
+      );
+
+      return {
         message: 'Sign in successfully',
         accessToken,
+        refreshToken,
       };
-
-      if (rememberMe) {
-        const refreshTokenPayload = { ...jwtPayload, type: 'refresh' };
-        const refreshToken = this.jwtService.sign(refreshTokenPayload, {
-          secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
-          expiresIn: '7d',
-          jwtid: randomUUID(),
-        });
-        result.refreshToken = refreshToken;
-      }
-
-      return result;
-    } catch (error) {
+    } catch {
       throw new UnauthorizedException('Failed to generate access token');
+    }
+  }
+
+  private assertRoleAllowedForAudience(
+    role: UserRole,
+    audience: TokenAudience,
+  ): void {
+    if (audience === 'client' && role === UserRole.ADMIN) {
+      throw new ForbiddenException(
+        'Admin accounts cannot sign in to client applications',
+      );
+    }
+
+    if (audience === 'cms' && role === UserRole.USER) {
+      throw new ForbiddenException(
+        'Customer accounts are not authorized to access CMS',
+      );
     }
   }
 
@@ -125,23 +259,31 @@ export class AuthService {
 
   public async refreshToken(refreshToken: string): Promise<SignInResponseDto> {
     try {
-      const decoded = this.jwtService.verify(refreshToken, {
-        secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
-      });
+      const decoded = this.jwtService.verify<JwtPayload & { type?: string }>(
+        refreshToken,
+        {
+          secret: this.configService.getOrThrow<string>('JWT_REFRESH_SECRET'),
+        },
+      );
 
       if (decoded.type !== 'refresh') {
         throw new UnauthorizedException('Invalid refresh token');
       }
 
-      // Check if refresh token has been blacklisted
       if (decoded.jti && (await this.isTokenBlacklisted(decoded.jti))) {
         throw new UnauthorizedException('Refresh token has been revoked');
       }
 
       const user = await this.authRepository.findById(Number(decoded.sub));
-      if (!user || user.status !== UserStatus.ACTIVE) {
+      if (!user || user.status !== Number(UserStatus.ACTIVE)) {
         throw new UnauthorizedException('User account is not active');
       }
+      if (!user.isEmailVerified) {
+        throw new UnauthorizedException('Email is not verified');
+      }
+
+      const audience: TokenAudience = decoded.aud ?? 'client';
+      this.assertRoleAllowedForAudience(user.userRole, audience);
 
       const jwtPayload: JwtPayload = {
         sub: user.id,
@@ -149,6 +291,7 @@ export class AuthService {
         status: user.status,
         role: user.userRole,
         isEmailVerified: user.isEmailVerified,
+        aud: audience,
       };
 
       const accessToken = this.jwtService.sign(jwtPayload, {
@@ -161,6 +304,9 @@ export class AuthService {
         accessToken,
       };
     } catch (error) {
+      if (error instanceof HttpException) {
+        throw error;
+      }
       throw new UnauthorizedException('Invalid or expired refresh token');
     }
   }
@@ -172,10 +318,11 @@ export class AuthService {
       throw new BadRequestException('Reset token and password are required');
     }
 
-    // Lấy email dựa theo resetToken
-    const email = await this.otpService.getEmailFromToken({ resetToken });
+    const email = await this.otpService.getEmailFromToken(
+      { resetToken },
+      OtpPurpose.RESET,
+    );
 
-    // Lấy user dựa theo email
     const user = await this.userRepository.findOne({
       where: { email },
     });
@@ -191,8 +338,7 @@ export class AuthService {
       { password: user.password },
     );
 
-    // Xóa record
-    await this.otpService.deleteOldOtps(email);
+    await this.otpService.deleteOldOtps(email, OtpPurpose.RESET);
 
     return {
       success: true,
@@ -204,7 +350,11 @@ export class AuthService {
     changePasswordDto: ChangePasswordDto,
     userId: number,
   ) {
-    const { currentPassword, newPassword } = changePasswordDto;
+    const { currentPassword, newPassword, confirmPassword } = changePasswordDto;
+
+    if (confirmPassword !== undefined && confirmPassword !== newPassword) {
+      throw new BadRequestException('Confirm password does not match');
+    }
 
     const storedPassword =
       await this.authRepository.findCurrentPassword(userId);
@@ -233,50 +383,87 @@ export class AuthService {
     await this.authRepository.pingDatabase();
   }
 
-  /**
-   * Logout: blacklist access token (và refresh token nếu có)
-   */
+  private verifyTokenIgnoreExpiration(
+    token: string,
+    secret: string,
+  ): (JwtPayload & { exp?: number }) | null {
+    try {
+      return this.jwtService.verify<JwtPayload & { exp?: number }>(token, {
+        secret,
+        ignoreExpiration: true,
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  private async insertBlacklistIdempotent(
+    jti: string,
+    userId: number,
+    exp?: number,
+  ): Promise<void> {
+    const expiresAt = exp
+      ? new Date(exp * 1000)
+      : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+    await this.blacklistRepository
+      .createQueryBuilder()
+      .insert()
+      .into(TBTokenBlacklist)
+      .values({ jti, userId, expiresAt })
+      .orIgnore()
+      .execute();
+  }
+
   public async logout(
-    accessToken: string,
+    accessToken?: string,
     refreshToken?: string,
   ): Promise<void> {
-    const accessPayload = this.jwtService.decode(accessToken);
-
-    if (accessPayload?.jti) {
-      await this.blacklistRepository.insert({
-        jti: accessPayload.jti,
-        userId: accessPayload.sub ?? 0,
-        expiresAt: new Date((accessPayload.exp ?? 0) * 1000),
-      });
+    if (accessToken?.trim()) {
+      const accessSecret =
+        this.configService.get<string>('JWT_ACCESS_SECRET') ?? '';
+      const accessPayload = this.verifyTokenIgnoreExpiration(
+        accessToken.trim(),
+        accessSecret,
+      );
+      if (accessPayload?.jti) {
+        await this.insertBlacklistIdempotent(
+          accessPayload.jti,
+          accessPayload.sub ?? 0,
+          accessPayload.exp,
+        );
+        this.eventEmitter.emit('session.revoked', {
+          userId: accessPayload.sub ?? 0,
+          jti: accessPayload.jti,
+        });
+      }
     }
 
-    if (refreshToken) {
-      try {
-        const refreshPayload = this.jwtService.decode(refreshToken);
-        if (refreshPayload?.jti) {
-          await this.blacklistRepository.insert({
-            jti: refreshPayload.jti,
-            userId: refreshPayload.sub ?? 0,
-            expiresAt: new Date((refreshPayload.exp ?? 0) * 1000),
-          });
-        }
-      } catch {
-        // Refresh token decode failed — ignore, might be invalid/expired
+    if (refreshToken?.trim()) {
+      const refreshSecret =
+        this.configService.get<string>('JWT_REFRESH_SECRET') ?? '';
+      const refreshPayload = this.verifyTokenIgnoreExpiration(
+        refreshToken.trim(),
+        refreshSecret,
+      );
+      if (refreshPayload?.jti) {
+        await this.insertBlacklistIdempotent(
+          refreshPayload.jti,
+          refreshPayload.sub ?? 0,
+          refreshPayload.exp,
+        );
+        this.eventEmitter.emit('session.revoked', {
+          userId: refreshPayload.sub ?? 0,
+        });
       }
     }
   }
 
-  /**
-   * Check if a token jti has been blacklisted
-   */
   public async isTokenBlacklisted(jti: string): Promise<boolean> {
     const count = await this.blacklistRepository.count({ where: { jti } });
     return count > 0;
   }
 
-  /**
-   * Cleanup expired blacklist entries daily at 3 AM
-   */
   @Cron('0 3 * * *')
   async cleanupExpiredBlacklistTokens(): Promise<void> {
     const result = await this.blacklistRepository.delete({

@@ -12,6 +12,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { UserRole } from '@/assets/enum/user.enum';
 import { Public } from '@/common/decorators/public.decorator';
 import { Role } from '@/common/decorators/role.decorator';
+import { Audience } from '@/common/decorators/audience.decorator';
 import { User } from '@/common/decorators/user.decorator';
 import { TBLocationReview } from '@/entities/location/location_review.entity';
 import { LocationReviewService } from '@/services/location-review.service';
@@ -52,6 +53,7 @@ export class LocationReviewController {
   @Patch(':id/reply')
   @ApiBearerAuth()
   @Role(UserRole.OWNER)
+  @Audience('cms')
   public async replyReview(
     @User('id') ownerId: number,
     @Param('id', ParseIntPipe) reviewId: number,
@@ -67,6 +69,7 @@ export class LocationReviewController {
   @Patch(':id/visibility')
   @ApiBearerAuth()
   @Role(UserRole.ADMIN)
+  @Audience('cms')
   public async updateVisibility(
     @Param('id', ParseIntPipe) reviewId: number,
     @Body() payload: UpdateLocationReviewVisibilityRequestDto,

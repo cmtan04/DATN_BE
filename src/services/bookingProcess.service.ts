@@ -43,6 +43,12 @@ export class BookingProcessService {
   ) {}
 
   // ─── Checkout Flow ──────────────────────────────
+  public async getPaymentOwnerId(
+    paymentOrOrderCode: number,
+  ): Promise<number | null> {
+    return await this.paymentService.getPaymentOwnerId(paymentOrOrderCode);
+  }
+
   public async createCheckout(
     userId: number,
     payload: CheckoutPaymentRequestDto,
@@ -292,12 +298,7 @@ export class BookingProcessService {
     }
 
     // Neu da thanh toan: Tạo yêu cầu hoàn tiền
-    return await this.handlePaidCancellation(
-      booking,
-      payment,
-      payload,
-      userId,
-    );
+    return await this.handlePaidCancellation(booking, payment, payload, userId);
   }
 
   /**

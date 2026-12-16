@@ -18,10 +18,12 @@ import {
 import { User } from '@/common/decorators/user.decorator';
 import { UserRole } from '@assets/enum/user.enum';
 import { Role } from '@/common/decorators/role.decorator';
+import { Audience } from '@/common/decorators/audience.decorator';
 
 @Controller('admin')
 @ApiTags('Admin')
 @Role(UserRole.ADMIN)
+@Audience('cms')
 export class OwnerController {
   constructor(private readonly ownerService: OwnerService) {}
 

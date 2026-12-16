@@ -1,17 +1,15 @@
 import {
   Body,
   Controller,
-  Param,
+  ForbiddenException,
   ParseIntPipe,
   Post,
   Query,
   Sse,
-  UnauthorizedException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { JwtService } from '@nestjs/jwt';
 import { ApiTags } from '@nestjs/swagger';
-import { fromEvent, map, Observable } from 'rxjs';
+import { fromEvent, map, Observable, takeUntil } from 'rxjs';
 import {
   CheckoutPaymentRequestDto,
   CheckoutPaymentResponseDto,
@@ -21,7 +19,7 @@ import {
 import { BookingProcessService } from '@/services/bookingProcess.service';
 import { User } from '@/common/decorators/user.decorator';
 import { Public } from '@/common/decorators/public.decorator';
-import { JwtPayload } from '@/dtos/jwt.dto';
+import { StreamAuthService } from '@/common/jwt/stream-auth.service';
 import type { Webhook } from '@payos/node';
 
 @Controller('transactions')
@@ -30,7 +28,7 @@ export class BookingProcessController {
   constructor(
     private readonly bookingProcessService: BookingProcessService,
     private readonly eventEmitter: EventEmitter2,
-    private readonly jwtService: JwtService,
+    private readonly streamAuthService: StreamAuthService,
   ) {}
 
   @Post('checkout')
@@ -57,14 +55,27 @@ export class BookingProcessController {
 
   @Public()
   @Sse('stream')
-  public streamPaymentStatus(
+  public async streamPaymentStatus(
     @Query('paymentId', ParseIntPipe) paymentId: number,
     @Query('token') token?: string,
-  ): Observable<MessageEvent> {
-    console.log('PAYLOAD:', { token, paymentId });
-    this.assertStreamToken(token);
+  ): Promise<Observable<MessageEvent>> {
+    const session = await this.streamAuthService.verifyStreamToken(
+      token,
+      'client',
+    );
+    const ownerUserId =
+      await this.bookingProcessService.getPaymentOwnerId(paymentId);
+    if (ownerUserId === null || ownerUserId !== session.userId) {
+      throw new ForbiddenException('Cannot access this payment stream');
+    }
+
+    const revocation$ = this.streamAuthService.createRevocationSignal(
+      session.userId,
+      session.jti,
+    );
 
     return fromEvent(this.eventEmitter, `payment.${paymentId}`).pipe(
+      takeUntil(revocation$),
       map(
         (data) =>
           ({
@@ -72,17 +83,5 @@ export class BookingProcessController {
           }) as MessageEvent,
       ),
     );
-  }
-
-  private assertStreamToken(token: string | undefined): void {
-    if (!token) {
-      throw new UnauthorizedException('Missing stream token');
-    }
-
-    try {
-      this.jwtService.verify<JwtPayload>(token);
-    } catch {
-      throw new UnauthorizedException('Invalid stream token');
-    }
   }
 }
