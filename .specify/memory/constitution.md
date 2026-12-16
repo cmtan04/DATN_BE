@@ -1,50 +1,41 @@
-# [PROJECT_NAME] Constitution
-<!-- Example: Spec Constitution, TaskFlow Constitution, etc. -->
+# StayHub Backend API (be-datn) Constitution
 
 ## Core Principles
 
-### [PRINCIPLE_1_NAME]
-<!-- Example: I. Library-First -->
-[PRINCIPLE_1_DESCRIPTION]
-<!-- Example: Every feature starts as a standalone library; Libraries must be self-contained, independently testable, documented; Clear purpose required - no organizational-only libraries -->
+### I. Modular Layered Architecture & DI Boundaries
 
-### [PRINCIPLE_2_NAME]
-<!-- Example: II. CLI Interface -->
-[PRINCIPLE_2_DESCRIPTION]
-<!-- Example: Every library exposes functionality via CLI; Text in/out protocol: stdin/args → stdout, errors → stderr; Support JSON + human-readable formats -->
+All backend code MUST follow unidirectional dependencies: `controllers -> services -> repositories -> entities`. Multi-step booking and payment orchestration MUST reside in `BookingProcessService` rather than coupling `BookingService` and `PaymentService` directly. External payment gateways MUST be abstracted behind `IPaymentGateway` (`PayOSService` implementation), and side-effect notifications or emails MUST be dispatched asynchronously via `EventEmitter2` domain events so core business services stay decoupled and testable.
 
-### [PRINCIPLE_3_NAME]
-<!-- Example: III. Test-First (NON-NEGOTIABLE) -->
-[PRINCIPLE_3_DESCRIPTION]
-<!-- Example: TDD mandatory: Tests written → User approved → Tests fail → Then implement; Red-Green-Refactor cycle strictly enforced -->
+### II. Transactional Integrity & Zero-Overbooking Concurrency
 
-### [PRINCIPLE_4_NAME]
-<!-- Example: IV. Integration Testing -->
-[PRINCIPLE_4_DESCRIPTION]
-<!-- Example: Focus areas requiring integration tests: New library contract tests, Contract changes, Inter-service communication, Shared schemas -->
+All slot reservations for `HOURLY`, `NIGHTLY`, and package bookings MUST enforce DB-first pessimistic row locking (`INSERT IGNORE` + `SELECT ... FOR UPDATE` ordered deterministically by date) paired with Sweep-Line peak concurrency calculation on shared room inventory to guarantee zero overbooking. Database `@Transactional` boundaries MUST be strictly isolated from external RPC calls (PayOS, Cloudinary, SMTP) to prevent connection pool exhaustion. PayOS webhooks MUST verify HMAC-SHA256 signatures and enforce idempotency via `UNIQUE(payosEventKey)` on `tb_payos_webhook_event`. Scheduled TTL expiration recovery (`BookingExpirationScheduler`) MUST use distributed/row-skip locking and process each expired booking in an isolated transaction.
 
-### [PRINCIPLE_5_NAME]
-<!-- Example: V. Observability, VI. Versioning & Breaking Changes, VII. Simplicity -->
-[PRINCIPLE_5_DESCRIPTION]
-<!-- Example: Text I/O ensures debuggability; Structured logging required; Or: MAJOR.MINOR.BUILD format; Or: Start simple, YAGNI principles -->
+### III. Security, Unified Account & Audience Isolation
 
-## [SECTION_2_NAME]
-<!-- Example: Additional Constraints, Security Requirements, Performance Standards, etc. -->
+Authentication MUST issue Dual-Token JWTs carrying unique `jti` and RFC 7519 `aud` (`"client"` vs `"cms"`), enforce logout revocation via `tb_token_blacklist`, and validate both role (`Admin = 0`, `Owner = 1`, `Customer = 2`) and audience scope on protected routes. Business logic MUST enforce anti-self-booking and anti-self-review (`location.ownerId !== user.id`), issue cryptographically signed QR tickets verified server-side at check-in, validate all inputs with `class-validator` DTOs, hash passwords with `bcrypt`, enforce 6-digit 5-minute OTPs, and prohibit hardcoded secrets.
 
-[SECTION_2_CONTENT]
-<!-- Example: Technology stack requirements, compliance standards, deployment policies, etc. -->
+### IV. Schema Discipline & API Contract Consistency
 
-## [SECTION_3_NAME]
-<!-- Example: Development Workflow, Review Process, Quality Gates, etc. -->
+Persistent data MUST conform to the 3NF 21-table MySQL 8.0 (`hosting_db`) design. Schema changes MUST be delivered through versioned TypeORM migrations—destructive `synchronize` MUST NEVER run in production. Core business entities MUST preserve audit and soft-delete columns (`createdAt`, `updatedAt`, `deletedAt`). REST and SSE endpoints MUST maintain accurate OpenAPI/Swagger 3.0 documentation at `/api` and return consistent HTTP semantics (`200`/`201`/`400`/`401`/`403`/`404`).
 
-[SECTION_3_CONTENT]
-<!-- Example: Code review requirements, testing gates, deployment approval process, etc. -->
+### V. Pragmatic Verification & Simplicity
+
+Changes MUST follow YAGNI and reuse existing NestJS guards, decorators, repositories, and utilities before introducing new abstractions or dependencies. Non-trivial booking concurrency, webhook idempotency, auth audience guards, and refund policy rules MUST have targeted automated tests (`jest`), and `npm run build` plus `npm run lint` MUST pass before work is considered complete.
+
+## Technical Constraints & Architecture
+
+- **Runtime & Framework**: NestJS 11, TypeScript 5.7, TypeORM 0.3, `typeorm-transactional`, MySQL 8.0 (InnoDB).
+- **Integrations**: `@payos/node` (VietQR & HMAC-SHA256 webhook), Cloudinary CDN, Nodemailer SMTP, `@nestjs/event-emitter`, `@nestjs/schedule`, Firebase Admin (FCM push).
+- **Testing & Quality**: Jest 30, Supertest, ESLint 9, Prettier 3, Swagger/OpenAPI 3.0.
+
+## Development Workflow & Quality Gates
+
+- All new features MUST follow the repository's `.agents/rules/speckit_flow_routing.md` and store Spec Kit artifacts in `specs/<###-feature-name>/` and long-term analysis in `docs/`.
+- Work MUST occur on isolated feature branches; direct commits to `main`, `master`, `dev`, or `develop` and unapproved `git push` commands are prohibited.
+- Schema migrations MUST be reviewed before execution; temporary test files created solely for ad-hoc verification MUST be cleaned up prior to commit.
 
 ## Governance
-<!-- Example: Constitution supersedes all other practices; Amendments require documentation, approval, migration plan -->
 
-[GOVERNANCE_RULES]
-<!-- Example: All PRs/reviews must verify compliance; Complexity must be justified; Use [GUIDANCE_FILE] for runtime development guidance -->
+This constitution supersedes ad-hoc practices within `be-datn`. Amendments require updating `.specify/memory/constitution.md` with semantic versioning (`MAJOR` for incompatible principle removals/redefinitions, `MINOR` for new principles/sections, `PATCH` for clarifications), updating the `Last Amended` date, and reviewing affected Spec Kit plans/tasks for compliance.
 
-**Version**: [CONSTITUTION_VERSION] | **Ratified**: [RATIFICATION_DATE] | **Last Amended**: [LAST_AMENDED_DATE]
-<!-- Example: Version: 2.1.1 | Ratified: 2025-06-13 | Last Amended: 2025-07-16 -->
+**Version**: 1.0.0 | **Ratified**: 2026-12-16 | **Last Amended**: 2026-12-16
