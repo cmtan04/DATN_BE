@@ -23,6 +23,8 @@ import { TBTokenBlacklist } from './entities/token_blacklist.entity';
 
 dotenv.config();
 
+const dbCa = process.env.DB_CA?.trim();
+
 const baseDataSourceOptions: DataSourceOptions = {
   type: 'mysql',
   host: process.env.DB_HOST,
@@ -30,10 +32,14 @@ const baseDataSourceOptions: DataSourceOptions = {
   username: process.env.DB_USERNAME,
   password: process.env.DB_PASSWORD,
   database: process.env.DB_DATABASE,
-  ssl: {
-    ca: process.env.DB_CA,
-    rejectUnauthorized: true,
-  },
+  ...(dbCa || process.env.DB_SSL === 'true'
+    ? {
+        ssl: {
+          ...(dbCa ? { ca: dbCa } : {}),
+          rejectUnauthorized: true,
+        },
+      }
+    : {}),
   charset: 'utf8mb4',
   timezone: 'Z',
   entities: [
