@@ -1,0 +1,38 @@
+# Session Handoff Task Checklist — `be-datn`
+
+- **Updated**: `2026-12-16`
+- **Branch**: `001-uc01-account-management`
+- **HEAD Commit**: `0e42306` (**local only — NOT pushed to remote**)
+- **Working Tree Note**: Only pre-existing unstaged `D AGENTS.md` exists; leave untouched unless user instructs otherwise.
+- **Audit Doc**: [usecase-audit.md](file:///d:/DATN/CODE/be-datn/docs/usecase-audit.md) (`9 PASS / 19 PARTIAL / 5 MISMATCH / 13 MISSING`)
+- **Gap Doc**: [gap-analysis.md](file:///d:/DATN/CODE/be-datn/docs/gap-analysis.md)
+- **Constitution**: [constitution.md](file:///d:/DATN/CODE/be-datn/.specify/memory/constitution.md) (`v1.0.0`)
+
+## Project Rules & User Decisions (Carry Forward)
+
+1. **Execution Strategy**: Implement & verify **by Use Case group** (`UC-01` .. `UC-10`), **BE first -> Client repos (`cms-datn`, `fe-datn`, `mobile-app`)** following `speckit-flow-full`.
+2. **PASS Definition**: A Use Case is `[PASS]` **ONLY** when both internal unit tests AND end-to-end (E2E) tests pass after the final edit.
+3. **Test Retention Override (`d:\DATN`)**: User explicitly approved **retaining and committing all newly created test files** (`*.spec.ts`, `test/jest-e2e.json`, `test/*.e2e-spec.ts`) as well as `"test"` / `"test:e2e"` scripts in `package.json`.
+4. **Git & Protected Files**: Never auto-`git push`; ask before modifying protected config files (`tsconfig.json`, `eslint.config.mjs`, `.env`, etc.).
+5. **UC-01 Clarified Business Decisions (`Q-01`–`Q-03`)**:
+   - `Q-01`: Sign-in omitting `audience` defaults to `'client'` (blocks `ADMIN` on `'client'`, blocks `USER` on `'cms'`, blocks `'client'` Owner tokens on CMS routes); `'cms'` issued only when explicitly requested.
+   - `Q-02`: `UC-01.7` supports both logged-in Customer upgrade (`POST /users/me/owner-request`) and unauthenticated visitor direct sign-up (`POST /auth/owner-register`) with 6-digit `OWN` Email OTP; `businessName` & `businessAddress` required, `identityDocUrl` & `description` optional.
+   - `Q-03`: `UC-01.4` personal profile sticks to Tuần 5 ERD (`fullName`, `phoneNumber`, `avatarUrl` only — no `bio` field).
+
+## Roadmap & Task Checklist (`be-datn`)
+
+- [x] Bootstrap Spec Kit, `constitution.md` (`v1.0.0`), `docs/gap-analysis.md`, `docs/usecase-audit.md`
+- [x] **UC-01 (`UC-01.1`–`UC-01.7`) — Quản lý tài khoản cá nhân** -> `[PASS]` (commit `0e42306` on `001-uc01-account-management`)
+  - Contract: [uc01-auth-user-otp.md](file:///d:/DATN/CODE/be-datn/specs/001-uc01-account-management/contracts/uc01-auth-user-otp.md)
+  - Verification: `npm run build` (`0`), `npx eslint` on UC-01 `src/` files (`0`), `npm test -- --runInBand` (`7/7` suites, `36/36` tests), `npm run test:e2e -- --runInBand` (`1/1` suite, `6/6` mocked + `1` live gated), Live MySQL+SMTP E2E (`LIVE_E2E=1` `test/uc01-live-db.e2e-spec.ts`: `1/1` passed), Independent Spec Reviewer `APPROVED`.
+  - Baseline Caveat: Full `npm run lint` fails on `*.spec.ts` / `test/` (`tsconfig.json` excludes them from `projectService`) and pre-existing unrelated errors in `src/services/bookingProcess.service.ts` & `src/services/payment.service.ts`.
+- [ ] **Pending User Confirmation**: `git push -u origin 001-uc01-account-management` (and optional approval to update `tsconfig.json` / `eslint.config.mjs` so `npm run lint` covers test files cleanly)
+- [ ] **UC-02 (`UC-02.1`–`UC-02.4`) — Quản lý thông báo** (`PARTIAL`: `2.1`, `2.3`, `2.4`; `2.2` code works -> still add/verify unit + E2E tests)
+- [ ] **UC-03 (`UC-03.1`–`UC-03.5`) — Tìm kiếm & khám phá địa điểm** (`MISMATCH`: `3.1`, `3.2`; `PARTIAL`: `3.3`, `3.5`; `3.4` code works -> add/verify unit + E2E tests)
+- [ ] **UC-04 (`UC-04.1`–`UC-04.5`) — Đặt phòng & thanh toán VietQR/PayOS** (`MISMATCH`: `4.1`, `4.3`, `4.4`; `PARTIAL`: `4.2`, `4.5`)
+- [ ] **UC-05 (`UC-05.1`–`UC-05.3`) — Vé QR & Check-in / Check-out** (`MISSING`: `5.1`, `5.2`, `5.3`)
+- [ ] **UC-06 (`UC-06.1`–`UC-06.4`) — Đánh giá & Báo cáo vi phạm** (`PARTIAL`: `6.1`, `6.2`, `6.4`; `MISSING`: `6.3`)
+- [ ] **UC-07 (`UC-07.1`–`UC-07.7`) — Quản lý cơ sở kinh doanh (Owner)** (`PARTIAL`: `7.1`–`7.4`; `MISSING`: `7.5`–`7.7`)
+- [ ] **UC-08 (`UC-08.1`–`UC-08.3`) — Thống kê & Xuất báo cáo** (`MISSING`: `8.1`–`8.3`)
+- [ ] **UC-09 (`UC-09.1`–`UC-09.4`) — Quản lý người dùng & duyệt Owner (Admin)** (`MISSING`: `9.1`, `9.2`; `PARTIAL`: `9.3`, `9.4`)
+- [ ] **UC-10 (`UC-10.1`–`UC-10.4`) — Kiểm duyệt hệ thống & Đối soát hoàn tiền (Admin)** (`PARTIAL`: `10.1`–`10.3`; `MISSING`: `10.4`)

@@ -23,7 +23,7 @@
 ## UC-01: Quản lý tài khoản cá nhân
 
 - **Branch Verified**: `001-uc01-account-management`
-- **Verification Evidence**: `npm run build` (`nest build`) exited `0`; `npx eslint` on UC-01 `src/` files exited `0`; `npm test -- --runInBand` (`7/7` suites, `36/36` tests passed); `npm run test:e2e -- --runInBand` (`test/uc01-account.e2e-spec.ts`: `1/1` suite, `6/6` E2E specs passed, all latency assertions `< 500 ms`).
+- **Verification Evidence**: `npm run build` (`nest build`) exited `0`; `npx eslint` on UC-01 `src/` files exited `0`; `npm test -- --runInBand` (`7/7` suites, `36/36` tests passed); `npm run test:e2e -- --runInBand` (`test/uc01-account.e2e-spec.ts`: `1/1` suite, `6/6` E2E specs passed); **Live Full-Stack E2E** (`LIVE_E2E=1` against live NestJS `8089` + MySQL `datn:3306` + Gmail SMTP): `test/uc01-live-db.e2e-spec.ts` `1/1` passed (`UC-01.1`–`UC-01.7`) plus live client runs from `fe-datn`, `cms-datn`, and `mobile-app`.
 
 ### `UC-01.1`: Đăng nhập
 - **Status**: `[PASS]`
