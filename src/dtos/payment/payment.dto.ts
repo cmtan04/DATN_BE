@@ -1,4 +1,3 @@
-import { BookingStatus, PaymentStatus } from '@assets/enum/payment.enum';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -9,7 +8,6 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import { DateRangeDto } from '../dateRange.dto';
 import { CreatePayosPaymentLinkResponse } from './payos.dto';
 
 export class CheckoutPaymentRequestDto {
@@ -52,4 +50,4 @@ export class CheckoutPaymentRequestDto {
   note?: string;
 }
 
-export interface CheckoutPaymentResponseDto extends CreatePayosPaymentLinkResponse {}
+export type CheckoutPaymentResponseDto = CreatePayosPaymentLinkResponse;

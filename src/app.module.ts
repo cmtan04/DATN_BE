@@ -31,12 +31,14 @@ import { OwnerModule } from './modules/owner.module';
     ScheduleModule.forRoot(),
     TypeOrmModule.forRootAsync({
       useFactory: () => dataSourceOptions,
-      dataSourceFactory: async (options) => {
+      dataSourceFactory: (options) => {
         if (!options) {
           throw new Error('Invalid options passed');
         }
         // Bọc DataSource bằng addTransactionalDataSource
-        return addTransactionalDataSource(new DataSource(options));
+        return Promise.resolve(
+          addTransactionalDataSource(new DataSource(options)),
+        );
       },
     }),
 

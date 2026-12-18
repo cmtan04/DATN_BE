@@ -21,6 +21,9 @@ import {
   UpdateLocationReviewVisibilityRequestDto,
 } from '@/dtos/location-review.dto';
 
+import { NotificationWriter } from '@/services/notification-writer.service';
+import { NotificationType } from '@/assets/enum/notification.enum';
+
 @Injectable()
 export class LocationReviewService {
   constructor(
@@ -29,6 +32,7 @@ export class LocationReviewService {
     private readonly bookingRepo: Repository<TBBooking>,
     @InjectRepository(TBLocation)
     private readonly locationRepo: Repository<TBLocation>,
+    private readonly notificationWriter: NotificationWriter,
   ) {}
 
   @Transactional()
@@ -77,12 +81,13 @@ export class LocationReviewService {
     return review;
   }
 
+  @Transactional()
   public async replyReview(
     ownerId: number,
     reviewId: number,
     dto: ReplyLocationReviewRequestDto,
   ): Promise<TBLocationReview> {
-    const review = await this.locationReviewRepository.findById(reviewId);
+    const review = await this.locationReviewRepository.findById(reviewId, true);
     if (!review) {
       throw new NotFoundException('Khong tim thay danh gia');
     }
@@ -96,8 +101,21 @@ export class LocationReviewService {
       );
     }
 
+    const firstReply = !review.ownerReply && Boolean(dto.ownerReply.trim());
     review.ownerReply = dto.ownerReply;
-    return await this.locationReviewRepository.save(review);
+    const saved = await this.locationReviewRepository.save(review);
+    if (firstReply) {
+      await this.notificationWriter.stage([
+        {
+          userId: review.userId,
+          type: NotificationType.REVIEW_REPLIED,
+          eventKey: 'review:' + review.id + ':first-reply',
+          title: 'Đánh giá có phản hồi',
+          message: 'Chủ cơ sở đã phản hồi đánh giá của bạn.',
+        },
+      ]);
+    }
+    return saved;
   }
 
   @Transactional()

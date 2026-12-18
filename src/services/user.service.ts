@@ -22,6 +22,8 @@ import { AuthService } from './auth.service';
 import { OtpService } from './OTP.service';
 import { ChangePasswordDto } from '@/dtos/auth/changePassword.dto';
 
+import { NotificationWriter } from '@/services/notification-writer.service';
+
 @Injectable()
 export class UserService {
   constructor(
@@ -30,6 +32,7 @@ export class UserService {
     private readonly authService: AuthService,
     private readonly otpService: OtpService,
     private readonly eventEmitter: EventEmitter2,
+    private readonly notificationWriter: NotificationWriter,
   ) {}
 
   public async getCurrentUser(userId: number): Promise<User> {
@@ -100,6 +103,17 @@ export class UserService {
     email: string,
     payload: OwnerRequestDto,
   ) {
+    const user = await this.userRepository.lockOwnerRequestUser(userId);
+    if (!user) throw new NotFoundException('User not found');
+    if (
+      user.userRole !== Number(UserRole.USER) ||
+      user.ownerRequestStatus === Number(OwnerRequestStatus.PENDING) ||
+      user.ownerRequestStatus === Number(OwnerRequestStatus.APPROVED)
+    ) {
+      throw new ConflictException(
+        'An active owner application is already pending or approved',
+      );
+    }
     await this.otpService.consumeVerificationForEmail({
       email,
       purpose: OtpPurpose.OWN,
@@ -120,6 +134,7 @@ export class UserService {
       userRole: UserRole.USER,
     });
 
+    await this.notificationWriter.stageOwnerApplication(application.id);
     return application;
   }
 

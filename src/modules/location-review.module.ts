@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { NotificationDataModule } from './notification-data.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { TBLocationReview } from '@/entities/location/location_review.entity';
 import { TBLocation } from '@/entities/location/location.entity';
@@ -9,6 +10,7 @@ import { LocationReviewRepository } from '@/repositories/location-review.reposit
 
 @Module({
   imports: [
+    NotificationDataModule,
     TypeOrmModule.forFeature([TBLocationReview, TBLocation, TBBooking]),
   ],
   controllers: [LocationReviewController],

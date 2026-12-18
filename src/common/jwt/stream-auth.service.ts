@@ -20,6 +20,7 @@ export interface VerifiedStreamSession {
   role: UserRole;
   aud: TokenAudience;
   jti?: string;
+  expiresAt?: number;
 }
 
 export interface SessionRevokedEvent {
@@ -46,21 +47,14 @@ export class StreamAuthService {
       throw new UnauthorizedException('Missing stream token');
     }
 
-    let payload: JwtPayload;
+    let payload: JwtPayload & { exp?: number };
     try {
-      payload = this.jwtService.verify<JwtPayload>(token);
+      payload = this.jwtService.verify<JwtPayload & { exp?: number }>(token);
     } catch {
       throw new UnauthorizedException('Invalid stream token');
     }
 
-    if (payload.jti) {
-      const isBlacklisted = await this.blacklistRepository.exists({
-        where: { jti: payload.jti },
-      });
-      if (isBlacklisted) {
-        throw new UnauthorizedException('Token has been revoked');
-      }
-    }
+    if (payload.jti) await this.assertNotRevoked(payload.jti);
 
     const user = await this.userRepository.findOne({
       where: { id: Number(payload.sub) },
@@ -84,7 +78,33 @@ export class StreamAuthService {
       role: user.userRole,
       aud,
       jti: payload.jti,
+      expiresAt: payload.exp === undefined ? undefined : payload.exp * 1000,
     };
+  }
+
+  public async verifyNotificationSession(
+    token: string | undefined,
+    audience?: TokenAudience,
+  ): Promise<VerifiedStreamSession & { jti: string; expiresAt: number }> {
+    const session = await this.verifyStreamToken(token, audience);
+    if (!session.jti || !session.expiresAt || session.expiresAt <= Date.now()) {
+      throw new UnauthorizedException('Invalid notification access session');
+    }
+    const authorized =
+      (session.aud === 'client' &&
+        [UserRole.USER, UserRole.OWNER].includes(session.role)) ||
+      (session.aud === 'cms' &&
+        [UserRole.ADMIN, UserRole.OWNER].includes(session.role));
+    if (!authorized)
+      throw new ForbiddenException('Stream token scope mismatch');
+    await this.assertNotRevoked(session.jti);
+    return { ...session, jti: session.jti, expiresAt: session.expiresAt };
+  }
+
+  public async assertNotRevoked(jti: string): Promise<void> {
+    if (await this.blacklistRepository.exists({ where: { jti } })) {
+      throw new UnauthorizedException('Token has been revoked');
+    }
   }
 
   public createRevocationSignal(

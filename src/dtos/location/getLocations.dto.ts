@@ -2,7 +2,6 @@ import { Trim } from '@/common/validators/validators';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
-  Matches,
   IsIn,
   IsInt,
   IsOptional,
@@ -10,7 +9,6 @@ import {
   Min,
   Max,
   IsNumber,
-  IsDateString,
   IsDate,
   IsBoolean,
 } from 'class-validator';
@@ -53,7 +51,7 @@ export class GetLocationsQueryDto {
     example: false,
   })
   @IsOptional()
-  @Transform(({ value }) => {
+  @Transform(({ value }: { value: unknown }) => {
     if (value === undefined) return undefined;
     if (value === 'true' || value === true) return true;
     if (value === 'false' || value === false) return false;

@@ -2,6 +2,7 @@ import { CreateLocationRepositoryDto } from '@/dtos/location/createLocation.dto'
 import { UpdateLocationRequestDto } from '@/dtos/location/updateLocation.dto';
 import { AdminLocationListResponseDto } from '@/dtos/admin/location.dto';
 import {
+  LocationDto,
   GetLocationsQueryDto,
   GetLocationsResponseDto,
   GetLocationAddressResponseDto,
@@ -16,7 +17,6 @@ import { TBLocationService } from '@/entities/location/location_service.entity';
 import { TBLocationAddress } from '@/entities/location/location-address.entity';
 import { TBLocationType } from '@/entities/location/location_type.entity';
 import { TBLocation } from '@/entities/location/location.entity';
-import { TBLocationAvailability } from '@/entities/location_availability.entity';
 import {
   ForbiddenException,
   Injectable,
@@ -25,6 +25,29 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository, Brackets } from 'typeorm';
 import { TBLocationFavourite } from '@/entities/location/location_favourite.entity';
+
+type RawLocationRow = Omit<
+  LocationDto,
+  'address' | 'type' | 'isFavourite' | 'thumbnailMedia'
+> & {
+  addressId: number;
+  fullAddress: string;
+  lat: number;
+  lng: number;
+  typeId: number;
+  typeName: string;
+  typeCode: string;
+  typeUnit?: string;
+  isFavourite: number | string;
+};
+
+type RawAdminLocationRow = Omit<RawLocationRow, 'isFavourite'> & {
+  ownerId: number | null;
+  ownerFullName: string | null;
+  ownerPhoneNumber: string | null;
+  ownerEmail: string | null;
+  ownerAvatarUrl: string | null;
+};
 
 @Injectable()
 export class LocationRepository {
@@ -165,7 +188,7 @@ export class LocationRepository {
         'profile.fullName as fullName',
       ])
       .where('user.id = :ownerId', { ownerId: id })
-      .getRawOne();
+      .getRawOne<GetLocationOwnerResponseDto>();
 
     if (!owner) return null;
     return {
@@ -174,7 +197,7 @@ export class LocationRepository {
     };
   }
 
-  private async baseQueryBuilder(
+  private baseQueryBuilder(
     filter: GetLocationsQueryDto,
     ownerId?: number,
     userId?: number,
@@ -278,7 +301,7 @@ export class LocationRepository {
     userId?: number,
     ownerId?: number,
   ): Promise<GetLocationsResponseDto> {
-    const query = await this.baseQueryBuilder(filter, ownerId, userId);
+    const query = this.baseQueryBuilder(filter, ownerId, userId);
     const total = await query.getCount();
 
     if (total === 0)
@@ -314,7 +337,7 @@ export class LocationRepository {
       )
       .offset((filter.page - 1) * filter.limit) // Phân trang
       .limit(filter.limit)
-      .getRawMany();
+      .getRawMany<RawLocationRow>();
 
     const locationIds = baseLocation.map((item) => item.id);
 
@@ -529,7 +552,11 @@ export class LocationRepository {
         'address.district AS district',
       ])
       .where('location.id = :locationId', { locationId })
-      .getRawOne();
+      .getRawOne<{
+        locationTypeId: number;
+        province: string | null;
+        district: string | null;
+      }>();
 
     if (!sourceLocation) {
       return this.buildEmptyLocationsResponse(1, 10); // Trả về response rỗng nếu không tìm thấy location nguồn
@@ -600,7 +627,7 @@ export class LocationRepository {
       .addOrderBy('location.createdAt', 'DESC')
       .addOrderBy('location.id', 'ASC')
       .limit(3)
-      .getRawMany();
+      .getRawMany<RawLocationRow>();
 
     const locationIds = relatedLocations.map((item) => item.id);
     if (locationIds.length === 0) {
@@ -794,7 +821,7 @@ export class LocationRepository {
       )
       .offset((filter.page - 1) * filter.limit)
       .limit(filter.limit)
-      .getRawMany();
+      .getRawMany<RawAdminLocationRow>();
 
     const locationIds = rawLocations.map((item) => item.id);
 
@@ -871,9 +898,7 @@ export class LocationRepository {
     }
 
     if (location.ownerId !== ownerId) {
-      throw new ForbiddenException(
-        'Ban khong co quyen chinh sua dia diem nay',
-      );
+      throw new ForbiddenException('Ban khong co quyen chinh sua dia diem nay');
     }
 
     const updatableFields: (keyof UpdateLocationRequestDto)[] = [

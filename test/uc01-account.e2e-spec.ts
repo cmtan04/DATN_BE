@@ -50,6 +50,8 @@ import { AuthService } from '@/services/auth.service';
 import { BookingProcessService } from '@/services/bookingProcess.service';
 import { MailService } from '@/services/mail.service';
 import { NotificationService } from '@/services/notification.service';
+import { NotificationWriter } from '@/services/notification-writer.service';
+import { NotificationType } from '@/assets/enum/notification.enum';
 import { OtpService } from '@/services/OTP.service';
 import { LocationService as OwnerLocationService } from '@/services/owner/location.service';
 import { UserService } from '@/services/user.service';
@@ -98,9 +100,19 @@ describe('UC-01 Account Management E2E (HTTP + SSE)', () => {
     where: Record<string, unknown>,
   ) =>
     Object.entries(where).every(([k, v]) => {
-      if (v && typeof v === 'object' && '_type' in v && v._type === 'moreThan') {
-        const val = row[k] as Date | undefined;
-        return val instanceof Date && val.getTime() > (v as { _value: Date })._value.getTime();
+      if (
+        v &&
+        typeof v === 'object' &&
+        '_type' in v &&
+        v._type === 'moreThan'
+      ) {
+        const val = row[k];
+        return (
+          val instanceof Date &&
+          '_value' in v &&
+          v._value instanceof Date &&
+          val.getTime() > v._value.getTime()
+        );
       }
       return row[k] === v;
     });
@@ -192,20 +204,22 @@ describe('UC-01 Account Management E2E (HTTP + SSE)', () => {
         otps.push(row);
         return row;
       }),
-      findOne: jest.fn(async (opts: { where: Record<string, unknown>; order?: { id?: 'ASC' | 'DESC' } }) => {
-        const matches = otps.filter((o) =>
-          matchCondition(o as never, opts.where),
-        );
-        if (opts.order?.id === 'DESC') {
-          matches.sort((a, b) => b.id - a.id);
-        }
-        return matches[0] ?? null;
-      }),
+      findOne: jest.fn(
+        async (opts: {
+          where: Record<string, unknown>;
+          order?: { id?: 'ASC' | 'DESC' };
+        }) => {
+          const matches = otps.filter((o) =>
+            matchCondition(o as never, opts.where),
+          );
+          if (opts.order?.id === 'DESC') {
+            matches.sort((a, b) => b.id - a.id);
+          }
+          return matches[0] ?? null;
+        },
+      ),
       update: jest.fn(
-        async (
-          criteria: Record<string, unknown>,
-          partial: Partial<TBOTP>,
-        ) => {
+        async (criteria: Record<string, unknown>, partial: Partial<TBOTP>) => {
           otps.forEach((o) => {
             if (matchCondition(o as never, criteria)) {
               Object.assign(o, partial);
@@ -222,8 +236,9 @@ describe('UC-01 Account Management E2E (HTTP + SSE)', () => {
       exists: jest.fn(async (opts: { where: { jti: string } }) =>
         blacklist.some((b) => b.jti === opts.where.jti),
       ),
-      count: jest.fn(async (opts: { where: { jti: string } }) =>
-        blacklist.filter((b) => b.jti === opts.where.jti).length,
+      count: jest.fn(
+        async (opts: { where: { jti: string } }) =>
+          blacklist.filter((b) => b.jti === opts.where.jti).length,
       ),
       delete: jest.fn(async () => ({ affected: 0 })),
       createQueryBuilder: jest.fn(() => ({
@@ -353,6 +368,24 @@ describe('UC-01 Account Management E2E (HTTP + SSE)', () => {
         { provide: getRepositoryToken(TBNotification), useValue: {} },
         { provide: getRepositoryToken(TBUserDeviceToken), useValue: {} },
         { provide: NotificationRepository, useValue: notificationRepoFake },
+        {
+          provide: NotificationWriter,
+          useValue: {
+            stageOwnerApplication: async (id: number) => {
+              await notificationRepoFake.createMany(
+                users
+                  .filter((u) => u.userRole === Number(UserRole.ADMIN))
+                  .map((u) => ({
+                    userId: u.id,
+                    title: 'Yêu cầu đăng ký Chủ cơ sở mới',
+                    message: 'Hồ sơ đang chờ duyệt.',
+                    type: NotificationType.OWNER_APPLICATION_SUBMITTED,
+                    eventKey: 'owner-application:' + id + ':submitted',
+                  })),
+              );
+            },
+          },
+        },
         { provide: MailService, useValue: mailServiceFake },
         {
           provide: OwnerLocationService,
@@ -529,7 +562,8 @@ describe('UC-01 Account Management E2E (HTTP + SSE)', () => {
       .expect(200);
 
     // Blocked user rejected with distinct message
-    users.find((u) => u.email === 'cust2@test.com')!.status = UserStatus.BLOCKED;
+    users.find((u) => u.email === 'cust2@test.com')!.status =
+      UserStatus.BLOCKED;
     const blockedRes = await request(app.getHttpServer())
       .post('/auth/sign-in')
       .send({ email: 'cust2@test.com', password: 'Password1' })

@@ -40,11 +40,13 @@ export class OwnerController {
     @User('role') adminRole: UserRole,
     @Param('userId', ParseIntPipe) userId: number,
     @Body() payload: UpdateOwnerStatusRequestDto,
+    @User('id') adminId: number,
   ): Promise<AdminOwnerResponseDto> {
     return await this.ownerService.updateOwnerStatus(
       adminRole,
       userId,
       payload,
+      adminId,
     );
   }
 }

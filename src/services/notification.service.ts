@@ -1,71 +1,33 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
-  Optional,
 } from '@nestjs/common';
+import { UserRole } from '@/assets/enum/user.enum';
+import { TokenAudience } from '@/common/decorators/audience.decorator';
 import {
   DeviceTokenResponseDto,
+  NotificationListResponseDto,
   NotificationResponseDto,
   RegisterDeviceTokenDto,
 } from '@/dtos/notification.dto';
-import {
-  CreateNotificationData,
-  NotificationRepository,
-} from '@/repositories/notification.repository';
-import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
-import { UserRepository } from '@/repositories/user.repository';
+import { NotificationRepository } from '@/repositories/notification.repository';
 
 @Injectable()
 export class NotificationService {
   constructor(
     private readonly notificationRepository: NotificationRepository,
-    private readonly eventEmitter: EventEmitter2,
-    @Optional()
-    private readonly userRepository?: UserRepository,
   ) {}
-
-  @OnEvent('owner-application.submitted')
-  public async handleOwnerApplicationSubmitted(payload: {
-    requesterName: string;
-  }): Promise<void> {
-    if (!this.userRepository) {
-      return;
-    }
-
-    const admins = await this.userRepository.findAdmins();
-    if (!admins.length) {
-      return;
-    }
-
-    await this.createMany(
-      admins.map((admin) => ({
-        userId: admin.id,
-        title: 'Yêu cầu đăng ký Chủ cơ sở mới',
-        message: `Bạn vừa nhận được hồ sơ đăng ký làm Chủ cơ sở từ ${payload.requesterName}.`,
-      })),
-    );
-  }
-
-  public async createMany(
-    items: CreateNotificationData[],
-  ): Promise<NotificationResponseDto[]> {
-    const notifications = await this.notificationRepository.createMany(items);
-
-    notifications.forEach((notification) => {
-      this.eventEmitter.emit(
-        `notification.${notification.userId}`,
-        notification,
-      );
-    });
-
-    return notifications;
-  }
 
   public async getCurrentUserNotifications(
     userId: number,
-  ): Promise<NotificationResponseDto[]> {
-    return await this.notificationRepository.findByUserId(userId);
+    includeUnreadCount = false,
+  ): Promise<NotificationResponseDto[] | NotificationListResponseDto> {
+    const items = await this.notificationRepository.findByUserId(userId);
+    return includeUnreadCount
+      ? { items, unreadCount: items.filter((item) => !item.isRead).length }
+      : items;
   }
 
   public async markCurrentUserNotificationRead(
@@ -74,31 +36,53 @@ export class NotificationService {
   ): Promise<NotificationResponseDto> {
     const notification =
       await this.notificationRepository.findById(notificationId);
-
-    if (!notification) {
-      throw new NotFoundException('Notification not found');
+    this.assertOwnNotification(notification, userId);
+    if (notification.isRead) {
+      return this.notificationRepository.mapResponse(notification);
     }
 
-    if (notification.userId !== userId) {
+    await this.notificationRepository.markRead(notificationId, userId);
+    const updated = await this.notificationRepository.findById(notificationId);
+    this.assertOwnNotification(updated, userId);
+    return this.notificationRepository.mapResponse(updated);
+  }
+
+  private assertOwnNotification(
+    notification: { userId: number } | null,
+    userId: number,
+  ): asserts notification is { userId: number } {
+    if (!notification) throw new NotFoundException('Notification not found');
+    if (notification.userId !== userId)
       throw new ForbiddenException('Cannot update this notification');
-    }
-
-    if (!notification.isRead) {
-      await this.notificationRepository.markRead(notificationId);
-      notification.isRead = true;
-    }
-
-    return this.notificationRepository.mapResponse(notification);
   }
 
   public async registerDeviceToken(
     userId: number,
     dto: RegisterDeviceTokenDto,
+    audience: TokenAudience | undefined,
+    role: UserRole,
   ): Promise<DeviceTokenResponseDto> {
-    return await this.notificationRepository.upsertDeviceToken({
+    const provider = dto.provider ?? 'legacy';
+    if (provider === 'fcm') {
+      if (dto.platform === 'web') {
+        throw new BadRequestException(
+          'FCM registration requires a mobile platform',
+        );
+      }
+      if (
+        audience !== 'client' ||
+        ![UserRole.USER, UserRole.OWNER].includes(role)
+      ) {
+        throw new ForbiddenException(
+          'FCM registration requires a client session',
+        );
+      }
+    }
+    return this.notificationRepository.upsertDeviceToken({
       userId,
       token: dto.token,
       platform: dto.platform,
+      provider,
     });
   }
 }

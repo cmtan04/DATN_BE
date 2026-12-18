@@ -1,9 +1,13 @@
-import { MigrationInterface, QueryRunner } from 'typeorm';
+import { MigrationInterface } from 'typeorm';
 
 export class NopLocationAvailability1781090913316 implements MigrationInterface {
   name = 'NopLocationAvailability1781090913316';
 
-  public async up(_queryRunner: QueryRunner): Promise<void> {}
+  public up(): Promise<void> {
+    return Promise.resolve();
+  }
 
-  public async down(_queryRunner: QueryRunner): Promise<void> {}
+  public down(): Promise<void> {
+    return Promise.resolve();
+  }
 }

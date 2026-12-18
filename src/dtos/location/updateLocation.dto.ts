@@ -22,7 +22,7 @@ export class UpdateLocationRequestDto {
 
   @ApiPropertyOptional({ example: 'Can ho day du tien nghi', nullable: true })
   @IsOptional()
-  @Transform(({ value }) => {
+  @Transform(({ value }: { value: unknown }) => {
     if (typeof value !== 'string') {
       return value;
     }

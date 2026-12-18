@@ -1,21 +1,22 @@
 import { Module } from '@nestjs/common';
-import { TypeOrmModule } from '@nestjs/typeorm';
+import { ConfigModule } from '@nestjs/config';
+import {
+  FcmNotificationGateway,
+  NotificationPushService,
+} from '@/services/notification-push.service';
 import { NotificationController } from '@/controllers/notification.controller';
-import { TBNotification } from '@/entities/notifications.entity';
-import { TBUserDeviceToken } from '@/entities/user_device_token.entity';
-import { NotificationRepository } from '@/repositories/notification.repository';
 import { NotificationService } from '@/services/notification.service';
 import { AuthModule } from './auth.module';
-import { UserModule } from './user.module';
+import { NotificationDataModule } from './notification-data.module';
 
 @Module({
-  imports: [
-    AuthModule,
-    UserModule,
-    TypeOrmModule.forFeature([TBNotification, TBUserDeviceToken]),
-  ],
+  imports: [AuthModule, ConfigModule, NotificationDataModule],
   controllers: [NotificationController],
-  providers: [NotificationService, NotificationRepository],
+  providers: [
+    NotificationService,
+    FcmNotificationGateway,
+    NotificationPushService,
+  ],
   exports: [NotificationService],
 })
 export class NotificationModule {}

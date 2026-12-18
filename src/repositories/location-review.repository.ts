@@ -31,8 +31,14 @@ export class LocationReviewRepository {
     private readonly locationRepo: Repository<TBLocation>,
   ) {}
 
-  public async findById(id: number): Promise<TBLocationReview | null> {
-    return await this.reviewRepo.findOne({ where: { id } });
+  public async findById(
+    id: number,
+    forUpdate = false,
+  ): Promise<TBLocationReview | null> {
+    return this.reviewRepo.findOne({
+      where: { id },
+      ...(forUpdate ? { lock: { mode: 'pessimistic_write' as const } } : {}),
+    });
   }
 
   public async findByBookingId(

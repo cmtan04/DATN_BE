@@ -1,4 +1,3 @@
-import { AdminLocationListResponseDto } from '@/dtos/admin/location.dto';
 import {
   BookingStatus,
   BookingType,
@@ -30,14 +29,20 @@ export class BookingTimeRangeDto {
   bookingType?: BookingType = BookingType.NIGHTLY;
 
   @ApiPropertyOptional({ description: 'Ngay bat dau', example: '2030-01-31' })
-  @ValidateIf((o) => (o.bookingType ?? BookingType.NIGHTLY) === BookingType.NIGHTLY)
+  @ValidateIf(
+    (o: { bookingType?: BookingType }) =>
+      (o.bookingType ?? BookingType.NIGHTLY) === BookingType.NIGHTLY,
+  )
   @Type(() => Date)
   @IsDate()
   @IsNotEmpty()
   startDate?: Date;
 
   @ApiPropertyOptional({ description: 'Ngay ket thuc', example: '2030-02-01' })
-  @ValidateIf((o) => (o.bookingType ?? BookingType.NIGHTLY) === BookingType.NIGHTLY)
+  @ValidateIf(
+    (o: { bookingType?: BookingType }) =>
+      (o.bookingType ?? BookingType.NIGHTLY) === BookingType.NIGHTLY,
+  )
   @Type(() => Date)
   @IsDate()
   @IsNotEmpty()
@@ -48,7 +53,9 @@ export class BookingTimeRangeDto {
     description: 'Thoi diem bat dau (bat buoc khi thue HOURLY)',
     example: '2030-01-31T09:00:00.000Z',
   })
-  @ValidateIf((o) => o.bookingType === BookingType.HOURLY)
+  @ValidateIf(
+    (o: { bookingType?: BookingType }) => o.bookingType === BookingType.HOURLY,
+  )
   @Type(() => Date)
   @IsDate()
   @IsNotEmpty()
@@ -58,7 +65,9 @@ export class BookingTimeRangeDto {
     description: 'Thoi diem ket thuc (bat buoc khi thue HOURLY)',
     example: '2030-01-31T12:00:00.000Z',
   })
-  @ValidateIf((o) => o.bookingType === BookingType.HOURLY)
+  @ValidateIf(
+    (o: { bookingType?: BookingType }) => o.bookingType === BookingType.HOURLY,
+  )
   @Type(() => Date)
   @IsDate()
   @IsNotEmpty()

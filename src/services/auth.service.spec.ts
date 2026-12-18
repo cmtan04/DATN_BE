@@ -13,6 +13,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { Repository } from 'typeorm';
+import { NotificationWriter } from '@/services/notification-writer.service';
 import { AuthService } from './auth.service';
 import { AuthRepository } from '@/repositories/auth.repository';
 import { OwnerApplicationRepository } from '@/repositories/owner-application.repository';
@@ -100,6 +101,7 @@ describe('AuthService', () => {
       eventEmitter,
       userRepo,
       blacklistRepo,
+      { stageOwnerApplication: jest.fn() } as unknown as NotificationWriter,
     );
   });
 

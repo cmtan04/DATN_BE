@@ -1,12 +1,10 @@
 # Session Handoff Task Checklist — `be-datn`
 
-- **Updated**: `2026-12-16`
-- **Branch**: `001-uc01-account-management`
-- **HEAD Commit**: `0e42306` (**local only — NOT pushed to remote**)
-- **Working Tree Note**: Only pre-existing unstaged `D AGENTS.md` exists; leave untouched unless user instructs otherwise.
-- **Audit Doc**: [usecase-audit.md](file:///d:/DATN/CODE/be-datn/docs/usecase-audit.md) (`9 PASS / 19 PARTIAL / 5 MISMATCH / 13 MISSING`)
-- **Gap Doc**: [gap-analysis.md](file:///d:/DATN/CODE/be-datn/docs/gap-analysis.md)
-- **Constitution**: [constitution.md](file:///d:/DATN/CODE/be-datn/.specify/memory/constitution.md) (`v1.0.0`)
+- **Updated**: `2026-12-18`
+- **Branch**: `002-uc02-notification-management`
+- **Audit Doc**: [usecase-audit.md](usecase-audit.md) (`12 PASS / 16 PARTIAL / 5 MISMATCH / 13 MISSING`)
+- **Gap Doc**: [gap-analysis.md](gap-analysis.md)
+- **Constitution**: [constitution.md](../.specify/memory/constitution.md) (`v1.0.0`)
 
 ## Project Rules & User Decisions (Carry Forward)
 
@@ -25,9 +23,8 @@
 - [x] **UC-01 (`UC-01.1`–`UC-01.7`) — Quản lý tài khoản cá nhân** -> `[PASS]` (commit `0e42306` on `001-uc01-account-management`)
   - Contract: [uc01-auth-user-otp.md](file:///d:/DATN/CODE/be-datn/specs/001-uc01-account-management/contracts/uc01-auth-user-otp.md)
   - Verification: `npm run build` (`0`), `npx eslint` on UC-01 `src/` files (`0`), `npm test -- --runInBand` (`7/7` suites, `36/36` tests), `npm run test:e2e -- --runInBand` (`1/1` suite, `6/6` mocked + `1` live gated), Live MySQL+SMTP E2E (`LIVE_E2E=1` `test/uc01-live-db.e2e-spec.ts`: `1/1` passed), Independent Spec Reviewer `APPROVED`.
-  - Baseline Caveat: Full `npm run lint` fails on `*.spec.ts` / `test/` (`tsconfig.json` excludes them from `projectService`) and pre-existing unrelated errors in `src/services/bookingProcess.service.ts` & `src/services/payment.service.ts`.
-- [ ] **Pending User Confirmation**: `git push -u origin 001-uc01-account-management` (and optional approval to update `tsconfig.json` / `eslint.config.mjs` so `npm run lint` covers test files cleanly)
-- [ ] **UC-02 (`UC-02.1`–`UC-02.4`) — Quản lý thông báo** (`PARTIAL`: `2.1`, `2.3`, `2.4`; `2.2` code works -> still add/verify unit + E2E tests)
+  - Lint toàn repo được xử lý trong UC-02.
+- [x] **UC-02 (`UC-02.1`–`UC-02.4`) — Quản lý thông báo** → `[PASS]` backend. Nghiệm thu nhận FCM trên Android/iOS thuộc đợt tích hợp mobile.
 - [ ] **UC-03 (`UC-03.1`–`UC-03.5`) — Tìm kiếm & khám phá địa điểm** (`MISMATCH`: `3.1`, `3.2`; `PARTIAL`: `3.3`, `3.5`; `3.4` code works -> add/verify unit + E2E tests)
 - [ ] **UC-04 (`UC-04.1`–`UC-04.5`) — Đặt phòng & thanh toán VietQR/PayOS** (`MISMATCH`: `4.1`, `4.3`, `4.4`; `PARTIAL`: `4.2`, `4.5`)
 - [ ] **UC-05 (`UC-05.1`–`UC-05.3`) — Vé QR & Check-in / Check-out** (`MISSING`: `5.1`, `5.2`, `5.3`)
@@ -36,3 +33,21 @@
 - [ ] **UC-08 (`UC-08.1`–`UC-08.3`) — Thống kê & Xuất báo cáo** (`MISSING`: `8.1`–`8.3`)
 - [ ] **UC-09 (`UC-09.1`–`UC-09.4`) — Quản lý người dùng & duyệt Owner (Admin)** (`MISSING`: `9.1`, `9.2`; `PARTIAL`: `9.3`, `9.4`)
 - [ ] **UC-10 (`UC-10.1`–`UC-10.4`) — Kiểm duyệt hệ thống & Đối soát hoàn tiền (Admin)** (`PARTIAL`: `10.1`–`10.3`; `MISSING`: `10.4`)
+
+## Kiểm chứng UC-02 · 2026-12-18
+
+- **Build và lint**. `npm run build`, `npm run lint`, ESLint toàn repo ở chế độ kiểm tra với `--max-warnings=0` và `tsc -p tsconfig.test.json --noEmit --incremental false` đều đạt. Ngoại lệ cho mock Jest áp dụng trong test, với dự án TypeScript riêng.
+- **Unit/E2E**. 59 unit test trong 12 suite và 20 E2E trong 3 suite đạt. 5 E2E chạy trên schema MySQL 8.0.46 tạm, bao gồm migration, rollback, replay và tranh chấp giữa hết hạn giữ chỗ với callback PayOS. E2E MySQL+SMTP live cũ của UC-01 được bỏ qua trong lượt này.
+- **Mẫu đo local**. Fixture HTTP trên loopback cho REST trung bình 10 ms (5 mẫu) và SSE 2 ms (1 mẫu từ lúc phát sự kiện đến lúc client nhận). Cần đo tải trên môi trường nghiệm thu khi triển khai.
+- **SSE và thanh toán**. Khi thu hồi phiên đúng lúc SSE bắt tay, phản hồi có thể đã gửi HTTP 200 trước khi luồng đóng. Luồng không chuyển thông báo. Callback PayOS hợp lệ đến sau khi đơn đóng được ghi để đối soát, giữ nguyên trạng thái đơn.
+- **Push**. E2E kiểm chứng đăng ký và unit test mô phỏng adapter FCM. Xác nhận thiết bị dùng FCM thật thuộc đợt Android/iOS. [Hướng dẫn kiểm chứng](../specs/002-uc02-notification-management/quickstart.md)
+
+```text
+[ADLC] Evidence — N/A · feature 002-uc02-notification-management · 2026-12-18
+Progress   : 34/34 tasks · mobile device acceptance tracked separately
+Tests      : 79 passed / 0 failed · unit line coverage 30.10% (changed src files: 36.58%)
+UI         : N/A — no UI AC
+Decisions  : Q-01 and Q-02 resolved (A); Gate 2 and reviewer checklist signed off
+Self-review: 0 blockers · 1 follow-up for SSE handshake status
+Spec       : specs/002-uc02-notification-management/spec.md (this commit)
+```

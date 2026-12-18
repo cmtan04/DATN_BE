@@ -40,6 +40,8 @@ import { Transactional } from 'typeorm-transactional';
 import { randomUUID } from 'crypto';
 import { TokenAudience } from '@/common/decorators/audience.decorator';
 
+import { NotificationWriter } from '@/services/notification-writer.service';
+
 const DEFAULT_USER_ROLE = UserRole.USER;
 const ROUNDS = 10;
 
@@ -58,6 +60,7 @@ export class AuthService {
     private readonly userRepository: Repository<TBUserDefault>,
     @InjectRepository(TBTokenBlacklist)
     private readonly blacklistRepository: Repository<TBTokenBlacklist>,
+    private readonly notificationWriter: NotificationWriter,
   ) {}
 
   public async signUp(payload: SignUpRequestDto): Promise<SignUpResponseDto> {
@@ -170,6 +173,7 @@ export class AuthService {
       description: payload.description ?? null,
     });
 
+    await this.notificationWriter.stageOwnerApplication(application.id);
     return { user, application };
   }
 

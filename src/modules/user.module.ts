@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { NotificationDataModule } from './notification-data.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { UserController } from '@/controllers/user.controller';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
@@ -11,6 +12,7 @@ import { OtpModule } from './OTP.module';
 
 @Module({
   imports: [
+    NotificationDataModule,
     TypeOrmModule.forFeature([
       TBUserDefault,
       TBUserProfile,

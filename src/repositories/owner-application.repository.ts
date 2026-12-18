@@ -31,6 +31,27 @@ export class OwnerApplicationRepository {
     });
   }
 
+  public async findLatestByUserId(
+    userId: number,
+  ): Promise<TBOwnerApplication | null> {
+    return this.ownerAppRepository.findOne({
+      where: { userId },
+      order: { id: 'DESC' },
+    });
+  }
+
+  public async resolvePending(
+    id: number,
+    status: OwnerApplicationStatus.APPROVED | OwnerApplicationStatus.REJECTED,
+    reviewedBy: number,
+  ): Promise<boolean> {
+    const result = await this.ownerAppRepository.update(
+      { id, status: OwnerApplicationStatus.PENDING },
+      { status, reviewedBy, reviewedAt: new Date() },
+    );
+    return result.affected === 1;
+  }
+
   public async createAndSave(
     data: CreateOwnerApplicationData,
   ): Promise<TBOwnerApplication> {

@@ -83,14 +83,18 @@ export class CreateLocationServiceRequestDto {
 
   @ApiPropertyOptional({ example: 150000 })
   @IsOptional()
-  @ValidateIf((object) => object.isFree === false)
+  @ValidateIf(
+    (object: CreateLocationServiceRequestDto) => object.isFree === false,
+  )
   @Type(() => Number)
   @IsNumber()
   price?: number;
 
   @ApiPropertyOptional({ example: 'VND/tháng' })
   @IsOptional()
-  @ValidateIf((object) => object.isFree === false)
+  @ValidateIf(
+    (object: CreateLocationServiceRequestDto) => object.isFree === false,
+  )
   @IsString()
   @Trim()
   @IsNotEmpty({ message: 'Price is required when the product is not free' })
@@ -139,7 +143,7 @@ export class CreateLocationRequestDto {
 
   @ApiPropertyOptional({ example: 'Can ho day du tien nghi' })
   @IsOptional()
-  @Transform(({ value }) => {
+  @Transform(({ value }: { value: unknown }) => {
     if (typeof value !== 'string') {
       return value;
     }

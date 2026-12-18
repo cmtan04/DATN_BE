@@ -1,8 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import * as path from 'node:path';
 
-const describeLive =
-  process.env.LIVE_E2E === '1' ? describe : describe.skip;
+const describeLive = process.env.LIVE_E2E === '1' ? describe : describe.skip;
 
 const BASE_URL = process.env.LIVE_BE_URL || 'http://localhost:8089';
 const HELPER_PATH = path.resolve(__dirname, 'live-db-helper.cjs');

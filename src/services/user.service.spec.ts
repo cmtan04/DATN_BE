@@ -4,6 +4,7 @@ jest.mock('typeorm-transactional', () => ({
 
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { NotificationWriter } from '@/services/notification-writer.service';
 import { UserService } from './user.service';
 import { UserRepository } from '@/repositories/user.repository';
 import { OwnerApplicationRepository } from '@/repositories/owner-application.repository';
@@ -63,12 +64,17 @@ describe('UserService', () => {
     eventEmitter = new EventEmitter2();
     jest.spyOn(eventEmitter, 'emit');
 
+    userRepo.lockOwnerRequestUser = jest.fn((id: number) =>
+      userRepo.findById(id),
+    );
+
     service = new UserService(
       userRepo,
       ownerAppRepo,
       authService,
       otpService,
       eventEmitter,
+      { stageOwnerApplication: jest.fn() } as unknown as NotificationWriter,
     );
   });
 

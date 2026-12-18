@@ -1,7 +1,7 @@
 # Use-Case-by-Use-Case Audit — Backend API (`be-datn`)
 
 - **Repository**: `CODE/be-datn`
-- **Audit Date**: `2026-12-16`
+- **Audit Date**: `2026-12-18` (cập nhật UC-02)
 - **Reference Specs**:
   - `Báo cáo/Tuần 4/Tuan_04_Phan_tich_yeu_cau_SRS.md` (§4, `UC-01.1`–`UC-10.4`)
   - `Báo cáo/Tuần 5/Tuan_05_Thiet_ke_he_thong.md`
@@ -11,8 +11,8 @@
 
 | Status | Count | Use Cases |
 | :--- | :---: | :--- |
-| **`PASS`** | **9** | `UC-01.1`, `UC-01.2`, `UC-01.3`, `UC-01.4`, `UC-01.5`, `UC-01.6`, `UC-01.7`, `UC-02.2`, `UC-03.4` |
-| **`PARTIAL`** | **19** | `UC-02.1`, `UC-02.3`, `UC-02.4`, `UC-03.3`, `UC-03.5`, `UC-04.2`, `UC-04.5`, `UC-06.1`, `UC-06.2`, `UC-06.4`, `UC-07.1`, `UC-07.2`, `UC-07.3`, `UC-07.4`, `UC-09.3`, `UC-09.4`, `UC-10.1`, `UC-10.2`, `UC-10.3` |
+| **`PASS`** | **12** | `UC-01.1`, `UC-01.2`, `UC-01.3`, `UC-01.4`, `UC-01.5`, `UC-01.6`, `UC-01.7`, `UC-02.1`, `UC-02.2`, `UC-02.3`, `UC-02.4`, `UC-03.4` |
+| **`PARTIAL`** | **16** | `UC-03.3`, `UC-03.5`, `UC-04.2`, `UC-04.5`, `UC-06.1`, `UC-06.2`, `UC-06.4`, `UC-07.1`, `UC-07.2`, `UC-07.3`, `UC-07.4`, `UC-09.3`, `UC-09.4`, `UC-10.1`, `UC-10.2`, `UC-10.3` |
 | **`MISMATCH`** | **5** | `UC-03.1`, `UC-03.2`, `UC-04.1`, `UC-04.3`, `UC-04.4` |
 | **`MISSING`** | **13** | `UC-05.1`, `UC-05.2`, `UC-05.3`, `UC-06.3`, `UC-07.5`, `UC-07.6`, `UC-07.7`, `UC-08.1`, `UC-08.2`, `UC-08.3`, `UC-09.1`, `UC-09.2`, `UC-10.4` |
 | **`N/A`** | **0** | — |
@@ -89,36 +89,20 @@
 ## UC-02: Quản lý thông báo
 
 ### `UC-02.1`: Xem danh sách thông báo cá nhân
-- **Status**: `[PARTIAL]`
-- **Main Flow**:
-  - **Works**: `GET /notifications/me` (`NotificationController` -> `NotificationRepository.findByUserId`) returns notifications ordered by `createdAt DESC`.
-  - **Fails**: `TBNotification` lacks `type`, response omits `unreadCount`, and no event listeners emit notifications for booking/payment/expiration/cancellation/check-in/out/review lifecycle events.
-- **Alt/Exception Flows**: `2a` (empty): **PASS** (returns `[]`).
-- **Gap Ref**: `BE-18`
+- **Status**: `[PASS]`
+- `GET /notifications/me` giữ phản hồi mảng cho client cũ và trả `{ items, unreadCount }` khi yêu cầu `includeUnreadCount=true`. Lịch sử có `type` và được giới hạn theo tài khoản.
 
 ### `UC-02.2`: Đánh dấu thông báo đã đọc
 - **Status**: `[PASS]`
-- **Main Flow**: `PATCH /notifications/:id/read` (`NotificationService.markCurrentUserNotificationRead:45-66`) verifies ownership, sets `isRead = true`, and returns `NotificationResponseDto`.
-- **Alt/Exception Flows**: `2a` (not found / not owned): **PASS** (`NotFoundException`, `ForbiddenException`).
-- **Gap Ref**: `NONE`
+- `PATCH /notifications/:id/read` kiểm tra quyền sở hữu, trả 403 hoặc 404 khi phù hợp và an toàn khi gọi lại.
 
 ### `UC-02.3`: Nhận thông báo thời gian thực (SSE Web Stream)
-- **Status**: `[PARTIAL]`
-- **Main Flow**:
-  - **Works**: `@Sse('stream/:userId')` (`NotificationController.streamNotifications:52-68`) streams `EventEmitter2` events (`notification.${userId}`).
-  - **Fails**: Missing `EventEmitter2` listeners (`payment.succeeded`, booking/review/refund events), so most events never push.
-- **Alt/Exception Flows**:
-  - `2a` (invalid/revoked session): **PARTIAL** — verifies JWT & `sub === userId`, skips `tb_token_blacklist`, `ACTIVE`, and `aud`.
-  - `3a` (reconnect & resync): **PASS**.
-- **Gap Ref**: `BE-09`, `BE-18`
+- **Status**: `[PASS]`
+- `GET /notifications/stream/:userId` kiểm tra JWT, vai trò, audience và blacklist. Stream đóng khi phiên bị thu hồi hoặc hết hạn. Client gọi lại GET để bù thông báo bị lỡ.
 
 ### `UC-02.4`: Đăng ký thiết bị nhận thông báo (FCM Device Token)
-- **Status**: `[PARTIAL]`
-- **Main Flow**:
-  - **Works**: `POST /notifications/device-token` upserts `TBUserDeviceToken` (`UQ_USER_DEVICE_TOKEN_TOKEN`).
-  - **Fails**: `firebase-admin` not installed and `NotificationService` has zero FCM push dispatch logic.
-- **Alt/Exception Flows**: `1a`: **PASS**; `4a` (deactivate invalid FCM token): **FAIL**.
-- **Gap Ref**: `BE-18`
+- **Status**: `[PASS]` backend
+- `POST /notifications/device-token` duy trì contract cũ và hỗ trợ đăng ký FCM cho Android/iOS. Gửi qua adapter được kiểm thử mô phỏng, gồm vô hiệu hóa an toàn token lỗi. Xác nhận nhận push trên thiết bị thật thuộc đợt mobile.
 
 ---
 
@@ -413,3 +397,9 @@
 - **Main Flow**: Missing `GET /admin/refunds`, `PATCH /admin/refunds/:id`, `TBPayment` `REFUNDED` sync, audit fields (`processedBy`, `processedAt`), and Customer notifications.
 - **Alt/Exception Flows**: `2a`: **FAIL**.
 - **Gap Ref**: `BE-15`, `BE-20`
+
+## Kiểm chứng UC-02 · 2026-12-18
+
+- MySQL 8.0.46 trên schema tạm xác minh migration lên/xuống, phục hồi sau gián đoạn, đổi tài khoản trên thiết bị, rollback/replay lịch sử và tranh chấp giữa worker hết hạn với callback PayOS.
+- E2E xác minh phục hồi thông báo từ danh sách, thu hồi SSE theo phiên, hết hạn JWT và OpenAPI. Adapter FCM được kiểm thử mô phỏng.
+- Kết quả build, lint, unit, E2E và mẫu đo local được ghi trong [bàn giao UC-02](task.md#kiểm-chứng-uc-02--2026-12-18).

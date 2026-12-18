@@ -170,11 +170,7 @@ export function getTouchedDateStrings(
   }
 
   const dates: string[] = [];
-  for (
-    const d = new Date(startDay);
-    d <= endDay;
-    d.setDate(d.getDate() + 1)
-  ) {
+  for (const d = new Date(startDay); d <= endDay; d.setDate(d.getDate() + 1)) {
     dates.push(formatDateString(d));
   }
   return dates;

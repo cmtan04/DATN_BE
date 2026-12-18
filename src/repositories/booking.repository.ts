@@ -3,7 +3,7 @@ import {
   BadRequestException,
   NotFoundException,
 } from '@nestjs/common';
-import { Repository, In, LessThan, EntityManager } from 'typeorm';
+import { Repository, LessThan, EntityManager } from 'typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
 import { TBBooking } from '@/entities/booking.entity';
 import { TBLocationAvailability } from '@/entities/location_availability.entity';
@@ -154,10 +154,7 @@ export class BookingRepository {
       TBBooking,
       'startDate' | 'endDate' | 'startTime' | 'endTime' | 'roomNumber'
     >[];
-    nightlyBookings: Pick<
-      TBBooking,
-      'startDate' | 'endDate' | 'roomNumber'
-    >[];
+    nightlyBookings: Pick<TBBooking, 'startDate' | 'endDate' | 'roomNumber'>[];
     availabilities: Pick<TBLocationAvailability, 'date' | 'bookedCount'>[];
   }): number {
     const {
@@ -289,6 +286,18 @@ export class BookingRepository {
     }
   }
 
+  public async lockBooking(
+    id: number,
+    skipLocked: boolean,
+  ): Promise<TBBooking | null> {
+    const query = this.bookingRepository
+      .createQueryBuilder('booking')
+      .where('booking.id = :id', { id })
+      .setLock('pessimistic_write');
+    if (skipLocked) query.setOnLocked('skip_locked');
+    return query.getOne();
+  }
+
   async findExpiredBookings(expirationTime: Date): Promise<TBBooking[]> {
     return await this.bookingRepository.find({
       where: [
@@ -391,7 +400,7 @@ export class BookingRepository {
       throw new Error('Unauthorized');
     }
 
-    const updateData: any = { status };
+    const updateData: Partial<TBBooking> = { status };
     if (note !== undefined) {
       updateData.note = note;
     }
@@ -435,7 +444,7 @@ export class BookingRepository {
     }
   }
 
-  private async baseQueryBuilder() {
+  private baseQueryBuilder() {
     return this.bookingRepository
       .createQueryBuilder('booking')
       .leftJoin(TBLocation, 'location', 'location.id = booking.locationId')
@@ -459,7 +468,7 @@ export class BookingRepository {
     totalCount: number;
     summary: GetUserBookingsSummaryDto;
   }> {
-    const query = await this.baseQueryBuilder();
+    const query = this.baseQueryBuilder();
 
     query.where('booking.userId = :userId', { userId });
 

@@ -1,25 +1,42 @@
+import { NotificationType } from '@/assets/enum/notification.enum';
 import { Trim } from '@/common/validators/validators';
 import {
   DEVICE_PLATFORMS,
+  DEVICE_PUSH_PROVIDERS,
   type DevicePlatform,
+  type DevicePushProvider,
 } from '@/entities/user_device_token.entity';
-import { ApiProperty } from '@nestjs/swagger';
-import { IsIn, IsNotEmpty, IsString, MaxLength } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  IsIn,
+  IsNotEmpty,
+  IsString,
+  MaxLength,
+  ValidateIf,
+} from 'class-validator';
 
-export interface NotificationResponseDto {
-  id: number;
-  title: string;
-  message: string;
-  userId: number;
-  isRead: boolean;
-  createdAt: Date;
-  updatedAt: Date;
+export class NotificationResponseDto {
+  @ApiProperty() id: number;
+  @ApiProperty() title: string;
+  @ApiProperty() message: string;
+  @ApiProperty() userId: number;
+  @ApiProperty() isRead: boolean;
+  @ApiProperty({ enum: NotificationType }) type: NotificationType;
+  @ApiProperty() createdAt: Date;
+  @ApiProperty() updatedAt: Date;
+}
+
+export class NotificationListResponseDto {
+  @ApiProperty({ type: [NotificationResponseDto] })
+  items: NotificationResponseDto[];
+
+  @ApiProperty({ minimum: 0 })
+  unreadCount: number;
 }
 
 export class RegisterDeviceTokenDto {
   @ApiProperty({
-    description: 'FCM/APNs device push token',
-    example: 'fcm-device-token-example',
+    description: 'Native push registration token',
     maxLength: 512,
   })
   @IsString()
@@ -28,22 +45,34 @@ export class RegisterDeviceTokenDto {
   @MaxLength(512)
   token: string;
 
-  @ApiProperty({
-    description: 'Device platform',
-    enum: DEVICE_PLATFORMS,
-    example: 'android',
-  })
+  @ApiProperty({ enum: DEVICE_PLATFORMS, example: 'android' })
   @IsString()
   @Trim()
   @IsIn(DEVICE_PLATFORMS)
   platform: DevicePlatform;
+
+  @ApiPropertyOptional({ enum: DEVICE_PUSH_PROVIDERS, default: 'legacy' })
+  @ValidateIf((_dto: unknown, value: unknown) => value !== undefined)
+  @IsIn(DEVICE_PUSH_PROVIDERS)
+  provider?: DevicePushProvider;
 }
 
-export interface DeviceTokenResponseDto {
-  id: number;
-  userId: number;
-  token: string;
-  platform: DevicePlatform;
-  createdAt: Date;
-  updatedAt: Date;
+class DeviceRegistrationDto {
+  @ApiProperty() id: number;
+  @ApiProperty() userId: number;
+  @ApiProperty({ enum: DEVICE_PLATFORMS }) platform: DevicePlatform;
+  @ApiProperty() createdAt: Date;
+  @ApiProperty() updatedAt: Date;
 }
+
+export class LegacyDeviceRegistrationDto extends DeviceRegistrationDto {
+  @ApiProperty() token: string;
+}
+
+export class FcmDeviceRegistrationDto extends DeviceRegistrationDto {
+  @ApiProperty({ enum: ['fcm'] }) provider: 'fcm';
+}
+
+export type DeviceTokenResponseDto =
+  | LegacyDeviceRegistrationDto
+  | FcmDeviceRegistrationDto;

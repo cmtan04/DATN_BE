@@ -165,14 +165,10 @@
 - **Required Action**: Implement `tb_review_report` + report/moderation endpoints, anti-self-review guard, review/reply notifications, `repliedAt`, and rating breakdown filters.
 
 ### 18. BE-18: Firebase FCM Push, `EventEmitter2` Domain Events & Lifecycle Notifications
-- **Status**: `[PARTIAL]`
+- **Status**: `[RESOLVED]` trong phạm vi backend UC-02
 - **Spec Ref**: `UC-02.1`–`UC-02.4`, `FR-2.1`–`FR-2.3`, Tuần 5 §3.1, §4.2 (`tb_notification`), Constitution I
-- **Code Evidence**:
-  - `firebase-admin` is not in `package.json`; `src/services/notification.service.ts` has zero FCM push sending or invalid-token deactivation.
-  - `NotificationService` has no `@OnEvent('payment.succeeded')` listener; `PaymentService` directly calls `MailService` instead of emitting domain events.
-  - No in-app/SSE/FCM notifications are dispatched on booking creation/payment/expiration/cancellation, check-in/out, or review events.
-  - `src/entities/notifications.entity.ts` (`TBNotification`) lacks `type`, and `GET /notifications/me` returns a plain array without `unreadCount`.
-- **Required Action**: Integrate `firebase-admin` FCM dispatch, decouple mail/notifications via `EventEmitter2` (`payment.succeeded` & booking/review events), add `type` column, and return `unreadCount`.
+- Lịch sử lưu theo giao dịch nghiệp vụ và sự kiện SSE/FCM phát sau commit. API hỗ trợ `type`, `unreadCount`, kiểm tra phiên SSE và đăng ký FCM theo contract đã duyệt.
+- Sự kiện check-in, check-out và đánh giá phụ thuộc các use case nghiệp vụ tương ứng. Push FCM qua thiết bị thật thuộc đợt tích hợp mobile. [Ma trận sự kiện UC-02](../specs/002-uc02-notification-management/contracts/notification-events.md)
 
 ### 19. BE-19: User Profile Avatar/Update, Refresh Token Rotation & Logout Edge Cases
 - **Status**: `[RESOLVED on 001-uc01-account-management]`
@@ -222,3 +218,8 @@
   - **Resolved (`001-uc01-account-management`)**: `OtpService` + `OtpRepository` now enforce `OtpPurpose` (`REG`/`RESET`/`OWN`), pre-check email existence/uniqueness, generate `[100000, 1000000)` (`100000`–`999999`), and mark `TBOTP.isUsed = true` instead of deleting records.
   - **Remaining (`UC-07.4`, `NFR-03`)**: `src/controllers/cloudinary.controller.ts` still needs `@Role(...)` RBAC guard on `POST /upload/*`, and `src/main.ts` still configures `origin: '*'`.
 - **Required Action**: Enforce RBAC on upload routes (`UC-07.4`) and restrict CORS origins via environment config.
+
+## Kiểm chứng UC-02 · 2026-12-18
+
+- BE-18 đã xử lý trong phạm vi backend. Phần xác thực stream thông báo của BE-09 được kiểm chứng với phiên sai audience, hết hạn, thu hồi và đăng xuất đồng thời lúc mở stream.
+- Các luồng UC-02 đã qua kiểm thử trên schema MySQL tạm hoặc fixture phù hợp. [Bằng chứng kiểm thử](task.md#kiểm-chứng-uc-02--2026-12-18)

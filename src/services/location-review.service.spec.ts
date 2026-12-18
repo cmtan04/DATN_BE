@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { BookingStatus } from '@assets/enum/payment.enum';
+import { NotificationWriter } from '@/services/notification-writer.service';
 import { LocationReviewService } from './location-review.service';
 import { LocationReviewRepository } from '@/repositories/location-review.repository';
 import { TBBooking } from '@/entities/booking.entity';
@@ -40,7 +41,9 @@ describe('LocationReviewService', () => {
       findOne: jest.fn(),
     } as unknown as jest.Mocked<Repository<TBLocation>>;
 
-    service = new LocationReviewService(reviewRepo, bookingRepo, locationRepo);
+    service = new LocationReviewService(reviewRepo, bookingRepo, locationRepo, {
+      stage: jest.fn(),
+    } as unknown as NotificationWriter);
   });
 
   describe('createReview', () => {
@@ -72,9 +75,9 @@ describe('LocationReviewService', () => {
       });
 
       expect(result).toEqual(created);
-      expect(
-        reviewRepo.recalculateLocationAverageRating,
-      ).toHaveBeenCalledWith(20);
+      expect(reviewRepo.recalculateLocationAverageRating).toHaveBeenCalledWith(
+        20,
+      );
     });
 
     it('throws NotFoundException when booking does not exist', async () => {
@@ -135,7 +138,7 @@ describe('LocationReviewService', () => {
       reviewRepo.save.mockResolvedValue({
         ...review,
         ownerReply: 'Cam on!',
-      } as TBLocationReview);
+      });
 
       const res = await service.replyReview(7, 1, { ownerReply: 'Cam on!' });
       expect(res.ownerReply).toBe('Cam on!');
@@ -168,14 +171,14 @@ describe('LocationReviewService', () => {
       reviewRepo.save.mockResolvedValue({
         ...review,
         isHidden: true,
-      } as TBLocationReview);
+      });
       reviewRepo.recalculateLocationAverageRating.mockResolvedValue(0);
 
       const res = await service.updateVisibility(1, { isHidden: true });
       expect(res.isHidden).toBe(true);
-      expect(
-        reviewRepo.recalculateLocationAverageRating,
-      ).toHaveBeenCalledWith(20);
+      expect(reviewRepo.recalculateLocationAverageRating).toHaveBeenCalledWith(
+        20,
+      );
     });
   });
 });

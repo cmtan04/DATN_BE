@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { NotificationDataModule } from './notification-data.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthController } from '@/controllers/auth.controller';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
@@ -13,6 +14,7 @@ import { TBTokenBlacklist } from '@/entities/token_blacklist.entity';
 
 @Module({
   imports: [
+    NotificationDataModule,
     ConfigModule,
     PassportModule,
     OtpModule,
