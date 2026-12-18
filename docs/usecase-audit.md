@@ -401,5 +401,6 @@
 ## Kiểm chứng UC-02 · 2026-12-18
 
 - MySQL 8.0.46 trên schema tạm xác minh migration lên/xuống, phục hồi sau gián đoạn, đổi tài khoản trên thiết bị, rollback/replay lịch sử và tranh chấp giữa worker hết hạn với callback PayOS.
+- Live full-stack trên NestJS và MySQL local xác minh UC-02.1–02.4 qua kết nối HTTP/SSE thật. Hai sự kiện nộp và duyệt hồ sơ chạy qua API nghiệp vụ. Ba tài khoản e2e- và các bản ghi thử nghiệm được dọn cùng schema riêng.
 - E2E xác minh phục hồi thông báo từ danh sách, thu hồi SSE theo phiên, hết hạn JWT và OpenAPI. Adapter FCM được kiểm thử mô phỏng.
 - Kết quả build, lint, unit, E2E và mẫu đo local được ghi trong [bàn giao UC-02](task.md#kiểm-chứng-uc-02--2026-12-18).
