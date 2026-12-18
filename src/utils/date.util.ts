@@ -28,9 +28,9 @@ function parseDateOnly(date: Date | string): Date {
 }
 
 function combineDateAndHour(date: Date, hour: number): Date {
-  const d = parseDateOnly(date);
-  d.setHours(hour, 0, 0, 0);
-  return d;
+  return new Date(
+    Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), hour - 7),
+  );
 }
 
 /**
@@ -130,12 +130,8 @@ export function resolveBookingWindow(input: {
     throw new BadRequestException('Ngày kết thúc phải sau ngày bắt đầu');
   }
 
-  const startTime = input.startTime
-    ? new Date(input.startTime)
-    : combineDateAndHour(startDate, DEFAULT_NIGHTLY_CHECKIN_HOUR);
-  const endTime = input.endTime
-    ? new Date(input.endTime)
-    : combineDateAndHour(endDate, DEFAULT_NIGHTLY_CHECKOUT_HOUR);
+  const startTime = combineDateAndHour(startDate, DEFAULT_NIGHTLY_CHECKIN_HOUR);
+  const endTime = combineDateAndHour(endDate, DEFAULT_NIGHTLY_CHECKOUT_HOUR);
 
   return {
     bookingType,

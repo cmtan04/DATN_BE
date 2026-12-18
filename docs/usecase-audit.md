@@ -1,7 +1,7 @@
 # Use-Case-by-Use-Case Audit — Backend API (`be-datn`)
 
 - **Repository**: `CODE/be-datn`
-- **Audit Date**: `2026-12-18` (cập nhật UC-03)
+- **Audit Date**: `2026-12-18` (cập nhật UC-04)
 - **Reference Specs**:
   - `Báo cáo/Tuần 4/Tuan_04_Phan_tich_yeu_cau_SRS.md` (§4, `UC-01.1`–`UC-10.4`)
   - `Báo cáo/Tuần 5/Tuan_05_Thiet_ke_he_thong.md`
@@ -11,9 +11,9 @@
 
 | Status | Count | Use Cases |
 | :--- | :---: | :--- |
-| **`PASS`** | **16** | `UC-01.1`–`UC-01.7`, `UC-02.1`–`UC-02.4`, `UC-03.1`–`UC-03.5` |
-| **`PARTIAL`** | **14** | `UC-04.2`, `UC-04.5`, `UC-06.1`, `UC-06.2`, `UC-06.4`, `UC-07.1`, `UC-07.2`, `UC-07.3`, `UC-07.4`, `UC-09.3`, `UC-09.4`, `UC-10.1`, `UC-10.2`, `UC-10.3` |
-| **`MISMATCH`** | **3** | `UC-04.1`, `UC-04.3`, `UC-04.4` |
+| **`PASS`** | **21** | `UC-01.1`–`UC-01.7`, `UC-02.1`–`UC-02.4`, `UC-03.1`–`UC-03.5`, `UC-04.1`–`UC-04.5` |
+| **`PARTIAL`** | **12** | `UC-06.1`, `UC-06.2`, `UC-06.4`, `UC-07.1`, `UC-07.2`, `UC-07.3`, `UC-07.4`, `UC-09.3`, `UC-09.4`, `UC-10.1`, `UC-10.2`, `UC-10.3` |
+| **`MISMATCH`** | **0** | — |
 | **`MISSING`** | **13** | `UC-05.1`, `UC-05.2`, `UC-05.3`, `UC-06.3`, `UC-07.5`, `UC-07.6`, `UC-07.7`, `UC-08.1`, `UC-08.2`, `UC-08.3`, `UC-09.1`, `UC-09.2`, `UC-10.4` |
 | **`N/A`** | **0** | — |
 | **Total** | **46** | All 46 Use Cases (`UC-01.1` – `UC-10.4`) |
@@ -152,52 +152,34 @@
 ## UC-04: Đặt phòng
 
 ### `UC-04.1`: Tạo đơn đặt phòng
-- **Status**: `[MISMATCH]`
-- **Main Flow**:
-  - **Works**: `POST /booking` (`BookingService.createBooking:93-206`, `BookingRepository`) enforces Tier-2 `INSERT IGNORE` + `SELECT ... FOR UPDATE` + Sweep-Line.
-  - **Fails**: Missing Tier-1 Cache (`TTL = 600s`); no `location.ownerId !== userId` anti-self-booking check; no `isActive && !isLocked` check; trusts client `payload.totalAmount`; `CreateBookingRequestDto` omits `note`; `TBBooking` lacks `holdExpiresAt`; emits no hold SSE event.
-- **Alt/Exception Flows**:
-  - `2a`: **PARTIAL** (past start time/date not rejected).
-  - `3a`: **PASS** (`BadRequestException` + rollback).
-  - `4a` (10m hold expiration): **MISMATCH** — `handleExpiredBookings` uses **17m** (`17 * 60 * 1000`) inside `BookingProcessService` without distributed/skip-lock or SSE, and `restoreBookingAvailabilities` throws if row count mismatches.
-- **Gap Ref**: `BE-04`, `BE-06`, `BE-07`, `NEW`
+
+- **Status**: `[PASS]`
+- Backend định giá thuê theo giờ hoặc đêm, lưu ghi chú và giữ chỗ 10 phút. Kiểm tra địa điểm đang hoạt động, không bị khóa, khác chủ sở hữu và thời gian hợp lệ.
+- Cache TTL hỗ trợ kiểm tra nhanh. MySQL khóa cơ sở và các ngày liên quan trước khi tính sức chứa. Scheduler thu hồi đơn hết hạn theo từng giao dịch với `SKIP LOCKED` và phát thông báo cho khách hàng, chủ cơ sở.
 
 ### `UC-04.2`: Thanh toán cọc trực tuyến (Quét VietQR PayOS)
-- **Status**: `[PARTIAL]`
-- **Main Flow**:
-  - **Works**: `POST /transactions/checkout`, `POST /transactions/webhook`, `GET /transactions/stream` (`BookingProcessService`, `PaymentService`, `PaymentPricingService`, `PayOSService`) separate DB `@Transactional()` from PayOS RPC, compute 15% deposit, verify HMAC-SHA256 webhook, update `PAID`/`CONFIRMED`, emit payment SSE, send email.
-  - **Fails**: Does not generate `qrTicketToken`; `PaymentService` couples `MailService` directly instead of `EventEmitter2` (`payment.succeeded`) and sends no in-app/FCM notification; `streamPaymentStatus` logs raw JWT, skips blacklist/ACTIVE/ownership checks.
-- **Alt/Exception Flows**:
-  - `1a` (expired hold at checkout): **PARTIAL** — checks `CANCELLED`/`CONFIRMED`, fails to reject >10m expired holds before cron sweeps.
-  - `5a` (invalid signature): **PASS**.
-  - `5b` (duplicate webhook): **PARTIAL** — sequential OK, concurrent requests race past `findWebhookEvent()` and hit `ER_DUP_ENTRY` -> 400.
-- **Gap Ref**: `BE-03`, `BE-06`, `BE-07`, `BE-09`, `BE-18`, `BE-21`
+
+- **Status**: `[PASS]`
+- Checkout kiểm tra hạn trước khi gọi PayOS, giữ giá cọc đã chốt và tái sử dụng một giao dịch khi khách thử lại. Phản hồi gồm VietQR, `paymentId`, tiền cọc và hạn giữ chỗ.
+- Webhook xác thực chữ ký, ghi `paidAt`, xác nhận đơn và phát sự kiện sau commit. Live E2E kiểm chứng 20/20 callback trùng lặp trả HTTP 200 với đúng một lần xác nhận. Tiền đến sau khi đơn đóng được ghi để đối soát.
+- SSE xác thực phiên và quyền sở hữu. Vé QR chuyển sang UC-05 theo Q-01.
 
 ### `UC-04.3`: Hủy đặt phòng
-- **Status**: `[MISMATCH]`
-- **Main Flow**:
-  - **Works**: `POST /transactions/cancel-booking` cancels PayOS link if unpaid, sets `CANCELLED`, restores `NIGHTLY` availability, or delegates paid bookings.
-  - **Fails**: No SSE update to Owner calendar; paid cancellation has refund bugs (`BE-08`).
-- **Alt/Exception Flows**: `3a`: **PARTIAL** — checks ownership & rejects `CANCELLED`, **fails** to reject `COMPLETED` (or `CHECKED_IN`).
-- **Gap Ref**: `BE-08`, `BE-18`
 
-### `UC-04.4`: Tạo yêu cầu hoàn tiền (Theo chính sách hủy)
-- **Status**: `[MISMATCH]`
-- **Main Flow**:
-  - **Works**: `handlePaidCancellation` (`BookingProcessService:343-406`) saves `TBRefundRequest` & updates `TBPayment`.
-  - **Fails**: `calculateRefundPercentage` forces `07:00 UTC` ignoring `startTime`; calculates refund from `booking.totalAmount` (100%) instead of `payment.amount` (15% deposit); emits no Customer/Admin notifications.
-- **Alt/Exception Flows**:
-  - `2a`: **PASS** (rejects missing bank details).
-  - `3a` (`< 24h` -> `0%`): **FAIL** — still requires bank details and still inserts `TBRefundRequest` (`PENDING`) when `refundPercentage === 0`.
-- **Gap Ref**: `BE-08`, `BE-18`
+- **Status**: `[PASS]`
+- Kiểm tra chủ đơn và trạng thái cho phép hủy. Backend trả phòng trong giao dịch DB, phát thông báo và thử đóng lại link PayOS khi gateway tạm thời thất bại.
+
+### `UC-04.4`: Tạo yêu cầu hoàn tiền theo chính sách hủy
+
+- **Status**: `[PASS]`
+- Tính 100% / 50% / 0% trên tiền cọc đã trả, theo giờ nhận phòng thực tế hoặc 14:00 GMT+7 cho thuê đêm. Bậc 0% giữ `PAID`, không yêu cầu thông tin ngân hàng, không tạo hồ sơ hoàn tiền.
 
 ### `UC-04.5`: Xem lịch sử đặt phòng
-- **Status**: `[PARTIAL]`
-- **Main Flow**:
-  - **Works**: `GET /booking/me` (`BookingRepository.getUserBookings:454-560`) returns paginated user bookings ordered by `createdAt DESC`.
-  - **Fails**: Status filter ignores `CREATED` (`0`, falsy check `if (queryDto.status)`) and `PENDING_PAYMENT` (`1`); `summary.allCount` excludes `0`/`1`; never joins `tb_payment` or `tb_refund_request`.
-- **Alt/Exception Flows**: `3a` (empty): **PASS**.
-- **Gap Ref**: `NEW`
+
+- **Status**: `[PASS]`
+- `GET /booking/me` lọc cả trạng thái 0 và 1, trả bộ đếm toàn bộ đơn của khách hàng và kèm hạn giữ chỗ, thông tin thanh toán và hoàn tiền gần nhất.
+
+Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04](task.md#kiểm-chứng-uc-04--2026-12-18).
 
 ---
 

@@ -1,9 +1,17 @@
+import { TBPayment } from '@/entities/payment.entity';
+import { TBRefundRequest } from '@/entities/refund_request.entity';
 import {
   Injectable,
   BadRequestException,
   NotFoundException,
 } from '@nestjs/common';
-import { Repository, LessThan, EntityManager } from 'typeorm';
+import {
+  Repository,
+  LessThan,
+  LessThanOrEqual,
+  IsNull,
+  EntityManager,
+} from 'typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
 import { TBBooking } from '@/entities/booking.entity';
 import { TBLocationAvailability } from '@/entities/location_availability.entity';
@@ -99,11 +107,11 @@ export class BookingRepository {
       })
       .andWhere('booking.deletedAt IS NULL')
       .andWhere(
-        "COALESCE(booking.startTime, TIMESTAMP(booking.startDate, '14:00:00')) < :reqEndWithBuffer",
+        "COALESCE(booking.startTime, TIMESTAMP(booking.startDate, '07:00:00')) < :reqEndWithBuffer",
         { reqEndWithBuffer },
       )
       .andWhere(
-        "COALESCE(booking.endTime, TIMESTAMP(booking.endDate, '12:00:00')) > :reqStartMinusBuffer",
+        "COALESCE(booking.endTime, TIMESTAMP(booking.endDate, '05:00:00')) > :reqStartMinusBuffer",
         { reqStartMinusBuffer },
       )
       .getMany();
@@ -298,18 +306,22 @@ export class BookingRepository {
     return query.getOne();
   }
 
-  async findExpiredBookings(expirationTime: Date): Promise<TBBooking[]> {
-    return await this.bookingRepository.find({
-      where: [
-        {
-          status: BookingStatus.PENDING_PAYMENT,
-          createdAt: LessThan(expirationTime),
-        },
-        {
-          status: BookingStatus.CREATED,
-          createdAt: LessThan(expirationTime),
-        },
-      ],
+  async findExpiredBookings(
+    expirationTime: Date,
+    now = new Date(),
+  ): Promise<TBBooking[]> {
+    return this.bookingRepository.find({
+      where: [BookingStatus.CREATED, BookingStatus.PENDING_PAYMENT].flatMap(
+        (status) => [
+          { status, holdExpiresAt: LessThanOrEqual(now) },
+          {
+            status,
+            holdExpiresAt: IsNull(),
+            createdAt: LessThan(expirationTime),
+          },
+        ],
+      ),
+      order: { id: 'ASC' },
     });
   }
 
@@ -367,16 +379,11 @@ export class BookingRepository {
     const maxQuantity = location.quantity ?? 0;
     const bufferMinutes = Number(location.bufferMinutes ?? 0);
 
-    const dateStrings =
-      window.bookingType === BookingType.NIGHTLY
-        ? getDateRange(window.startDate, window.endDate).map((d) =>
-            formatDateString(d),
-          )
-        : getTouchedDateStrings(
-            window.startTime,
-            window.endTime,
-            bufferMinutes,
-          );
+    const dateStrings = getTouchedDateStrings(
+      window.startTime,
+      window.endTime,
+      bufferMinutes,
+    );
 
     const availRepo = manager
       ? manager.getRepository(TBLocationAvailability)
@@ -451,27 +458,20 @@ export class BookingRepository {
     locationId: number,
     dateStrings: string[],
     rooms: number,
+    manager?: EntityManager,
   ): Promise<void> {
-    if (dateStrings.length === 0) {
-      return;
-    }
-
-    const updateResult = await this.locationAvailabilityRepository
+    if (dateStrings.length === 0) return;
+    const repo =
+      manager?.getRepository(TBLocationAvailability) ??
+      this.locationAvailabilityRepository;
+    await repo
       .createQueryBuilder()
       .update()
-      .set({
-        bookedCount: () => 'bookedCount - :rooms',
-      })
-      .where('locationId = :locationId', { locationId: locationId })
+      .set({ bookedCount: () => 'GREATEST(0, bookedCount - :rooms)' })
+      .where('locationId = :locationId', { locationId })
       .andWhere('date IN (:...dates)', { dates: dateStrings })
-      .setParameters({
-        rooms: rooms,
-      })
+      .setParameter('rooms', rooms)
       .execute();
-
-    if (updateResult.affected !== dateStrings.length) {
-      throw new Error('Failed to restore availabilities');
-    }
   }
 
   private baseQueryBuilder() {
@@ -509,20 +509,8 @@ export class BookingRepository {
       );
     }
 
-    if (queryDto.status) {
-      if (queryDto.status === BookingStatus.CONFIRMED) {
-        query.andWhere('booking.status = :confirmedStatus ', {
-          confirmedStatus: BookingStatus.CONFIRMED,
-        });
-      } else if (queryDto.status === BookingStatus.COMPLETED) {
-        query.andWhere('booking.status = :completedStatus', {
-          completedStatus: BookingStatus.COMPLETED,
-        });
-      } else if (queryDto.status === BookingStatus.CANCELLED) {
-        query.andWhere('booking.status = :cancelledStatus', {
-          cancelledStatus: BookingStatus.CANCELLED,
-        });
-      }
+    if (queryDto.status !== undefined && queryDto.status !== null) {
+      query.andWhere('booking.status = :status', { status: queryDto.status });
     }
 
     const totalCount = await query.getCount();
@@ -532,7 +520,23 @@ export class BookingRepository {
     const skip = (page - 1) * limit;
 
     const rawData: RawBookingData[] = await query
+      .leftJoin(
+        TBPayment,
+        'payment',
+        'payment.id = (SELECT MAX(p.id) FROM tb_payment p WHERE p.bookingId = booking.id AND p.deletedAt IS NULL)',
+      )
+      .leftJoin(
+        TBRefundRequest,
+        'refund',
+        'refund.id = (SELECT MAX(r.id) FROM tb_refund_request r WHERE r.bookingId = booking.id AND r.deletedAt IS NULL)',
+      )
       .select([
+        'booking.holdExpiresAt as holdExpiresAt',
+        'payment.status as paymentStatus',
+        'payment.amount as depositAmount',
+        'payment.paidAt as paidAt',
+        'refund.status as refundStatus',
+        'refund.refundAmount as refundAmount',
         'booking.id as id',
         'booking.bookingCode as bookingCode',
         'booking.bookingType as bookingType',
@@ -557,43 +561,32 @@ export class BookingRepository {
         'media.url as thumbnailUrl',
       ])
       .orderBy('booking.createdAt', 'DESC')
+      .addOrderBy('booking.id', 'DESC')
       .offset(skip)
       .limit(limit)
       .getRawMany();
 
-    const confirmedCount = await this.bookingRepository
+    const counts = await this.bookingRepository
       .createQueryBuilder('booking')
       .where('booking.userId = :userId', { userId })
-      .andWhere('booking.status = :confirmedStatus ', {
-        confirmedStatus: BookingStatus.CONFIRMED,
-      })
-      .getCount();
-
-    const completedCount = await this.bookingRepository
-      .createQueryBuilder('booking')
-      .where('booking.userId = :userId', { userId })
-      .andWhere('booking.status = :completedStatus ', {
-        completedStatus: BookingStatus.COMPLETED,
-      })
-      .getCount();
-
-    const cancelledCount = await this.bookingRepository
-      .createQueryBuilder('booking')
-      .where('booking.userId = :userId', { userId })
-      .andWhere('booking.status = :cancelledStatus', {
-        cancelledStatus: BookingStatus.CANCELLED,
-      })
-      .getCount();
-    const total = confirmedCount + completedCount + cancelledCount;
-
+      .select('booking.status', 'status')
+      .addSelect('COUNT(*)', 'count')
+      .groupBy('booking.status')
+      .getRawMany<{ status: BookingStatus; count: string }>();
+    const byStatus = new Map(
+      counts.map(({ status, count }) => [Number(status), Number(count)]),
+    );
+    const count = (status: BookingStatus) => byStatus.get(status) ?? 0;
     return {
       data: rawData,
       totalCount,
       summary: {
-        allCount: total,
-        confirmedCount,
-        completedCount,
-        cancelledCount,
+        allCount: [...byStatus.values()].reduce((sum, value) => sum + value, 0),
+        pendingCount:
+          count(BookingStatus.CREATED) + count(BookingStatus.PENDING_PAYMENT),
+        confirmedCount: count(BookingStatus.CONFIRMED),
+        completedCount: count(BookingStatus.COMPLETED),
+        cancelledCount: count(BookingStatus.CANCELLED),
       },
     };
   }

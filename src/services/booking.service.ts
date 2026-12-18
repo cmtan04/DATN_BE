@@ -1,5 +1,10 @@
 import {
+  HOLD_SLOT_TTL_MS,
+  HoldSlotCacheService,
+} from './hold-slot-cache.service';
+import {
   Injectable,
+  ForbiddenException,
   BadRequestException,
   NotFoundException,
 } from '@nestjs/common';
@@ -17,6 +22,7 @@ import {
 } from '@/dtos/booking.dto';
 import { BookingStatus, BookingType } from '@/assets/enum/payment.enum';
 import {
+  addMinutes,
   calculateDurationHours,
   formatDateString,
   getDateRange,
@@ -37,6 +43,7 @@ export class BookingService {
     private readonly bookingRepository: BookingRepository,
     private readonly dataSource: DataSource,
     private readonly notificationWriter: NotificationWriter,
+    private readonly holdSlots: HoldSlotCacheService,
   ) {}
 
   public async getUserBookings(
@@ -64,6 +71,12 @@ export class BookingService {
         totalAmount: Number(b.totalAmount),
         currency: String(b.currency),
         createdAt: b.createdAt,
+        holdExpiresAt: b.holdExpiresAt ?? null,
+        paymentStatus: b.paymentStatus ?? null,
+        depositAmount: b.depositAmount == null ? null : Number(b.depositAmount),
+        paidAt: b.paidAt ?? null,
+        refundStatus: b.refundStatus ?? null,
+        refundAmount: b.refundAmount == null ? null : Number(b.refundAmount),
         location: {
           id: Number(b.locationId),
           name: String(b.locationName),
@@ -99,135 +112,133 @@ export class BookingService {
     payload: CreateBookingRequestDto,
   ): Promise<CreateBookingResponseDto> {
     const window = resolveBookingWindow(payload);
-
-    const { booking, notifications } =
-      await this.dataSource.manager.transaction(
-        async (transactionalEntityManager) => {
-          const location = await transactionalEntityManager.findOne(
-            TBLocation,
-            {
-              where: { id: payload.locationId },
-              select: {
-                id: true,
-                quantity: true,
-                price: true,
-                hourlyPrice: true,
-                nightlyPrice: true,
-                minHours: true,
-                bufferMinutes: true,
-              },
-            },
-          );
-
-          if (!location) {
-            throw new NotFoundException('Địa điểm không tồn tại');
-          }
-
-          if (window.bookingType === BookingType.HOURLY) {
-            if (
-              location.hourlyPrice == null ||
-              Number(location.hourlyPrice) <= 0
-            ) {
-              throw new BadRequestException(
-                'Địa điểm này không hỗ trợ thuê theo giờ',
-              );
-            }
-            const durationHours = calculateDurationHours(
-              window.startTime,
-              window.endTime,
-            );
-            const minHours = Number(location.minHours ?? 1);
-            if (durationHours < minHours) {
-              throw new BadRequestException(
-                `Thời gian thuê theo giờ tối thiểu là ${minHours} giờ`,
-              );
-            }
-          } else {
-            const nightlyPrice = Number(
-              location.nightlyPrice ?? location.price,
-            );
-            if (!Number.isFinite(nightlyPrice) || nightlyPrice <= 0) {
-              throw new BadRequestException(
-                'Địa điểm này không hỗ trợ thuê theo đêm',
-              );
-            }
-          }
-
-          const maxQuantity = location.quantity ?? 0;
-          const bufferMinutes = Number(location.bufferMinutes ?? 0);
-          const dateStrings =
-            window.bookingType === BookingType.NIGHTLY
-              ? getDateRange(window.startDate, window.endDate).map((d) =>
-                  formatDateString(d),
-                )
-              : getTouchedDateStrings(
-                  window.startTime,
-                  window.endTime,
-                  bufferMinutes,
-                );
-
-          await this.bookingRepository.seedLocationAvailabilities(
-            transactionalEntityManager,
-            payload.locationId,
-            dateStrings,
-          );
-
-          await this.bookingRepository.lockLocationAvailabilities(
-            transactionalEntityManager,
-            payload.locationId,
-            dateStrings,
-          );
-
-          const availableRooms = await this.bookingRepository.getAvailableRooms(
-            payload.locationId,
-            window,
-            location,
-            transactionalEntityManager,
-          );
-
-          if (availableRooms < payload.roomNumber) {
-            throw new BadRequestException(
-              'Phòng đã hết trong khoảng thời gian này.',
-            );
-          }
-
-          if (window.bookingType === BookingType.NIGHTLY) {
-            await this.bookingRepository.updateAvailabilities(
-              transactionalEntityManager,
-              payload.locationId,
-              dateStrings,
-              payload.roomNumber,
-              maxQuantity,
-            );
-          }
-
-          const booking = await transactionalEntityManager.save(TBBooking, {
-            locationId: payload.locationId,
-            roomNumber: payload.roomNumber,
-            totalAmount: payload.totalAmount,
-            currency: payload.currency || 'vnd',
-            bookingType: window.bookingType,
-            startDate: window.startDate,
-            endDate: window.endDate,
-            startTime: window.startTime,
-            endTime: window.endTime,
-            bookingCode: generateCode(),
-            userId,
-          });
-          const items = await this.notificationWriter.bookingNotifications(
-            NotificationType.BOOKING_CREATED,
-            booking,
-            transactionalEntityManager,
-          );
-          const notifications = await this.notificationWriter.record(
-            transactionalEntityManager,
-            items,
-          );
-          return { booking, notifications };
-        },
+    if (window.startTime.getTime() < Date.now()) {
+      throw new BadRequestException(
+        'Thời gian bắt đầu không được nằm trong quá khứ',
       );
-    this.notificationWriter.publish(notifications);
-    return booking;
+    }
+    let cacheKey: symbol | number | undefined;
+    const result = await this.dataSource.manager
+      .transaction('READ COMMITTED', async (manager) => {
+        const location = await manager.findOne(TBLocation, {
+          where: { id: payload.locationId },
+          lock: { mode: 'pessimistic_write' },
+          select: {
+            id: true,
+            ownerId: true,
+            isActive: true,
+            isLocked: true,
+            quantity: true,
+            price: true,
+            hourlyPrice: true,
+            nightlyPrice: true,
+            minHours: true,
+            bufferMinutes: true,
+          },
+        });
+
+        if (!location || !location.isActive || location.isLocked) {
+          throw new NotFoundException('Địa điểm không tồn tại');
+        }
+
+        if (location.ownerId === userId)
+          throw new ForbiddenException('Không thể đặt địa điểm của chính mình');
+        const { unitPrice, durationUnits } = this.getPrice(window, location);
+        const totalAmount = unitPrice * durationUnits * payload.roomNumber;
+        if (!Number.isSafeInteger(totalAmount) || totalAmount > 2_147_483_647) {
+          throw new BadRequestException('Tổng tiền đặt phòng không hợp lệ');
+        }
+        const maxQuantity = location.quantity ?? 0;
+        const buffer = Number(location.bufferMinutes ?? 0);
+        const token = this.holdSlots.reserve(
+          location.id,
+          window.startTime.getTime(),
+          addMinutes(window.endTime, buffer).getTime(),
+          payload.roomNumber,
+          maxQuantity,
+        );
+        if (!token)
+          throw new BadRequestException(
+            'Phòng đã hết trong khoảng thời gian này.',
+          );
+        cacheKey = token;
+        const touchedDates = getTouchedDateStrings(
+          window.startTime,
+          window.endTime,
+          buffer,
+        ).sort();
+        await this.bookingRepository.seedLocationAvailabilities(
+          manager,
+          location.id,
+          touchedDates,
+        );
+        await this.bookingRepository.lockLocationAvailabilities(
+          manager,
+          location.id,
+          touchedDates,
+        );
+        const available = await this.bookingRepository.getAvailableRooms(
+          location.id,
+          window,
+          location,
+          manager,
+        );
+        if (available < payload.roomNumber)
+          throw new BadRequestException(
+            'Phòng đã hết trong khoảng thời gian này.',
+          );
+        if (window.bookingType === BookingType.NIGHTLY) {
+          const stayDates = getDateRange(window.startDate, window.endDate).map(
+            formatDateString,
+          );
+          await this.bookingRepository.updateAvailabilities(
+            manager,
+            location.id,
+            stayDates,
+            payload.roomNumber,
+            maxQuantity,
+          );
+        }
+        const createdAt = new Date(Math.floor(Date.now() / 1000) * 1000);
+        const holdExpiresAt = new Date(createdAt.getTime() + HOLD_SLOT_TTL_MS);
+        const booking = await manager.save(TBBooking, {
+          ...window,
+          locationId: location.id,
+          roomNumber: payload.roomNumber,
+          note: payload.note,
+          totalAmount,
+          quotedDepositAmount: Math.round(totalAmount * 0.15),
+          currency: payload.currency || 'vnd',
+          bookingCode: generateCode(),
+          userId,
+          createdAt,
+          holdExpiresAt,
+        });
+        this.holdSlots.attachBooking(token, booking.id, holdExpiresAt);
+        cacheKey = booking.id;
+        const items = await this.notificationWriter.bookingNotifications(
+          NotificationType.BOOKING_CREATED,
+          booking,
+          manager,
+        );
+        const notifications = await this.notificationWriter.record(
+          manager,
+          items,
+        );
+        return { booking, holdExpiresAt, notifications };
+      })
+      .catch((error: unknown) => {
+        if (cacheKey !== undefined) this.holdSlots.release(cacheKey);
+        throw error;
+      });
+    this.notificationWriter.publish(result.notifications);
+    const { quotedDepositAmount, ...booking } = result.booking;
+    return {
+      ...booking,
+      holdExpiresAt: result.holdExpiresAt,
+      depositAmount:
+        quotedDepositAmount ?? Math.round(booking.totalAmount * 0.15),
+    };
   }
 
   public async getAvailableRooms(
@@ -255,6 +266,36 @@ export class BookingService {
       throw new NotFoundException('Location not found');
     }
 
+    const { unitPrice, durationUnits } = this.getPrice(window, location);
+
+    const availableRooms = await this.bookingRepository.getAvailableRooms(
+      payload.locationId,
+      window,
+      location,
+    );
+
+    const roomCount = payload.roomCount ?? 1;
+    const estimatedTotal = unitPrice * durationUnits * roomCount;
+    const depositAmount = Math.round(estimatedTotal * 0.15);
+
+    return {
+      availableRooms,
+      bookingType: window.bookingType,
+      unitPrice,
+      durationUnits,
+      roomCount,
+      estimatedTotal,
+      depositAmount,
+    };
+  }
+
+  private getPrice(
+    window: ReturnType<typeof resolveBookingWindow>,
+    location: Pick<
+      TBLocation,
+      'hourlyPrice' | 'nightlyPrice' | 'price' | 'minHours'
+    >,
+  ) {
     let unitPrice: number;
     let durationUnits: number;
 
@@ -283,25 +324,7 @@ export class BookingService {
       durationUnits = getDateRange(window.startDate, window.endDate).length;
     }
 
-    const availableRooms = await this.bookingRepository.getAvailableRooms(
-      payload.locationId,
-      window,
-      location,
-    );
-
-    const roomCount = payload.roomCount ?? 1;
-    const estimatedTotal = unitPrice * durationUnits * roomCount;
-    const depositAmount = Math.round(estimatedTotal * 0.15);
-
-    return {
-      availableRooms,
-      bookingType: window.bookingType,
-      unitPrice,
-      durationUnits,
-      roomCount,
-      estimatedTotal,
-      depositAmount,
-    };
+    return { unitPrice, durationUnits };
   }
 
   public async findBooking(
@@ -345,7 +368,10 @@ export class BookingService {
     );
   }
 
-  public async restoreBookingAvailabilities(booking: TBBooking): Promise<void> {
+  public async restoreBookingAvailabilities(
+    booking: TBBooking,
+    manager?: EntityManager,
+  ): Promise<void> {
     if (booking.bookingType === BookingType.HOURLY) {
       return;
     }
@@ -357,6 +383,7 @@ export class BookingService {
       booking.locationId,
       dateStrings,
       booking.roomNumber,
+      manager,
     );
   }
 
@@ -370,16 +397,28 @@ export class BookingService {
     return this.bookingRepository.lockBooking(id, skipLocked);
   }
 
-  public async findExpiredBookings(expirationTime: Date): Promise<TBBooking[]> {
-    return await this.bookingRepository.findExpiredBookings(expirationTime);
+  public async findExpiredBookings(
+    expirationTime: Date,
+    now?: Date,
+  ): Promise<TBBooking[]> {
+    return await this.bookingRepository.findExpiredBookings(
+      expirationTime,
+      now,
+    );
   }
 
   /**
    * Validate booking có thể hủy được không.
    */
   public validateBookingCanBeCancelled(status: BookingStatus): void {
-    if (status === BookingStatus.CANCELLED) {
-      throw new BadRequestException('Đặt phòng đã bị hủy trước đó');
+    if (
+      ![
+        BookingStatus.CREATED,
+        BookingStatus.PENDING_PAYMENT,
+        BookingStatus.CONFIRMED,
+      ].includes(status)
+    ) {
+      throw new BadRequestException('Đặt phòng không ở trạng thái có thể hủy');
     }
   }
 

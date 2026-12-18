@@ -1,3 +1,4 @@
+import { HoldSlotCacheService } from '@/services/hold-slot-cache.service';
 jest.mock('nanoid', () => ({
   customAlphabet: () => () => 'UC03TEST01',
 }));
@@ -79,6 +80,7 @@ describe('UC-03 Location Discovery, Availability & Favourites E2E (HTTP)', () =>
       providers: [
         LocationService,
         BookingService,
+        HoldSlotCacheService,
         JwtStrategy,
         { provide: LocationRepository, useValue: locationRepository },
         { provide: BookingRepository, useValue: bookingRepository },

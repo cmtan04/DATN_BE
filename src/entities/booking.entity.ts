@@ -9,6 +9,7 @@ import { BaseEntity } from './base.entity';
   'startTime',
   'endTime',
 ])
+@Index('idx_booking_status_hold_expires', ['status', 'holdExpiresAt'])
 export class TBBooking extends BaseEntity {
   @Column({ type: 'int', nullable: false, comment: 'ID nguoi dat phong' })
   userId: number;
@@ -66,6 +67,12 @@ export class TBBooking extends BaseEntity {
     default: BookingStatus.CREATED,
   })
   status: BookingStatus;
+
+  @Column({ type: 'datetime', nullable: true })
+  holdExpiresAt: Date | null;
+
+  @Column({ type: 'int', nullable: true })
+  quotedDepositAmount: number | null;
 
   @Column({ type: 'int', nullable: false, comment: 'Tong tien VND' })
   totalAmount: number;

@@ -1,15 +1,15 @@
 # Session Handoff Task Checklist — `be-datn`
 
 - **Updated**: `2026-12-18`
-- **Branch**: `003-uc03-location-discovery`
-- **Audit Doc**: [usecase-audit.md](usecase-audit.md) (`16 PASS / 14 PARTIAL / 3 MISMATCH / 13 MISSING`)
+- **Branch**: `004-uc04-booking-payment`
+- **Audit Doc**: [usecase-audit.md](usecase-audit.md) (`21 PASS / 12 PARTIAL / 0 MISMATCH / 13 MISSING`)
 - **Gap Doc**: [gap-analysis.md](gap-analysis.md)
 - **Constitution**: [constitution.md](../.specify/memory/constitution.md) (`v1.0.0`)
 
 ## Project Rules & User Decisions (Carry Forward)
 
 1. **Execution Strategy**: Implement & verify **by Use Case group** (`UC-01` .. `UC-10`), **BE first -> Client repos (`cms-datn`, `fe-datn`, `mobile-app`)** following `speckit-flow-full`.
-2. **PASS Definition**: A Use Case is `[PASS]` **ONLY** when both internal unit tests AND end-to-end (E2E) tests pass after the final edit.
+2. **PASS Definition**: A Use Case reaches `[PASS]` after unit tests, mocked E2E, live full-stack E2E, lint/build/typecheck and independent review all pass on the final changes.
 3. **Test Retention Override (`d:\DATN`)**: User explicitly approved **retaining and committing all newly created test files** (`*.spec.ts`, `test/jest-e2e.json`, `test/*.e2e-spec.ts`) as well as `"test"` / `"test:e2e"` scripts in `package.json`.
 4. **Git & Protected Files**: Never auto-`git push`; ask before modifying protected config files (`tsconfig.json`, `eslint.config.mjs`, `.env`, etc.).
 5. **UC-01 Clarified Business Decisions (`Q-01`–`Q-03`)**:
@@ -26,8 +26,8 @@
   - Lint toàn repo được xử lý trong UC-02.
 - [x] **UC-02 (`UC-02.1`–`UC-02.4`) — Quản lý thông báo** → `[PASS]` backend. Nghiệm thu nhận FCM trên Android/iOS thuộc đợt tích hợp mobile.
 - [x] **UC-03 (`UC-03.1`–`UC-03.5`) — Tìm kiếm & khám phá địa điểm** -> `[PASS]` (`003-uc03-location-discovery`; contract: [uc03-location-discovery.md](file:///d:/DATN/CODE/be-datn/specs/003-uc03-location-discovery/contracts/uc03-location-discovery.md); `eslint --max-warnings=0`, `npm run build`, `npm test -- --runInBand` `15/15` suites / `77/77` tests, `npm run test:e2e -- --runInBand` `3/3` mocked suites / `20/20` tests, `LIVE_E2E=1` `test/uc03-live-db.e2e-spec.ts` `1/1` passed against temp MySQL 3306 + migrations, Independent Spec Reviewer `APPROVED`). Next client integration: `fe-datn` -> `mobile-app` UC-03.
-- [ ] **NEXT (BE) -> UC-04 (`UC-04.1`–`UC-04.5`) — Đặt phòng & thanh toán VietQR/PayOS** (`MISMATCH`: `4.1`, `4.3`, `4.4`; `PARTIAL`: `4.2`, `4.5`)
-- [ ] **UC-05 (`UC-05.1`–`UC-05.3`) — Vé QR & Check-in / Check-out** (`MISSING`: `5.1`, `5.2`, `5.3`)
+- [x] **UC-04 (UC-04.1–UC-04.5) — Đặt phòng & thanh toán VietQR/PayOS** → `[PASS]`. [Đặc tả UC-04](../specs/004-uc04-booking-payment/spec.md)
+- [ ] **NEXT (BE) -> UC-05 (`UC-05.1`–`UC-05.3`) — Vé QR & Check-in / Check-out** (`MISSING`: `5.1`, `5.2`, `5.3`)
 - [ ] **UC-06 (`UC-06.1`–`UC-06.4`) — Đánh giá & Báo cáo vi phạm** (`PARTIAL`: `6.1`, `6.2`, `6.4`; `MISSING`: `6.3`)
 - [ ] **UC-07 (`UC-07.1`–`UC-07.7`) — Quản lý cơ sở kinh doanh (Owner)** (`PARTIAL`: `7.1`–`7.4`; `MISSING`: `7.5`–`7.7`)
 - [ ] **UC-08 (`UC-08.1`–`UC-08.3`) — Thống kê & Xuất báo cáo** (`MISSING`: `8.1`–`8.3`)
@@ -51,4 +51,22 @@ UI         : N/A — no UI AC
 Decisions  : Q-01 and Q-02 resolved (A); Gate 2 and reviewer checklist signed off
 Self-review: 0 blockers · 1 follow-up for SSE handshake status
 Spec       : specs/002-uc02-notification-management/spec.md (this commit)
+```
+
+## Kiểm chứng UC-04 · 2026-12-18
+
+- ESLint toàn repo với `--max-warnings=0`, build và typecheck đều đạt trên Windows PowerShell 5.1.
+- 98 unit tests trong 19 suite, 25 mocked HTTP/SSE E2E và 12 live MySQL E2E đạt. Hai suite live UC-02 và UC-03 chạy thêm 6 ca hồi quy.
+- NestJS chạy HTTP/SSE thật trên MySQL local cổng 3306. Suite live xác minh migration up/down/re-up, tranh chấp giữ chỗ, 20 webhook trùng đồng thời, checkout lặp và mất phản hồi, ngăn thu tiền lần hai khi PayOS đã ghi nhận thanh toán, chính sách hoàn tiền và bộ lọc 0/1. Schema tạm đã được xóa và kiểm tra lại. PayOS và email dùng stub.
+- Reviewer độc lập chốt 0 blocker. Ca hồi quy PayOS chuyển sang `PAID` trong lúc đóng link được giữ trong bộ test live.
+- Production dùng `PAYOS_RETURN_URL` và `PAYOS_CANCEL_URL` do môi trường triển khai cung cấp. [Hướng dẫn kiểm chứng](../specs/004-uc04-booking-payment/quickstart.md)
+
+```text
+[ADLC] Evidence — N/A · feature 004-uc04-booking-payment · 2026-12-18
+Progress   : 37/37 tasks · checklist 15/15
+Tests      : 135 passed / 0 failed · unit line coverage 40.27% (changed src files: 59.19%)
+UI         : N/A — no UI AC
+Decisions  : Q-01, Q-02, Q-03 resolved (A); Gate 2 and Blast Radius Gate approved
+Self-review: 0 blockers · Independent Spec Review: 0 blockers
+Spec       : specs/004-uc04-booking-payment/spec.md (this commit)
 ```

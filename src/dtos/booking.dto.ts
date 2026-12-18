@@ -2,6 +2,7 @@ import {
   BookingStatus,
   BookingType,
   PaymentStatus,
+  RefundStatus,
 } from '@/assets/enum/payment.enum';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
@@ -13,6 +14,7 @@ import {
   IsOptional,
   IsString,
   Min,
+  MaxLength,
   ValidateIf,
 } from 'class-validator';
 import { IsAfter } from '@/common/validators/validators';
@@ -128,6 +130,7 @@ export class CreateBookingRequestDto extends BookingTimeRangeDto {
   @ApiProperty({ description: 'ID dia diem', example: 1 })
   @Type(() => Number)
   @IsInt()
+  @Min(1)
   locationId: number;
 
   @ApiProperty({ description: 'So phong da dat', example: 2 })
@@ -136,41 +139,64 @@ export class CreateBookingRequestDto extends BookingTimeRangeDto {
   @Min(1)
   roomNumber: number;
 
-  @ApiProperty({ description: 'Tong so tien', example: 500000 })
+  @ApiPropertyOptional({
+    description: 'Legacy field. The server calculates the total.',
+    example: 500000,
+  })
+  @IsOptional()
   @Type(() => Number)
   @IsInt()
-  totalAmount: number;
+  @Min(0)
+  totalAmount?: number;
 
-  @ApiProperty({ description: 'Don vi tien te', example: 'vnd' })
+  @ApiPropertyOptional({ maxLength: 2000 })
   @IsOptional()
   @IsString()
-  currency: string;
-}
-
-export class ConfirmBookingRequestDto extends CreateBookingRequestDto {
-  @ApiProperty({ description: 'Ghi chu', example: 'Yeu cau phong tang cao' })
-  @IsOptional()
-  @IsString()
+  @MaxLength(2000)
   note?: string;
+
+  @ApiPropertyOptional({ description: 'Don vi tien te', example: 'vnd' })
+  @IsOptional()
+  @IsString()
+  currency?: string;
 }
+
+export class ConfirmBookingRequestDto extends CreateBookingRequestDto {}
 
 export class CreateBookingResponseDto {
+  @ApiProperty()
+  id: number;
+  @ApiPropertyOptional({ nullable: true, type: String })
+  note?: string | null;
+  @ApiProperty()
+  depositAmount: number;
+  @ApiProperty()
+  holdExpiresAt: Date;
+  @ApiProperty()
   bookingCode: string;
+  @ApiProperty({ enum: BookingType })
   bookingType: BookingType;
+  @ApiProperty()
   locationId: number;
+  @ApiProperty()
   startDate: Date;
+  @ApiProperty()
   endDate: Date;
+  @ApiPropertyOptional({ nullable: true, type: Date })
   startTime?: Date | null;
+  @ApiPropertyOptional({ nullable: true, type: Date })
   endTime?: Date | null;
+  @ApiProperty()
   roomNumber: number;
+  @ApiProperty({ enum: BookingStatus })
   status: BookingStatus;
+  @ApiProperty()
   totalAmount: number;
+  @ApiProperty()
   currency: string;
 }
 
-export class ConfirmBookingResponseDto extends CreateBookingResponseDto {
-  note?: string;
-}
+export class ConfirmBookingResponseDto extends CreateBookingResponseDto {}
 
 export class CancelBookingRequestDto {
   @ApiProperty({ description: 'Mã đặt phòng', example: 'BK123456' })
@@ -222,7 +248,11 @@ export class CancelBookingResponseDto {
   })
   bookingStatus: BookingStatus;
 
-  @ApiProperty({ description: 'Trạng thái payment', example: 'REFUND_PENDING' })
+  @ApiProperty({
+    description: 'Trạng thái payment',
+    enum: PaymentStatus,
+    example: PaymentStatus.REFUND_PENDING,
+  })
   paymentStatus: PaymentStatus;
 
   @ApiProperty({ description: 'Số tiền hoàn lại', example: 500000 })
@@ -272,7 +302,7 @@ export class GetUserBookingsRequestDto {
   })
   @IsOptional()
   @Type(() => Number)
-  @IsInt()
+  @IsEnum(BookingStatus)
   status?: BookingStatus;
 
   @ApiProperty({
@@ -286,6 +316,12 @@ export class GetUserBookingsRequestDto {
 }
 
 export interface RawBookingData {
+  holdExpiresAt: Date | null;
+  paymentStatus: PaymentStatus | null;
+  depositAmount: number | null;
+  paidAt: Date | null;
+  refundStatus: RefundStatus | null;
+  refundAmount: number | null;
   id: number;
   bookingCode: string;
   bookingType: BookingType;
@@ -311,50 +347,98 @@ export interface RawBookingData {
 }
 
 export class LocationSummaryDto {
+  @ApiProperty()
   id: number;
+  @ApiProperty()
   name: string;
+  @ApiProperty()
   price: number;
+  @ApiPropertyOptional({ nullable: true, type: Number })
   hourlyPrice?: number | null;
+  @ApiPropertyOptional({ nullable: true, type: Number })
   nightlyPrice?: number | null;
+  @ApiProperty()
   priceUnit: string;
+  @ApiProperty()
   area: number;
+  @ApiProperty()
   address: string;
+  @ApiProperty()
   thumbnailUrl: string;
 }
 
 export class UserBookingItemDto {
+  @ApiProperty({ nullable: true, type: Date })
+  holdExpiresAt: Date | null;
+  @ApiProperty({ enum: PaymentStatus, nullable: true })
+  paymentStatus: PaymentStatus | null;
+  @ApiProperty({ nullable: true, type: Number })
+  depositAmount: number | null;
+  @ApiProperty({ nullable: true, type: Date })
+  paidAt: Date | null;
+  @ApiProperty({ enum: RefundStatus, nullable: true })
+  refundStatus: RefundStatus | null;
+  @ApiProperty({ nullable: true, type: Number })
+  refundAmount: number | null;
+  @ApiProperty()
   id: number;
+  @ApiProperty()
   bookingCode: string;
+  @ApiProperty({ enum: BookingType })
   bookingType: BookingType;
+  @ApiProperty()
   startDate: Date;
+  @ApiProperty()
   endDate: Date;
+  @ApiPropertyOptional({ nullable: true, type: Date })
   startTime?: Date | null;
+  @ApiPropertyOptional({ nullable: true, type: Date })
   endTime?: Date | null;
+  @ApiProperty()
   roomNumber: number;
+  @ApiPropertyOptional()
   note?: string;
+  @ApiProperty({ enum: BookingStatus })
   status: BookingStatus;
+  @ApiProperty()
   totalAmount: number;
+  @ApiProperty()
   currency: string;
+  @ApiProperty()
   createdAt: Date;
+  @ApiProperty({ type: () => LocationSummaryDto })
   location: LocationSummaryDto;
 }
 
 export class GetUserBookingsMetaDto {
+  @ApiProperty()
   page: number;
+  @ApiProperty()
   limit: number;
+  @ApiProperty()
   total: number;
+  @ApiProperty()
   totalPages: number;
 }
 
 export class GetUserBookingsSummaryDto {
+  @ApiProperty()
   allCount: number;
+  @ApiProperty()
+  pendingCount: number;
+  @ApiProperty()
   confirmedCount: number;
+  @ApiProperty()
   completedCount: number;
+  @ApiProperty()
   cancelledCount: number;
 }
 
 export class GetUserBookingsResponseDto {
+  @ApiProperty({ type: () => [UserBookingItemDto] })
   data: UserBookingItemDto[];
+  @ApiProperty({ type: () => GetUserBookingsMetaDto })
   meta: GetUserBookingsMetaDto;
+  @ApiProperty({ type: () => GetUserBookingsSummaryDto })
   summary: GetUserBookingsSummaryDto;
 }

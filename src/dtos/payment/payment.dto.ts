@@ -50,4 +50,27 @@ export class CheckoutPaymentRequestDto {
   note?: string;
 }
 
-export type CheckoutPaymentResponseDto = CreatePayosPaymentLinkResponse;
+export class CheckoutPaymentResponseDto implements CreatePayosPaymentLinkResponse {
+  @ApiProperty()
+  orderCode: number;
+  @ApiProperty()
+  qrCode: string;
+  @ApiProperty()
+  bankName: string;
+  @ApiProperty()
+  accountName: string;
+  @ApiProperty()
+  accountNumber: string;
+  @ApiProperty({ description: 'Legacy gateway amount field, in VND' })
+  ammount: number;
+  @ApiProperty()
+  description: string;
+  @ApiPropertyOptional()
+  expiredAt?: number;
+  @ApiProperty({ description: 'Payment identifier used by the SSE endpoint' })
+  paymentId: number;
+  @ApiProperty()
+  depositAmount: number;
+  @ApiProperty()
+  holdExpiresAt: Date;
+}

@@ -1,3 +1,4 @@
+import { HoldSlotCacheService } from '@/services/hold-slot-cache.service';
 import { Module } from '@nestjs/common';
 import { NotificationDataModule } from './notification-data.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -16,7 +17,7 @@ import { LocationModule } from './location.module';
     LocationModule,
   ],
   controllers: [BookingController],
-  providers: [BookingService, BookingRepository],
-  exports: [BookingService, BookingRepository],
+  providers: [BookingService, BookingRepository, HoldSlotCacheService],
+  exports: [BookingService, BookingRepository, HoldSlotCacheService],
 })
 export class BookingModule {}

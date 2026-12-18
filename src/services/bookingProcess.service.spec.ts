@@ -1,3 +1,5 @@
+import { ConfigService } from '@nestjs/config';
+import { HoldSlotCacheService } from './hold-slot-cache.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DataSource } from 'typeorm';
 import { runOnTransactionCommit } from 'typeorm-transactional';
@@ -7,7 +9,6 @@ import { BookingProcessService } from './bookingProcess.service';
 import { BookingService } from './booking.service';
 import { NotificationWriter } from './notification-writer.service';
 import { PaymentService } from './payment.service';
-import { PayOSService } from './payos.service';
 import { UserService } from './user.service';
 
 jest.mock('@/utils/nanoID.util', () => ({
@@ -15,6 +16,7 @@ jest.mock('@/utils/nanoID.util', () => ({
 }));
 
 jest.mock('typeorm-transactional', () => ({
+  IsolationLevel: { READ_COMMITTED: 'READ COMMITTED' },
   Transactional: () => () => undefined,
   runOnTransactionCommit: jest.fn(),
 }));
@@ -27,11 +29,13 @@ describe('UC-02 booking transitions', () => {
     bookingCode: 'TEST-BOOKING',
     status: BookingStatus.PENDING_PAYMENT,
     createdAt: new Date(0),
+    holdExpiresAt: new Date('2099-01-01'),
   };
   const payment = {
     id: 7,
     bookingId: booking.id,
     status: PaymentStatus.UNPAID,
+    amount: 15,
   };
   const bookings = {
     findBooking: jest.fn(),
@@ -39,34 +43,48 @@ describe('UC-02 booking transitions', () => {
     updateBookingStatus: jest.fn(),
     restoreBookingAvailabilities: jest.fn(),
     findExpiredBookings: jest.fn(),
+    validateBookingCanBeCancelled: jest.fn(),
+    validateBankDetails: jest.fn(),
   };
   const payments = {
     findPaymentByOrderCode: jest.fn(),
-    findWebhookEvent: jest.fn(),
-    createAndSaveWebhookEvent: jest.fn(),
+    findPayments: jest.fn(),
+    findExistingUnpaidPayment: jest.fn(),
+    markLinkOpen: jest.fn(),
+    markLinkClosed: jest.fn(),
+    findPendingLinkClosures: jest.fn(),
+    tryInsertWebhookEvent: jest.fn(),
     createPayment: jest.fn(),
     savePayment: jest.fn(),
     getBookingDeposit: jest.fn(),
     updatePaymentCheckoutDetails: jest.fn(),
     updatePaymentStatus: jest.fn(),
     emitPaymentEvent: jest.fn(),
+    createAndSaveRefundRequest: jest.fn(),
   };
-  const repo = { findOneByOrFail: jest.fn(), exists: jest.fn() };
-  const payos = { verifyWebhook: jest.fn(), createPaymentLink: jest.fn() };
+  const payos = {
+    verifyWebhook: jest.fn(),
+    createPaymentLink: jest.fn(),
+    cancelPaymentLink: jest.fn(),
+    retrievePaymentLink: jest.fn(),
+  };
   const users = { getCurrentUser: jest.fn() };
   const writer = {
     stage: jest.fn(),
     bookingNotifications: jest.fn(),
+    activeAdminIds: jest.fn(),
   };
   const events = new EventEmitter2();
   const service = new BookingProcessService(
-    { manager: {}, getRepository: () => repo } as unknown as DataSource,
+    { manager: {} } as DataSource,
     bookings as unknown as BookingService,
     payments as unknown as PaymentService,
-    payos as unknown as PayOSService,
+    payos,
     users as unknown as UserService,
     writer as unknown as NotificationWriter,
     events,
+    new HoldSlotCacheService(),
+    new ConfigService({ NODE_ENV: 'test' }),
   );
   const webhook = { desc: 'fixture' } as Parameters<
     BookingProcessService['handleWebhook']
@@ -74,19 +92,29 @@ describe('UC-02 booking transitions', () => {
 
   beforeEach(() => {
     jest.resetAllMocks();
+    payos.cancelPaymentLink.mockResolvedValue({ status: 'CANCELLED' });
+    payments.findPendingLinkClosures.mockResolvedValue([]);
     events.removeAllListeners();
     bookings.lockBooking.mockResolvedValue(booking);
     bookings.findExpiredBookings.mockResolvedValue([booking]);
     payments.findPaymentByOrderCode.mockResolvedValue(payment);
-    payments.findWebhookEvent.mockResolvedValue(null);
-    repo.findOneByOrFail.mockResolvedValue(payment);
-    repo.exists.mockResolvedValue(false);
+    payments.tryInsertWebhookEvent.mockResolvedValue(true);
+    payments.findPayments.mockImplementation(
+      (where: { id?: number; status?: PaymentStatus }) =>
+        Promise.resolve(where.status === PaymentStatus.PAID ? [] : [payment]),
+    );
     payos.verifyWebhook.mockResolvedValue({
       orderCode: 723,
       transactionDateTime: '2026-12-17T12:05:00Z',
       code: '00',
+      amount: 15,
     });
     writer.stage.mockResolvedValue(true);
+    writer.activeAdminIds.mockResolvedValue([4]);
+    bookings.validateBookingCanBeCancelled.mockImplementation(
+      (status: BookingStatus) =>
+        BookingService.prototype.validateBookingCanBeCancelled(status),
+    );
     writer.bookingNotifications.mockResolvedValue([]);
   });
 
@@ -118,8 +146,8 @@ describe('UC-02 booking transitions', () => {
       expect.objectContaining({ bookingStatus: BookingStatus.CONFIRMED }),
     );
     expect(onEmail).not.toHaveBeenCalled();
-    const [[commit]] = jest.mocked(runOnTransactionCommit).mock.calls;
-    commit();
+    for (const [commit] of jest.mocked(runOnTransactionCommit).mock.calls)
+      commit();
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(onEmail).toHaveBeenCalledTimes(1);
   });
@@ -132,9 +160,10 @@ describe('UC-02 booking transitions', () => {
         status,
       });
       await service.handleWebhook(webhook);
-      expect(payments.createAndSaveWebhookEvent).toHaveBeenCalledWith(
+      expect(payments.tryInsertWebhookEvent).toHaveBeenCalledWith(
         '723_2026-12-17T12:05:00Z',
         'verified_late_payment_requires_reconciliation',
+        expect.any(Object),
       );
       expect(bookings.updateBookingStatus).not.toHaveBeenCalled();
       expect(payments.updatePaymentStatus).not.toHaveBeenCalled();
@@ -146,7 +175,9 @@ describe('UC-02 booking transitions', () => {
   it('persists the order code before PayOS can send the first webhook', async () => {
     bookings.findBooking.mockResolvedValue(booking);
     payments.getBookingDeposit.mockResolvedValue(15);
-    payments.createPayment.mockResolvedValue({ ...payment, amount: 15 });
+    const created = { ...payment, amount: 15 };
+    payments.createPayment.mockResolvedValue(created);
+    payments.findPayments.mockResolvedValue([created]);
     users.getCurrentUser.mockResolvedValue({ email: 'buyer@example.test' });
     payos.createPaymentLink.mockImplementation(async () => {
       expect(payments.savePayment).toHaveBeenCalledWith(
@@ -154,24 +185,115 @@ describe('UC-02 booking transitions', () => {
       );
       return { orderCode: payment.id, qrCode: 'fixture' };
     });
-    await service.createCheckout(booking.userId, {
-      bookingCode: booking.bookingCode,
+    await expect(
+      service.createCheckout(booking.userId, {
+        bookingCode: booking.bookingCode,
+      }),
+    ).resolves.toMatchObject({
+      paymentId: payment.id,
+      depositAmount: 15,
+      holdExpiresAt: booking.holdExpiresAt,
     });
     expect(payments.updatePaymentCheckoutDetails).toHaveBeenCalledWith(
       payment.id,
-      payment.id,
-      'fixture',
+      { orderCode: payment.id, qrCode: 'fixture' },
     );
   });
 
   it('does not fan out or update statuses for a repeated provider event', async () => {
-    payments.findWebhookEvent.mockResolvedValue({ id: 6 });
+    payments.tryInsertWebhookEvent.mockResolvedValue(false);
     await expect(service.handleWebhook(webhook)).resolves.toEqual({
       message: 'Webhook already processed',
     });
-    expect(payments.createAndSaveWebhookEvent).not.toHaveBeenCalled();
+    expect(payments.tryInsertWebhookEvent).toHaveBeenCalledTimes(1);
     expect(payments.updatePaymentStatus).not.toHaveBeenCalled();
     expect(writer.stage).not.toHaveBeenCalled();
+  });
+
+  it('closes a PayOS link created after the booking was cancelled', async () => {
+    bookings.findBooking.mockResolvedValue(booking);
+    bookings.lockBooking
+      .mockResolvedValueOnce(booking)
+      .mockResolvedValueOnce({ ...booking, status: BookingStatus.CANCELLED });
+    payments.getBookingDeposit.mockResolvedValue(15);
+    const created = { ...payment, amount: 15 };
+    payments.createPayment.mockResolvedValue(created);
+    payments.findPayments.mockResolvedValue([created]);
+    users.getCurrentUser.mockResolvedValue({ email: 'buyer@example.test' });
+    payos.createPaymentLink.mockResolvedValue({
+      orderCode: payment.id,
+      qrCode: 'fixture',
+    });
+    await expect(
+      service.createCheckout(booking.userId, {
+        bookingCode: booking.bookingCode,
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(payos.cancelPaymentLink).toHaveBeenCalledWith(
+      payment.id,
+      expect.any(String),
+    );
+    expect(payments.updatePaymentCheckoutDetails).not.toHaveBeenCalled();
+  });
+
+  it('rejects expired checkout before contacting PayOS', async () => {
+    bookings.findBooking.mockResolvedValue(booking);
+    bookings.lockBooking.mockResolvedValue({
+      ...booking,
+      holdExpiresAt: new Date(),
+    });
+    await expect(
+      service.createCheckout(booking.userId, {
+        bookingCode: booking.bookingCode,
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(payos.createPaymentLink).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid signatures before DB access', async () => {
+    payos.verifyWebhook.mockRejectedValue(new Error('invalid signature'));
+    await expect(service.handleWebhook(webhook)).rejects.toMatchObject({
+      status: 400,
+    });
+    expect(payments.findPaymentByOrderCode).not.toHaveBeenCalled();
+  });
+
+  it('allows only one transition across twenty concurrent duplicate events', async () => {
+    payments.tryInsertWebhookEvent
+      .mockResolvedValue(false)
+      .mockResolvedValueOnce(true);
+    const responses = await Promise.all(
+      Array.from({ length: 20 }, () => service.handleWebhook(webhook)),
+    );
+    expect(
+      responses.filter(
+        ({ message }) => message === 'Webhook already processed',
+      ),
+    ).toHaveLength(19);
+    expect(
+      payments.updatePaymentStatus.mock.calls.filter(
+        ([, status]) => status === PaymentStatus.PAID,
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('cancels a failed payment and restores inventory transactionally', async () => {
+    payos.verifyWebhook.mockResolvedValue({
+      orderCode: 723,
+      transactionDateTime: '2026-12-17T12:05:00Z',
+      code: '01',
+      amount: 15,
+    });
+    await service.handleWebhook(webhook);
+    expect(payments.updatePaymentStatus).toHaveBeenCalledWith(
+      { id: payment.id },
+      PaymentStatus.FAILED,
+    );
+    expect(bookings.restoreBookingAvailabilities).toHaveBeenCalledWith(
+      booking,
+      expect.any(Object),
+    );
+    expect(runOnTransactionCommit).toHaveBeenCalled();
   });
 
   it('acknowledges a signed dashboard check without looking up a payment', async () => {
@@ -197,8 +319,6 @@ describe('UC-02 booking transitions', () => {
       {} as never,
       {} as never,
       {} as never,
-      {} as never,
-      {} as never,
       events,
       { getRepository: () => repository } as unknown as DataSource,
     );
@@ -210,11 +330,12 @@ describe('UC-02 booking transitions', () => {
   });
 
   it('skips a locked or already-cancelled order without restoring availability twice', async () => {
-    bookings.findExpiredBookings.mockResolvedValue([booking, booking, booking]);
+    const expired = { ...booking, holdExpiresAt: new Date(0) };
+    bookings.findExpiredBookings.mockResolvedValue([expired, expired, expired]);
     bookings.lockBooking
       .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(booking)
-      .mockResolvedValueOnce({ ...booking, status: BookingStatus.CANCELLED });
+      .mockResolvedValueOnce(expired)
+      .mockResolvedValueOnce({ ...expired, status: BookingStatus.CANCELLED });
     await service.handleExpiredBookings();
     expect(bookings.lockBooking).toHaveBeenCalledTimes(3);
     expect(bookings.lockBooking).toHaveBeenCalledWith(booking.id, true);
@@ -226,19 +347,101 @@ describe('UC-02 booking transitions', () => {
     expect(writer.stage).toHaveBeenCalledTimes(1);
     expect(writer.bookingNotifications).toHaveBeenCalledWith(
       NotificationType.HOLD_EXPIRED,
-      booking,
+      expired,
     );
   });
   it('keeps the booking and all its attempts when any attempt was paid', async () => {
-    repo.exists.mockResolvedValue(true);
+    payments.findPayments.mockResolvedValue([
+      { ...payment, status: PaymentStatus.PAID },
+    ]);
+    bookings.lockBooking.mockResolvedValue({
+      ...booking,
+      holdExpiresAt: new Date(0),
+    });
     await service.handleExpiredBookings();
-    expect(repo.exists).toHaveBeenCalledWith({
-      where: { bookingId: booking.id, status: PaymentStatus.PAID },
+    expect(payments.findPayments).toHaveBeenCalledWith({
+      bookingId: booking.id,
+      status: PaymentStatus.PAID,
     });
     expect(bookings.updateBookingStatus).not.toHaveBeenCalled();
     expect(payments.updatePaymentStatus).not.toHaveBeenCalled();
     expect(writer.stage).not.toHaveBeenCalled();
   });
+  it.each([
+    [73, 100, 15],
+    [48, 50, 8],
+    [23, 0, 0],
+  ])(
+    'refunds the paid deposit at %s hours',
+    async (hours, percentage, amount) => {
+      bookings.findBooking.mockResolvedValue(booking);
+      bookings.lockBooking.mockResolvedValue({
+        ...booking,
+        status: BookingStatus.CONFIRMED,
+        bookingType: 'HOURLY',
+        startTime: new Date(Date.now() + hours * 3600000),
+        totalAmount: 100,
+      });
+      payments.findPayments.mockResolvedValue([
+        { ...payment, status: PaymentStatus.PAID },
+      ]);
+      payments.createAndSaveRefundRequest.mockResolvedValue({ id: 123 });
+      const bank = percentage
+        ? { bankName: 'Test', accountNumber: '123', accountHolder: 'Fixture' }
+        : {};
+      await expect(
+        service.cancelBooking(
+          { bookingCode: booking.bookingCode, ...bank },
+          booking.userId,
+        ),
+      ).resolves.toMatchObject({
+        refundAmount: amount,
+        refundPercentage: percentage,
+        cancellationFee: 15 - amount,
+        refundRequestId: percentage ? 123 : null,
+        paymentStatus: percentage
+          ? PaymentStatus.REFUND_PENDING
+          : PaymentStatus.PAID,
+      });
+      if (percentage) {
+        expect(payments.createAndSaveRefundRequest).toHaveBeenCalledWith(
+          expect.objectContaining({ totalAmount: 15, refundAmount: amount }),
+        );
+      } else {
+        expect(bookings.validateBankDetails).not.toHaveBeenCalled();
+        expect(payments.createAndSaveRefundRequest).not.toHaveBeenCalled();
+        expect(payments.updatePaymentStatus).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it('closes all unpaid links and rejects a completed booking', async () => {
+    bookings.findBooking.mockResolvedValue(booking);
+    payments.findPayments.mockResolvedValue([
+      { ...payment, payosOrderCode: 7 },
+    ]);
+    await expect(
+      service.cancelBooking(
+        { bookingCode: booking.bookingCode },
+        booking.userId,
+      ),
+    ).resolves.toMatchObject({
+      paymentStatus: PaymentStatus.CANCELLED,
+      refundRequestId: null,
+    });
+    expect(payos.cancelPaymentLink).toHaveBeenCalledWith(7, expect.any(String));
+    bookings.lockBooking.mockResolvedValue({
+      ...booking,
+      status: BookingStatus.COMPLETED,
+    });
+    await expect(
+      service.cancelBooking(
+        { bookingCode: booking.bookingCode },
+        booking.userId,
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+  });
+
   it('rechecks the locked booking before initiating checkout', async () => {
     bookings.findBooking.mockResolvedValue(booking);
     bookings.lockBooking.mockResolvedValue({

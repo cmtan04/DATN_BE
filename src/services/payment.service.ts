@@ -1,10 +1,10 @@
+import type { CreatePayosPaymentLinkResponse } from '@/dtos/payment/payos.dto';
 import {
   Injectable,
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
-import { ConfigService } from '@nestjs/config';
 import { EntityManager, DataSource, FindOptionsWhere } from 'typeorm';
 import { BookingStatus, PaymentStatus } from '@/assets/enum/payment.enum';
 import { PaymentRepository } from '@/repositories/payment.repository';
@@ -12,9 +12,7 @@ import { PaymentPricingService } from '@/services/payment-pricing.service';
 import { TBPayment } from '@/entities/payment.entity';
 import { TBBooking } from '@/entities/booking.entity';
 import { TBRefundRequest } from '@/entities/refund_request.entity';
-import { PayOSService } from '@/services/payos.service';
 import { MailService } from '@/services/mail.service';
-import { TBPayosWebhookEvent } from '@/entities/payos-webhook-event.entity';
 
 export const PAYOS_WEBHOOK_TEST_ORDER_CODE = 123;
 
@@ -23,8 +21,6 @@ export class PaymentService {
   constructor(
     private readonly paymentRepository: PaymentRepository,
     private readonly pricingService: PaymentPricingService,
-    private readonly configService: ConfigService,
-    private readonly payOSService: PayOSService,
     private readonly mailService: MailService,
     private readonly eventEmitter: EventEmitter2,
     private readonly dataSource: DataSource,
@@ -32,16 +28,20 @@ export class PaymentService {
 
   // ─── Lookup methods (wrap repo) ──────────────────────────────
 
+  public async findPayments(
+    where: FindOptionsWhere<TBPayment>,
+  ): Promise<TBPayment[]> {
+    return this.paymentRepository.findPayments(where);
+  }
+
   public async findExistingUnpaidPayment(
     bookingId: number,
   ): Promise<TBPayment | null> {
     return await this.paymentRepository.findExistingUnpaidPayment(bookingId);
   }
 
-  public async getPaymentOwnerId(
-    paymentOrOrderCode: number,
-  ): Promise<number | null> {
-    return await this.paymentRepository.findPaymentOwnerId(paymentOrOrderCode);
+  public async getPaymentOwnerId(paymentId: number): Promise<number | null> {
+    return await this.paymentRepository.findPaymentOwnerId(paymentId);
   }
 
   /**
@@ -83,12 +83,6 @@ export class PaymentService {
     return await this.paymentRepository.findBookingById(bookingId);
   }
 
-  public async findWebhookEvent(
-    payosEventKey: string,
-  ): Promise<TBPayosWebhookEvent | null> {
-    return await this.paymentRepository.findWebhookEvent(payosEventKey);
-  }
-
   // ─── Write methods (wrap repo) ──────────────────────────────
 
   public async updatePaymentStatus(
@@ -109,28 +103,47 @@ export class PaymentService {
     return await this.paymentRepository.savePayment(payment, manager);
   }
 
-  public async createAndSaveWebhookEvent(
+  public async tryInsertWebhookEvent(
     payosEventKey: string,
     type: string,
-  ): Promise<void> {
-    await this.paymentRepository.createAndSaveWebhookEvent(payosEventKey, type);
+    manager?: EntityManager,
+  ): Promise<boolean> {
+    return this.paymentRepository.tryInsertWebhookEvent(
+      payosEventKey,
+      type,
+      manager,
+    );
   }
 
   public async updatePaymentCheckoutDetails(
     paymentId: number,
-    payosOrderCode: number,
-    payosQrCode: string,
+    checkoutDetails: CreatePayosPaymentLinkResponse,
   ): Promise<void> {
     await this.paymentRepository.updatePaymentCheckoutDetails(
       paymentId,
-      payosOrderCode,
-      payosQrCode,
+      checkoutDetails,
     );
+  }
+
+  public async findPendingLinkClosures(
+    bookingId?: number,
+  ): Promise<TBPayment[]> {
+    return this.paymentRepository.findPendingLinkClosures(bookingId);
+  }
+
+  public async markLinkOpen(paymentId: number): Promise<void> {
+    await this.paymentRepository.markLinkOpen(paymentId);
+  }
+
+  public async markLinkClosed(paymentId: number): Promise<void> {
+    await this.paymentRepository.markLinkClosed(paymentId);
   }
 
   // ─── Business logic methods ──────────────────
 
   public async getBookingDeposit(booking: TBBooking): Promise<number> {
+    if (booking.quotedDepositAmount != null) return booking.quotedDepositAmount;
+    // Legacy bookings could store a client-supplied total. Use server pricing for those rows.
     const location = await this.paymentRepository.findLocationById(
       booking.locationId,
     );

@@ -2,6 +2,7 @@ jest.mock('nanoid', () => ({
   customAlphabet: () => () => 'TESTCODE01',
 }));
 jest.mock('typeorm-transactional', () => ({
+  IsolationLevel: { READ_COMMITTED: 'READ COMMITTED' },
   Transactional: () => () => undefined,
 }));
 

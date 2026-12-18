@@ -1,3 +1,5 @@
+import { ConfigService } from '@nestjs/config';
+import { HoldSlotCacheService } from '@/services/hold-slot-cache.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   addTransactionalDataSource,
@@ -77,7 +79,7 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
         'updatedAt timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP, deletedAt timestamp NULL, ' +
         'userId int NOT NULL, locationId int NOT NULL, bookingCode varchar(32) NOT NULL, ' +
         'bookingType varchar(16) NOT NULL, startDate date NOT NULL, endDate date NOT NULL, ' +
-        'startTime datetime NULL, endTime datetime NULL, roomNumber int NOT NULL, note text NULL, ' +
+        'startTime datetime NULL, endTime datetime NULL, holdExpiresAt datetime NULL, quotedDepositAmount int NULL, roomNumber int NOT NULL, note text NULL, ' +
         'status int NOT NULL, totalAmount int NOT NULL, currency varchar(3) NOT NULL) ENGINE=InnoDB',
     );
   });
@@ -257,7 +259,7 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
     if (!dataSource) throw new Error('Missing fixture data source');
     const db = dataSource;
     await runner.query(
-      'CREATE TABLE tb_payment (id int PRIMARY KEY, bookingId int NOT NULL, userId int NOT NULL, method varchar(20), amount int, currency varchar(3), status int, payosOrderCode int, qrCode text, createdAt timestamp DEFAULT CURRENT_TIMESTAMP, updatedAt timestamp DEFAULT CURRENT_TIMESTAMP, deletedAt timestamp NULL) ENGINE=InnoDB',
+      'CREATE TABLE tb_payment (id int PRIMARY KEY, bookingId int NOT NULL, userId int NOT NULL, method varchar(20), amount int, currency varchar(3), status int, payosOrderCode int, qrCode text, paidAt datetime NULL, checkoutDetails json NULL, checkoutClaimId varchar(36) NULL, linkClosedAt datetime NULL, createdAt timestamp DEFAULT CURRENT_TIMESTAMP, updatedAt timestamp DEFAULT CURRENT_TIMESTAMP, deletedAt timestamp NULL) ENGINE=InnoDB',
     );
     await runner.query(
       'CREATE TABLE tb_payos_webhook_event (id int AUTO_INCREMENT PRIMARY KEY, payosEventKey varchar(255) NOT NULL UNIQUE, type varchar(255), processedAt timestamp DEFAULT CURRENT_TIMESTAMP, createdAt timestamp DEFAULT CURRENT_TIMESTAMP, updatedAt timestamp DEFAULT CURRENT_TIMESTAMP, deletedAt timestamp NULL) ENGINE=InnoDB',
@@ -306,12 +308,23 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
         restoreBookingAvailabilities: release,
       } as never,
       {
+        findPayments: (where: {
+          id?: number;
+          bookingId?: number;
+          status?: PaymentStatus;
+        }) => payment.findBy(where),
         findPaymentByOrderCode: (payosOrderCode: number) =>
           payment.findOneBy({ payosOrderCode }),
-        findWebhookEvent: (payosEventKey: string) =>
-          receipt.findOneBy({ payosEventKey }),
-        createAndSaveWebhookEvent: (payosEventKey: string, type: string) =>
-          receipt.insert({ payosEventKey, type }),
+        tryInsertWebhookEvent: async (payosEventKey: string, type: string) => {
+          const result = await receipt
+            .createQueryBuilder()
+            .insert()
+            .values({ payosEventKey, type })
+            .orIgnore()
+            .updateEntity(false)
+            .execute();
+          return (result.raw as { affectedRows: number }).affectedRows === 1;
+        },
         updatePaymentStatus: (
           where: { id?: number; bookingId?: number; status?: PaymentStatus },
           status: PaymentStatus,
@@ -324,11 +337,14 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
             orderCode: 9091,
             transactionDateTime: '2026-12-17T12:05:00Z',
             code: '00',
+            amount: 15,
           }),
       } as never,
       {} as never,
       writer,
       events,
+      new HoldSlotCacheService(),
+      new ConfigService(),
     );
     const callback = { desc: 'Fixture' } as Parameters<
       BookingProcessService['handleWebhook']

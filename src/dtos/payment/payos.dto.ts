@@ -15,6 +15,7 @@ export interface CreatePayosPaymentLinkInput {
   buyerPhone: string;
   returnUrl: string;
   cancelUrl: string;
+  expiredAt?: number;
   items: CreatePayosItemInput[];
 }
 

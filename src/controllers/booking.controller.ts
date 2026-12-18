@@ -9,6 +9,7 @@ import {
   GetUserBookingsRequestDto,
   GetUserBookingsResponseDto,
 } from '@/dtos/booking.dto';
+import { Audience } from '@/common/decorators/audience.decorator';
 import { Public } from '@/common/decorators/public.decorator';
 import { User } from '@/common/decorators/user.decorator';
 
@@ -38,6 +39,11 @@ export class BookingController {
   }
 
   @Get('me')
+  @Audience('client')
+  @ApiOperation({
+    summary: 'List the customer’s bookings with payment and refund history',
+  })
+  @ApiResponse({ status: 200, type: GetUserBookingsResponseDto })
   public async getUserBookings(
     @User('id') userId: number,
     @Query() query: GetUserBookingsRequestDto,
@@ -46,6 +52,21 @@ export class BookingController {
   }
 
   @Post()
+  @Audience('client')
+  @ApiOperation({
+    summary:
+      'Create a server-priced booking and hold room inventory for 10 minutes',
+  })
+  @ApiResponse({ status: 201, type: CreateBookingResponseDto })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid booking window, pricing, or unavailable rooms',
+  })
+  @ApiResponse({
+    status: 403,
+    description: 'Self-booking or wrong token audience',
+  })
+  @ApiResponse({ status: 404, description: 'Location unavailable' })
   public async createBooking(
     @User('id') userId: number,
     @Body() payload: CreateBookingRequestDto,

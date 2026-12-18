@@ -1,3 +1,4 @@
+import { BookingExpirationScheduler } from '@/services/booking-expiration.scheduler';
 import { Module } from '@nestjs/common';
 import { NotificationDataModule } from './notification-data.module';
 import { BookingProcessController } from '@/controllers/bookingProcess.controller';
@@ -18,7 +19,7 @@ import { UserModule } from './user.module';
     NotificationDataModule,
   ],
   controllers: [BookingProcessController],
-  providers: [BookingProcessService],
+  providers: [BookingProcessService, BookingExpirationScheduler],
   exports: [BookingProcessService],
 })
 export class BookingProcessModule {}
