@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Post } from '@nestjs/common';
+import { Public } from '@/common/decorators/public.decorator';
 import {
   CreateServiceRequestDto,
   ServiceResponseDto,
@@ -10,6 +11,7 @@ export class ServiceController {
   constructor(private readonly serviceService: ServiceService) {}
 
   @Get()
+  @Public()
   public async getServices(): Promise<ServiceResponseDto[]> {
     return await this.serviceService.getServices();
   }
