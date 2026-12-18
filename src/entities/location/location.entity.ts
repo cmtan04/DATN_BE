@@ -89,4 +89,7 @@ export class TBLocation extends BaseEntity {
 
   @Column({ type: 'boolean', nullable: false, default: true })
   isActive: boolean;
+
+  @Column({ type: 'boolean', nullable: false, default: false })
+  isLocked: boolean;
 }

@@ -1,8 +1,8 @@
 # Session Handoff Task Checklist — `be-datn`
 
 - **Updated**: `2026-12-18`
-- **Branch**: `002-uc02-notification-management`
-- **Audit Doc**: [usecase-audit.md](usecase-audit.md) (`12 PASS / 16 PARTIAL / 5 MISMATCH / 13 MISSING`)
+- **Branch**: `003-uc03-location-discovery`
+- **Audit Doc**: [usecase-audit.md](usecase-audit.md) (`16 PASS / 14 PARTIAL / 3 MISMATCH / 13 MISSING`)
 - **Gap Doc**: [gap-analysis.md](gap-analysis.md)
 - **Constitution**: [constitution.md](../.specify/memory/constitution.md) (`v1.0.0`)
 
@@ -25,8 +25,8 @@
   - Verification: `npm run build` (`0`), `npx eslint` on UC-01 `src/` files (`0`), `npm test -- --runInBand` (`7/7` suites, `36/36` tests), `npm run test:e2e -- --runInBand` (`1/1` suite, `6/6` mocked + `1` live gated), Live MySQL+SMTP E2E (`LIVE_E2E=1` `test/uc01-live-db.e2e-spec.ts`: `1/1` passed), Independent Spec Reviewer `APPROVED`.
   - Lint toàn repo được xử lý trong UC-02.
 - [x] **UC-02 (`UC-02.1`–`UC-02.4`) — Quản lý thông báo** → `[PASS]` backend. Nghiệm thu nhận FCM trên Android/iOS thuộc đợt tích hợp mobile.
-- [ ] **UC-03 (`UC-03.1`–`UC-03.5`) — Tìm kiếm & khám phá địa điểm** (`MISMATCH`: `3.1`, `3.2`; `PARTIAL`: `3.3`, `3.5`; `3.4` code works -> add/verify unit + E2E tests)
-- [ ] **UC-04 (`UC-04.1`–`UC-04.5`) — Đặt phòng & thanh toán VietQR/PayOS** (`MISMATCH`: `4.1`, `4.3`, `4.4`; `PARTIAL`: `4.2`, `4.5`)
+- [x] **UC-03 (`UC-03.1`–`UC-03.5`) — Tìm kiếm & khám phá địa điểm** -> `[PASS]` (`003-uc03-location-discovery`; contract: [uc03-location-discovery.md](file:///d:/DATN/CODE/be-datn/specs/003-uc03-location-discovery/contracts/uc03-location-discovery.md); `eslint --max-warnings=0`, `npm run build`, `npm test -- --runInBand` `15/15` suites / `77/77` tests, `npm run test:e2e -- --runInBand` `3/3` mocked suites / `20/20` tests, `LIVE_E2E=1` `test/uc03-live-db.e2e-spec.ts` `1/1` passed against temp MySQL 3306 + migrations, Independent Spec Reviewer `APPROVED`). Next client integration: `fe-datn` -> `mobile-app` UC-03.
+- [ ] **NEXT (BE) -> UC-04 (`UC-04.1`–`UC-04.5`) — Đặt phòng & thanh toán VietQR/PayOS** (`MISMATCH`: `4.1`, `4.3`, `4.4`; `PARTIAL`: `4.2`, `4.5`)
 - [ ] **UC-05 (`UC-05.1`–`UC-05.3`) — Vé QR & Check-in / Check-out** (`MISSING`: `5.1`, `5.2`, `5.3`)
 - [ ] **UC-06 (`UC-06.1`–`UC-06.4`) — Đánh giá & Báo cáo vi phạm** (`PARTIAL`: `6.1`, `6.2`, `6.4`; `MISSING`: `6.3`)
 - [ ] **UC-07 (`UC-07.1`–`UC-07.7`) — Quản lý cơ sở kinh doanh (Owner)** (`PARTIAL`: `7.1`–`7.4`; `MISSING`: `7.5`–`7.7`)

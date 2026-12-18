@@ -1,7 +1,7 @@
 # Use-Case-by-Use-Case Audit — Backend API (`be-datn`)
 
 - **Repository**: `CODE/be-datn`
-- **Audit Date**: `2026-12-18` (cập nhật UC-02)
+- **Audit Date**: `2026-12-18` (cập nhật UC-03)
 - **Reference Specs**:
   - `Báo cáo/Tuần 4/Tuan_04_Phan_tich_yeu_cau_SRS.md` (§4, `UC-01.1`–`UC-10.4`)
   - `Báo cáo/Tuần 5/Tuan_05_Thiet_ke_he_thong.md`
@@ -11,9 +11,9 @@
 
 | Status | Count | Use Cases |
 | :--- | :---: | :--- |
-| **`PASS`** | **12** | `UC-01.1`, `UC-01.2`, `UC-01.3`, `UC-01.4`, `UC-01.5`, `UC-01.6`, `UC-01.7`, `UC-02.1`, `UC-02.2`, `UC-02.3`, `UC-02.4`, `UC-03.4` |
-| **`PARTIAL`** | **16** | `UC-03.3`, `UC-03.5`, `UC-04.2`, `UC-04.5`, `UC-06.1`, `UC-06.2`, `UC-06.4`, `UC-07.1`, `UC-07.2`, `UC-07.3`, `UC-07.4`, `UC-09.3`, `UC-09.4`, `UC-10.1`, `UC-10.2`, `UC-10.3` |
-| **`MISMATCH`** | **5** | `UC-03.1`, `UC-03.2`, `UC-04.1`, `UC-04.3`, `UC-04.4` |
+| **`PASS`** | **16** | `UC-01.1`–`UC-01.7`, `UC-02.1`–`UC-02.4`, `UC-03.1`–`UC-03.5` |
+| **`PARTIAL`** | **14** | `UC-04.2`, `UC-04.5`, `UC-06.1`, `UC-06.2`, `UC-06.4`, `UC-07.1`, `UC-07.2`, `UC-07.3`, `UC-07.4`, `UC-09.3`, `UC-09.4`, `UC-10.1`, `UC-10.2`, `UC-10.3` |
+| **`MISMATCH`** | **3** | `UC-04.1`, `UC-04.3`, `UC-04.4` |
 | **`MISSING`** | **13** | `UC-05.1`, `UC-05.2`, `UC-05.3`, `UC-06.3`, `UC-07.5`, `UC-07.6`, `UC-07.7`, `UC-08.1`, `UC-08.2`, `UC-08.3`, `UC-09.1`, `UC-09.2`, `UC-10.4` |
 | **`N/A`** | **0** | — |
 | **Total** | **46** | All 46 Use Cases (`UC-01.1` – `UC-10.4`) |
@@ -108,45 +108,44 @@
 
 ## UC-03: Tìm kiếm và lưu địa điểm yêu thích
 
+- **Branch Verified**: `003-uc03-location-discovery`
+- **Contract**: [uc03-location-discovery.md](file:///d:/DATN/CODE/be-datn/specs/003-uc03-location-discovery/contracts/uc03-location-discovery.md)
+- **Verification Evidence**: `npx eslint "{src,apps,libs,test}/**/*.ts" --max-warnings=0`, `npm run build` (`nest build`), `npm test -- --runInBand` (`15/15` suites, `77/77` tests), `npm run test:e2e -- --runInBand` (`test/uc03-location-discovery.e2e-spec.ts` + UC-01/UC-02 mocked E2E), **Live MySQL + Migrations E2E** (`LIVE_E2E=1` `test/uc03-live-db.e2e-spec.ts`: runs all TypeORM migrations including `1797552000000-uc03-location-is-locked.ts` on isolated temp MySQL schema + Supertest HTTP across `UC-03.1`–`UC-03.5` + drops temp schema), Independent Spec Reviewer `APPROVED`.
+
 ### `UC-03.1`: Tìm kiếm và lọc địa điểm (Từ khóa, bản đồ, giá, loại hình)
-- **Status**: `[MISMATCH]`
-- **Main Flow**:
-  - **Works**: `GET /locations` (`LocationRepository.baseQueryBuilder:177-369`) supports `locationTypeId`, `guestCount`, price/area filters, Haversine `lat`/`lng`/`radiusKm`, sorting, pagination, `isFavourite`.
-  - **Fails**: Public queries do NOT filter `isActive = true` or `isLocked = false`; `keyword` (`line 246`) matches only `address.normalFullAddress` (ignores `location.name`); `startDate`/`endDate` are unused; `serviceIds` filter is missing.
-- **Alt/Exception Flows**: `2a` (no results): **PASS**.
-- **Gap Ref**: `BE-05`
+- **Status**: `[PASS]`
+- **Main Flow**: `GET /locations` (`LocationService.getLocations`, `LocationRepository.baseQueryBuilder`) enforces `isActive = true AND isLocked = false` on public searches, matches `keyword` accent-insensitively on BOTH `location.name` (with `đ`->`d` folding) and `address.normalFullAddress`, filters `ALL` deduplicated active `serviceIds`, validates `minPrice`/`maxPrice`, `minArea`/`maxArea`, and paired `lat`/`lng` + `radiusKm` (`10` km default), ignores `startDate`/`endDate` (`Q-01`), and exposes `isActive`/`isLocked` on `LocationDto`.
+- **Alt/Exception Flows**: `2a` (empty results -> `200 { data: [], meta: { total: 0 } }`), invalid ranges/geo coords (`400`) — **PASS**.
+- **Test Evidence**: `src/repositories/location.repository.spec.ts`, `src/services/location.service.spec.ts`, `test/uc03-location-discovery.e2e-spec.ts`, `test/uc03-live-db.e2e-spec.ts`.
+- **Gap Ref**: Resolved (`BE-05`, `BE-14` visibility).
 
 ### `UC-03.2`: Xem chi tiết địa điểm
-- **Status**: `[MISMATCH]`
-- **Main Flow**:
-  - **Works**: `GET /locations/:id` and `GET /locations/:id/related` return location details, address, type, media, services, `isFavourite`, related locations.
-  - **Fails**: Omits `quantity`, `hourlyPrice`, `nightlyPrice`, `minHours`, `bufferMinutes`, and owner info.
-- **Alt/Exception Flows**: `2a` (missing/inactive/locked): **FAIL** — returns `null` with `200 OK` instead of `404` when missing, and returns inactive/locked locations (same in `findRelatedLocations`).
-- **Gap Ref**: `BE-05`, `NEW`
+- **Status**: `[PASS]`
+- **Main Flow**: `GET /locations/:id` and `GET /locations/:id/related` enforce `isActive = true AND isLocked = false`, return full details (`quantity`, `hourlyPrice`, `nightlyPrice`, `minHours`, `bufferMinutes`, `isActive`, `isLocked`, `owner { id, fullName, phoneNumber, avatarUrl }`, `address`, `type`, `media`, `services`), and return up to `3` active unlocked related locations (`meta.limit = 3`).
+- **Alt/Exception Flows**: `2a` (missing, `isActive = false`, or `isLocked = true` -> `404 NotFoundException`) — **PASS**.
+- **Test Evidence**: `src/repositories/location.repository.spec.ts`, `src/services/location.service.spec.ts`, `test/uc03-location-discovery.e2e-spec.ts`, `test/uc03-live-db.e2e-spec.ts`.
+- **Gap Ref**: Resolved (`BE-05`, `NEW`).
 
 ### `UC-03.3`: Kiểm tra lịch phòng trống (Theo giờ / Theo đêm)
-- **Status**: `[PARTIAL]`
-- **Main Flow**:
-  - **Works**: `GET /booking/available-rooms` (`BookingRepository.getAvailableRooms:147-377`) computes `HOURLY`/`NIGHTLY` Sweep-Line peak concurrent rooms accurately.
-  - **Fails**: Does not check `isActive && !isLocked` or mode pricing support; omits estimated total cost in response.
-- **Alt/Exception Flows**:
-  - `2a` (invalid/past range): **PARTIAL** — rejects `end <= start`, does not reject past `startTime`/`startDate`.
-  - `3a` (0 rooms): **PASS** (`{ availableRooms: 0 }`).
-- **Gap Ref**: `NEW`
+- **Status**: `[PASS]`
+- **Main Flow**: `GET /booking/available-rooms` (`BookingService.getAvailableRooms`, `BookingRepository.findLocationForAvailability` + `getAvailableRooms`) enforces `isActive && !isLocked`, supports `HOURLY` and `NIGHTLY` Sweep-Line concurrency, validates mode pricing and `minHours`, accepts optional `roomCount` (default `1`), and returns `{ availableRooms, bookingType, unitPrice, durationUnits, roomCount, estimatedTotal, depositAmount }` (`15%` rounded VND).
+- **Alt/Exception Flows**: `2a` (past `startTime`/`startDate`, `end <= start`, `< minHours`, unsupported mode -> `400`; inactive/locked/missing -> `404`), `3a` (0 rooms -> `200 { availableRooms: 0, ... }`) — **PASS**.
+- **Test Evidence**: `src/services/booking.service.spec.ts`, `test/uc03-location-discovery.e2e-spec.ts`, `test/uc03-live-db.e2e-spec.ts`.
+- **Gap Ref**: Resolved (`NEW`).
 
 ### `UC-03.4`: Lưu / bỏ lưu địa điểm yêu thích
 - **Status**: `[PASS]`
-- **Main Flow**: `POST /locations/:id/toggle-favourite` (`LocationService.toggleFavouriteLocation:49-64`) checks auth, verifies location exists, toggles `TBLocationFavourite`, returns `{ isFavourite }`.
-- **Alt/Exception Flows**: `1a` (`401`): **PASS**; `2a` (`NotFoundException`): **PASS**.
-- **Gap Ref**: `NONE`
+- **Main Flow**: `POST /locations/:id/toggle-favourite` (`LocationService.toggleFavouriteLocation`) allows authenticated users to remove an already-saved favourite even if the location later became inactive/locked (`Q-02`), while requiring `isActive = true AND isLocked = false` to add a new favourite.
+- **Alt/Exception Flows**: `1a` (`401`), `2a` (`NotFoundException` `404` when adding missing/inactive/locked) — **PASS**.
+- **Test Evidence**: `src/services/location.service.spec.ts`, `test/uc03-location-discovery.e2e-spec.ts`, `test/uc03-live-db.e2e-spec.ts`.
+- **Gap Ref**: Resolved (`NONE`).
 
 ### `UC-03.5`: Xem danh sách địa điểm yêu thích
-- **Status**: `[PARTIAL]`
-- **Main Flow**:
-  - **Works**: `GET /locations?isFavourite=true` joins `tb_location_favourite`.
-  - **Fails**: Route is `@Public()` so unauthenticated calls with `isFavourite=true` return `200 []` instead of `401`; lacks `isActive`/`isLocked` filters.
-- **Alt/Exception Flows**: `2a` (empty): **PASS**.
-- **Gap Ref**: `BE-05`, `NEW`
+- **Status**: `[PASS]`
+- **Main Flow**: `GET /locations?isFavourite=true` requires authentication (`401 Unauthorized` when unauthenticated) and returns paginated saved favourites including previously saved inactive/locked locations with explicit `isActive` and `isLocked` status flags (`Q-02`).
+- **Alt/Exception Flows**: `1a` (unauthenticated `401`), `2a` (empty `200 []`) — **PASS**.
+- **Test Evidence**: `src/repositories/location.repository.spec.ts`, `src/services/location.service.spec.ts`, `test/uc03-location-discovery.e2e-spec.ts`, `test/uc03-live-db.e2e-spec.ts`.
+- **Gap Ref**: Resolved (`BE-05`, `NEW`).
 
 ---
 

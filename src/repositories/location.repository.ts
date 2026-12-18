@@ -28,7 +28,12 @@ import { TBLocationFavourite } from '@/entities/location/location_favourite.enti
 
 type RawLocationRow = Omit<
   LocationDto,
-  'address' | 'type' | 'isFavourite' | 'thumbnailMedia'
+  | 'address'
+  | 'type'
+  | 'isFavourite'
+  | 'thumbnailMedia'
+  | 'isActive'
+  | 'isLocked'
 > & {
   addressId: number;
   fullAddress: string;
@@ -39,6 +44,8 @@ type RawLocationRow = Omit<
   typeCode: string;
   typeUnit?: string;
   isFavourite: number | string;
+  isActive: number | string | boolean;
+  isLocked: number | string | boolean;
 };
 
 type RawAdminLocationRow = Omit<RawLocationRow, 'isFavourite'> & {
@@ -79,6 +86,21 @@ export class LocationRepository {
 
   public async locationExists(locationId: number): Promise<boolean> {
     return await this.location.exists({ where: { id: locationId } });
+  }
+
+  public async isPublicLocationAvailable(locationId: number): Promise<boolean> {
+    return await this.location.exists({
+      where: { id: locationId, isActive: true, isLocked: false },
+    });
+  }
+
+  public async isLocationFavourited(
+    userId: number,
+    locationId: number,
+  ): Promise<boolean> {
+    return await this.locationFavourite.exists({
+      where: { userId, locationId },
+    });
   }
 
   private buildEmptyLocationsResponse(
@@ -186,14 +208,17 @@ export class LocationRepository {
         'user.id as id',
         'profile.phoneNumber as phoneNumber',
         'profile.fullName as fullName',
+        'profile.avatarUrl as avatarUrl',
       ])
       .where('user.id = :ownerId', { ownerId: id })
       .getRawOne<GetLocationOwnerResponseDto>();
 
     if (!owner) return null;
     return {
-      fullName: owner.fullName,
-      phoneNumber: owner.phoneNumber,
+      id: Number(owner.id),
+      fullName: owner.fullName ?? null,
+      phoneNumber: owner.phoneNumber ?? null,
+      avatarUrl: owner.avatarUrl ?? null,
     };
   }
 
@@ -212,6 +237,10 @@ export class LocationRepository {
       );
     if (ownerId !== undefined) {
       query.andWhere('location.ownerId = :ownerId', { ownerId });
+    } else if (filter.isFavourite !== true) {
+      query
+        .andWhere('location.isActive = :isActive', { isActive: true })
+        .andWhere('location.isLocked = :isLocked', { isLocked: false });
     }
 
     if (userId !== undefined) {
@@ -236,6 +265,26 @@ export class LocationRepository {
       query.andWhere('type.id = :locationTypeId', {
         locationTypeId: filter.locationTypeId,
       });
+    }
+
+    const serviceIds = filter.serviceIds
+      ? Array.from(new Set(filter.serviceIds))
+      : [];
+    if (serviceIds.length > 0) {
+      query.andWhere(
+        `location.id IN (
+          SELECT ls.locationId
+          FROM tb_location_service ls
+          WHERE ls.serviceId IN (:...serviceIds)
+            AND ls.isActive = 1
+          GROUP BY ls.locationId
+          HAVING COUNT(DISTINCT ls.serviceId) = :serviceIdsCount
+        )`,
+        {
+          serviceIds,
+          serviceIdsCount: serviceIds.length,
+        },
+      );
     }
 
     if (filter.guestCount !== undefined) {
@@ -266,9 +315,22 @@ export class LocationRepository {
 
     if (filter.keyword) {
       const cleanedKeyword = this.buildCleanedVietNameseString(filter.keyword);
-      query.andWhere('address.normalFullAddress LIKE :keyword', {
-        keyword: `%${cleanedKeyword}%`,
-      });
+      query.andWhere(
+        new Brackets((qb) => {
+          qb.where('address.normalFullAddress LIKE :cleanedKeyword', {
+            cleanedKeyword: `%${cleanedKeyword}%`,
+          })
+            .orWhere('location.name LIKE :rawKeyword', {
+              rawKeyword: `%${filter.keyword}%`,
+            })
+            .orWhere(
+              "REPLACE(LOWER(location.name), 'đ', 'd') LIKE :cleanedKeyword",
+              {
+                cleanedKeyword: `%${cleanedKeyword}%`,
+              },
+            );
+        }),
+      );
     }
 
     if (
@@ -319,6 +381,8 @@ export class LocationRepository {
         'location.createdAt as createdAt',
         'location.maxGuestCount as maxGuestCount',
         'location.averageRating as averageRating',
+        'location.isActive as isActive',
+        'location.isLocked as isLocked',
         'type.id as typeId',
         'type.name as typeName',
         'type.code as typeCode',
@@ -340,6 +404,17 @@ export class LocationRepository {
       .getRawMany<RawLocationRow>();
 
     const locationIds = baseLocation.map((item) => item.id);
+    if (locationIds.length === 0) {
+      return {
+        data: [],
+        meta: {
+          page: filter.page,
+          limit: filter.limit,
+          total,
+          totalPages: Math.ceil(total / filter.limit),
+        },
+      };
+    }
 
     const thumbnail = await this.locationMedia.find({
       where: { locationId: In(locationIds), displayOrder: 1 },
@@ -368,6 +443,8 @@ export class LocationRepository {
         maxGuestCount: location.maxGuestCount,
         averageRating: location.averageRating,
         isFavourite: Boolean(Number(location.isFavourite)),
+        isActive: Boolean(Number(location.isActive)),
+        isLocked: Boolean(Number(location.isLocked)),
         address: {
           id: location.addressId,
           fullAddress: location.fullAddress,
@@ -398,36 +475,54 @@ export class LocationRepository {
     const baseLocation = await this.location.findOne({
       where: { id },
     });
-    if (!baseLocation) {
+    if (!baseLocation || !baseLocation.isActive || baseLocation.isLocked) {
       return null;
     }
 
-    const [isFavourite, address, type, media, services] = await Promise.all([
-      userId !== undefined
-        ? this.locationFavourite
-            .findOne({ where: { locationId: id, userId } })
-            .then((fav) => fav !== null)
-        : Promise.resolve(false),
-      baseLocation.locationAddressId
-        ? this.getLocationAddress(baseLocation.locationAddressId)
-        : Promise.resolve(null),
-      baseLocation.locationTypeId
-        ? this.getLocationType(baseLocation.locationTypeId)
-        : Promise.resolve(null),
-      this.getLocationMedia(baseLocation.id),
-      this.getLocationServices(baseLocation.id),
-    ]);
+    const [isFavourite, owner, address, type, media, services] =
+      await Promise.all([
+        userId !== undefined
+          ? this.locationFavourite
+              .findOne({ where: { locationId: id, userId } })
+              .then((fav) => fav !== null)
+          : Promise.resolve(false),
+        baseLocation.ownerId
+          ? this.getLocationOwner(baseLocation.ownerId)
+          : Promise.resolve(null),
+        baseLocation.locationAddressId
+          ? this.getLocationAddress(baseLocation.locationAddressId)
+          : Promise.resolve(null),
+        baseLocation.locationTypeId
+          ? this.getLocationType(baseLocation.locationTypeId)
+          : Promise.resolve(null),
+        this.getLocationMedia(baseLocation.id),
+        this.getLocationServices(baseLocation.id),
+      ]);
     return {
       id: baseLocation.id,
       name: baseLocation.name,
       description: baseLocation.description,
       price: baseLocation.price,
+      hourlyPrice:
+        baseLocation.hourlyPrice != null
+          ? Number(baseLocation.hourlyPrice)
+          : null,
+      nightlyPrice:
+        baseLocation.nightlyPrice != null
+          ? Number(baseLocation.nightlyPrice)
+          : null,
+      minHours: Number(baseLocation.minHours),
+      bufferMinutes: Number(baseLocation.bufferMinutes),
+      quantity: Number(baseLocation.quantity),
       priceUnit: baseLocation.priceUnit,
       area: baseLocation.area,
       maxGuestCount: baseLocation.maxGuestCount,
       averageRating: baseLocation.averageRating,
       isFavourite: isFavourite,
+      isActive: Boolean(baseLocation.isActive),
+      isLocked: Boolean(baseLocation.isLocked),
       createdAt: baseLocation.createdAt,
+      owner: owner || null,
       address: address || null,
       type: type || null,
       media: media || [],
@@ -538,7 +633,7 @@ export class LocationRepository {
   public async findRelatedLocations(
     locationId: number,
     userId?: number,
-  ): Promise<GetLocationsResponseDto> {
+  ): Promise<GetLocationsResponseDto | null> {
     const sourceLocation = await this.location
       .createQueryBuilder('location')
       .innerJoin(
@@ -552,6 +647,8 @@ export class LocationRepository {
         'address.district AS district',
       ])
       .where('location.id = :locationId', { locationId })
+      .andWhere('location.isActive = :isActive', { isActive: true })
+      .andWhere('location.isLocked = :isLocked', { isLocked: false })
       .getRawOne<{
         locationTypeId: number;
         province: string | null;
@@ -559,7 +656,7 @@ export class LocationRepository {
       }>();
 
     if (!sourceLocation) {
-      return this.buildEmptyLocationsResponse(1, 10); // Trả về response rỗng nếu không tìm thấy location nguồn
+      return null;
     }
 
     const relatedLocations = await this.location
@@ -599,9 +696,12 @@ export class LocationRepository {
         'location.createdAt as createdAt',
         'location.maxGuestCount as maxGuestCount',
         'location.averageRating as averageRating',
+        'location.isActive as isActive',
+        'location.isLocked as isLocked',
         'type.id as typeId',
         'type.name as typeName',
         'type.code as typeCode',
+        'type.typeUnit as typeUnit',
         'address.id as addressId',
         'address.fullAddress as fullAddress',
         'address.lat as lat',
@@ -611,6 +711,8 @@ export class LocationRepository {
           : '0 as isFavourite',
       ])
       .where('location.id != :locationId', { locationId })
+      .andWhere('location.isActive = :isActive', { isActive: true })
+      .andWhere('location.isLocked = :isLocked', { isLocked: false })
       .andWhere('location.locationTypeId = :sourceLocationTypeId', {
         sourceLocationTypeId: sourceLocation.locationTypeId,
       })
@@ -661,6 +763,8 @@ export class LocationRepository {
         maxGuestCount: location.maxGuestCount,
         averageRating: location.averageRating,
         isFavourite: Boolean(Number(location.isFavourite)),
+        isActive: Boolean(Number(location.isActive)),
+        isLocked: Boolean(Number(location.isLocked)),
         address: {
           id: location.addressId,
           fullAddress: location.fullAddress,
@@ -671,14 +775,15 @@ export class LocationRepository {
           id: location.typeId,
           name: location.typeName,
           code: location.typeCode,
+          typeUnit: location.typeUnit,
         },
         thumbnailMedia: thumbnailMap.get(location.id) || null,
       })),
       meta: {
         page: 1,
-        limit: 4,
+        limit: 3,
         total: relatedLocations.length,
-        totalPages: Math.ceil(relatedLocations.length / 4),
+        totalPages: Math.ceil(relatedLocations.length / 3),
       },
     };
   }
@@ -801,6 +906,8 @@ export class LocationRepository {
         'location.createdAt as createdAt',
         'location.maxGuestCount as maxGuestCount',
         'location.averageRating as averageRating',
+        'location.isActive as isActive',
+        'location.isLocked as isLocked',
         'type.id as typeId',
         'type.name as typeName',
         'type.code as typeCode',
@@ -852,6 +959,8 @@ export class LocationRepository {
         maxGuestCount: location.maxGuestCount,
         averageRating: location.averageRating,
         isFavourite: false,
+        isActive: Boolean(Number(location.isActive)),
+        isLocked: Boolean(Number(location.isLocked)),
         owner: location.ownerId
           ? {
               id: location.ownerId,

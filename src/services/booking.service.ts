@@ -234,12 +234,73 @@ export class BookingService {
     payload: GetAvailableRoomsRequestDto,
   ): Promise<GetAvailableRoomsResponseDto> {
     const window = resolveBookingWindow(payload);
+    const now = new Date();
+
+    if (window.bookingType === BookingType.HOURLY) {
+      if (window.startTime.getTime() < now.getTime()) {
+        throw new BadRequestException(
+          'Thời gian bắt đầu không được nằm trong quá khứ',
+        );
+      }
+    } else if (formatDateString(window.startDate) < formatDateString(now)) {
+      throw new BadRequestException(
+        'Ngày bắt đầu không được nằm trong quá khứ',
+      );
+    }
+
+    const location = await this.bookingRepository.findLocationForAvailability(
+      payload.locationId,
+    );
+    if (!location || !location.isActive || location.isLocked) {
+      throw new NotFoundException('Location not found');
+    }
+
+    let unitPrice: number;
+    let durationUnits: number;
+
+    if (window.bookingType === BookingType.HOURLY) {
+      unitPrice = Number(location.hourlyPrice);
+      if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+        throw new BadRequestException(
+          'Địa điểm không hỗ trợ hình thức thuê theo giờ',
+        );
+      }
+      const rawHours = calculateDurationHours(window.startTime, window.endTime);
+      const minHours = Number(location.minHours ?? 1);
+      if (rawHours < minHours) {
+        throw new BadRequestException(
+          `Thời lượng thuê theo giờ tối thiểu là ${minHours} giờ`,
+        );
+      }
+      durationUnits = Math.ceil(rawHours);
+    } else {
+      unitPrice = Number(location.nightlyPrice ?? location.price);
+      if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+        throw new BadRequestException(
+          'Địa điểm không hỗ trợ hình thức thuê theo đêm',
+        );
+      }
+      durationUnits = getDateRange(window.startDate, window.endDate).length;
+    }
+
     const availableRooms = await this.bookingRepository.getAvailableRooms(
       payload.locationId,
       window,
+      location,
     );
+
+    const roomCount = payload.roomCount ?? 1;
+    const estimatedTotal = unitPrice * durationUnits * roomCount;
+    const depositAmount = Math.round(estimatedTotal * 0.15);
+
     return {
       availableRooms,
+      bookingType: window.bookingType,
+      unitPrice,
+      durationUnits,
+      roomCount,
+      estimatedTotal,
+      depositAmount,
     };
   }
 

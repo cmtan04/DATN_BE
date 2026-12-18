@@ -79,11 +79,49 @@ export class GetAvailableRoomsRequestDto extends BookingTimeRangeDto {
   @ApiProperty({ description: 'ID dia diem', example: 1 })
   @Type(() => Number)
   @IsInt()
+  @Min(1)
   locationId: number;
+
+  @ApiPropertyOptional({
+    description: 'So luong phong can kiem tra de tam tinh chi phi',
+    default: 1,
+    example: 1,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  roomCount?: number = 1;
 }
 
 export class GetAvailableRoomsResponseDto {
+  @ApiProperty({ description: 'So phong con trong kha dung', example: 3 })
   availableRooms: number;
+
+  @ApiProperty({
+    description: 'Hinh thuc thue ap dung',
+    enum: BookingType,
+    example: BookingType.NIGHTLY,
+  })
+  bookingType: BookingType;
+
+  @ApiProperty({ description: 'Don gia ap dung (VND)', example: 800000 })
+  unitPrice: number;
+
+  @ApiProperty({
+    description: 'So don vi thoi gian (gio hoac dem)',
+    example: 2,
+  })
+  durationUnits: number;
+
+  @ApiProperty({ description: 'So phong dung de tam tinh chi phi', example: 1 })
+  roomCount: number;
+
+  @ApiProperty({ description: 'Tong chi phi tam tinh (VND)', example: 1600000 })
+  estimatedTotal: number;
+
+  @ApiProperty({ description: 'Tien coc 15% lam tron VND', example: 240000 })
+  depositAmount: number;
 }
 
 export class CreateBookingRequestDto extends BookingTimeRangeDto {

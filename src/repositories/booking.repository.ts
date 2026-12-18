@@ -313,6 +313,36 @@ export class BookingRepository {
     });
   }
 
+  async findLocationForAvailability(
+    locationId: number,
+  ): Promise<Pick<
+    TBLocation,
+    | 'id'
+    | 'quantity'
+    | 'price'
+    | 'hourlyPrice'
+    | 'nightlyPrice'
+    | 'minHours'
+    | 'bufferMinutes'
+    | 'isActive'
+    | 'isLocked'
+  > | null> {
+    return await this.locationRepository.findOne({
+      where: { id: locationId },
+      select: {
+        id: true,
+        quantity: true,
+        price: true,
+        hourlyPrice: true,
+        nightlyPrice: true,
+        minHours: true,
+        bufferMinutes: true,
+        isActive: true,
+        isLocked: true,
+      },
+    });
+  }
+
   async getAvailableRooms(
     locationId: number,
     window: ResolvedBookingWindow,
