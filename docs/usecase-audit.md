@@ -11,10 +11,10 @@
 
 | Status | Count | Use Cases |
 | :--- | :---: | :--- |
-| **`PASS`** | **24** | `UC-01.1`–`UC-01.7`, `UC-02.1`–`UC-02.4`, `UC-03.1`–`UC-03.5`, `UC-04.1`–`UC-04.5`, `UC-05.1`–`UC-05.3` |
-| **`PARTIAL`** | **12** | `UC-06.1`, `UC-06.2`, `UC-06.4`, `UC-07.1`, `UC-07.2`, `UC-07.3`, `UC-07.4`, `UC-09.3`, `UC-09.4`, `UC-10.1`, `UC-10.2`, `UC-10.3` |
+| **`PASS`** | **28** | `UC-01.1`–`UC-01.7`, `UC-02.1`–`UC-02.4`, `UC-03.1`–`UC-03.5`, `UC-04.1`–`UC-04.5`, `UC-05.1`–`UC-05.3`, `UC-06.1`–`UC-06.4` |
+| **`PARTIAL`** | **9** | `UC-07.1`, `UC-07.2`, `UC-07.3`, `UC-07.4`, `UC-09.3`, `UC-09.4`, `UC-10.1`, `UC-10.2`, `UC-10.3` |
 | **`MISMATCH`** | **0** | — |
-| **`MISSING`** | **10** | `UC-06.3`, `UC-07.5`, `UC-07.6`, `UC-07.7`, `UC-08.1`, `UC-08.2`, `UC-08.3`, `UC-09.1`, `UC-09.2`, `UC-10.4` |
+| **`MISSING`** | **9** | `UC-07.5`, `UC-07.6`, `UC-07.7`, `UC-08.1`, `UC-08.2`, `UC-08.3`, `UC-09.1`, `UC-09.2`, `UC-10.4` |
 | **`N/A`** | **0** | — |
 | **Total** | **46** | All 46 Use Cases (`UC-01.1` – `UC-10.4`) |
 
@@ -212,35 +212,25 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 
 ## UC-06: Đánh giá và phản hồi
 
+- **Branch Verified**: `006-uc06-reviews-and-reports`
+- **Contract**: [uc06-reviews-and-reports.md](file:///d:/DATN/CODE/be-datn/specs/006-uc06-reviews-and-reports/contracts/uc06-reviews-and-reports.md)
+- **Verification Evidence**: `npm run build` (`0`), `npx eslint` on changed files `--max-warnings=0` (`0`), `npm test -- --runInBand` (`20/20` suites, `105/105` tests), `npm run test:e2e -- --runInBand` (`4/4` mocked suites, `25/25` tests), `LIVE_E2E=1` `test/uc06-live-db.e2e-spec.ts` (`1/1`, `118 ms`).
+
 ### `UC-06.1`: Viết đánh giá & chấm điểm sao
-- **Status**: `[PARTIAL]`
-- **Main Flow**:
-  - **Works**: `POST /location-reviews` verifies booking ownership, `COMPLETED`, `UQ_location_review_booking`, saves review, recalculates `averageRating`.
-  - **Fails**: Does not notify Owner; lacks explicit `location.ownerId !== userId` check; unreachable while `UC-05.3` is missing.
-- **Alt/Exception Flows**: `2a`: **PARTIAL** (`comment` is `@IsOptional()`); `3a`: **PASS**.
-- **Gap Ref**: `BE-17`, `BE-03`, `BE-18`
+- **Status**: `[PASS]`
+- **Main Flow**: `POST /location-reviews` verifies booking owner, `COMPLETED`, anti-self-review (`403`), unique booking review (`409`), recalculates `averageRating`, and stages `REVIEW_CREATED` notification to `location.ownerId`.
 
 ### `UC-06.2`: Xem danh sách đánh giá
-- **Status**: `[PARTIAL]`
-- **Main Flow**:
-  - **Works**: `GET /location-reviews/location/:locationId` returns paginated visible reviews with `ownerReply` & `averageRating`.
-  - **Fails**: Missing star rating filter and star distribution breakdown.
-- **Alt/Exception Flows**: `3a`: **PASS**.
-- **Gap Ref**: `BE-17`
+- **Status**: `[PASS]`
+- **Main Flow**: `GET /location-reviews/location/:locationId` supports optional `rating` (`1`–`5`) and `hasReply` (`true`/`false`) filters, returns `repliedAt` and full-location `ratingBreakdown` (`1`–`5`).
 
 ### `UC-06.3`: Báo cáo đánh giá vi phạm
-- **Status**: `[MISSING]`
-- **Main Flow**: Missing `tb_review_report` entity, `POST /location-reviews/:id/report`, and Admin notification.
-- **Alt/Exception Flows**: `1a`, `3a`: **FAIL**.
-- **Gap Ref**: `BE-17`, `BE-20`
+- **Status**: `[PASS]`
+- **Main Flow**: `TBReviewReport` (`tb_review_report`) + `POST /location-reviews/:id/report` (`404` missing, `409` duplicate, `PENDING`, stages `REVIEW_REPORTED` notification to active `ADMIN` users).
 
 ### `UC-06.4`: Phản hồi đánh giá
-- **Status**: `[PARTIAL]`
-- **Main Flow**:
-  - **Works**: `PATCH /location-reviews/:id/reply` verifies `location.ownerId === ownerId`, enforces `@Audience('cms')` (`src/controllers/location-review.controller.ts:56`), saves `ownerReply`, and stages Customer notification `NotificationType.REVIEW_REPLIED` (`src/services/location-review.service.ts:107-117`).
-  - **Fails**: Missing `repliedAt` column.
-- **Alt/Exception Flows**: `2a`, `3a`: **PASS**.
-- **Gap Ref**: `BE-17`, `BE-18`, `BE-20`, `BE-01`
+- **Status**: `[PASS]`
+- **Main Flow**: `PATCH /location-reviews/:id/reply` (`@Role(UserRole.OWNER) @Audience('cms')`) persists `ownerReply` + `repliedAt` and stages `REVIEW_REPLIED` on first reply.
 
 ---
 

@@ -15,12 +15,14 @@ import { Role } from '@/common/decorators/role.decorator';
 import { Audience } from '@/common/decorators/audience.decorator';
 import { User } from '@/common/decorators/user.decorator';
 import { TBLocationReview } from '@/entities/location/location_review.entity';
+import { TBReviewReport } from '@/entities/location/review_report.entity';
 import { LocationReviewService } from '@/services/location-review.service';
 import {
   CreateLocationReviewRequestDto,
   GetLocationReviewsQueryDto,
   GetLocationReviewsResponseDto,
   ReplyLocationReviewRequestDto,
+  ReportLocationReviewRequestDto,
   UpdateLocationReviewVisibilityRequestDto,
 } from '@/dtos/location-review.dto';
 
@@ -61,6 +63,20 @@ export class LocationReviewController {
   ): Promise<TBLocationReview> {
     return await this.locationReviewService.replyReview(
       ownerId,
+      reviewId,
+      payload,
+    );
+  }
+
+  @Post(':id/report')
+  @ApiBearerAuth()
+  public async reportReview(
+    @User('id') reporterId: number,
+    @Param('id', ParseIntPipe) reviewId: number,
+    @Body() payload: ReportLocationReviewRequestDto,
+  ): Promise<TBReviewReport> {
+    return await this.locationReviewService.reportReview(
+      reporterId,
       reviewId,
       payload,
     );

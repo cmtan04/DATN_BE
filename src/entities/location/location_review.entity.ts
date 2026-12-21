@@ -33,6 +33,13 @@ export class TBLocationReview extends BaseEntity {
   ownerReply?: string | null;
 
   @Column({
+    type: 'datetime',
+    nullable: true,
+    comment: 'Thoi diem chu co so phan hoi',
+  })
+  repliedAt?: Date | null;
+
+  @Column({
     type: 'boolean',
     nullable: false,
     default: false,

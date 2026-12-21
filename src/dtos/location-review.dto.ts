@@ -1,6 +1,6 @@
 import { Trim } from '@/common/validators/validators';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
   IsInt,
@@ -63,6 +63,18 @@ export class UpdateLocationReviewVisibilityRequestDto {
   isHidden: boolean;
 }
 
+export class ReportLocationReviewRequestDto {
+  @ApiProperty({
+    description: 'Ly do bao cao danh gia vi pham',
+    example: 'Ngon tu khong phu hop hoac spam.',
+  })
+  @IsString()
+  @Trim()
+  @IsNotEmpty()
+  @MaxLength(500)
+  reason: string;
+}
+
 export class GetLocationReviewsQueryDto {
   @ApiPropertyOptional({ description: 'So trang', default: 1 })
   @IsOptional()
@@ -78,6 +90,30 @@ export class GetLocationReviewsQueryDto {
   @Min(1)
   @Max(50)
   limit?: number = 10;
+
+  @ApiPropertyOptional({
+    description: 'Loc theo so sao (1-5)',
+    minimum: 1,
+    maximum: 5,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(5)
+  rating?: number;
+
+  @ApiPropertyOptional({
+    description: 'Loc theo trang thai phan hoi cua chu co so (true/false)',
+  })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => {
+    if (value === true || value === 'true') return true;
+    if (value === false || value === 'false') return false;
+    return value;
+  })
+  @IsBoolean()
+  hasReply?: boolean;
 }
 
 export class LocationReviewItemDto {
@@ -88,6 +124,7 @@ export class LocationReviewItemDto {
   rating: number;
   comment: string | null;
   ownerReply: string | null;
+  repliedAt: Date | null;
   isHidden: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -101,4 +138,5 @@ export class GetLocationReviewsResponseDto {
   page: number;
   limit: number;
   averageRating: number;
+  ratingBreakdown: Record<1 | 2 | 3 | 4 | 5, number>;
 }

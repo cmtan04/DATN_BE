@@ -15,6 +15,7 @@ interface RawLocationReviewRow {
   rating: number;
   comment: string | null;
   ownerReply: string | null;
+  repliedAt: Date | null;
   isHidden: number | boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -78,12 +79,51 @@ export class LocationReviewRepository {
     locationId: number,
     page: number,
     limit: number,
-  ): Promise<{ items: LocationReviewItemDto[]; total: number }> {
+    rating?: number,
+    hasReply?: boolean,
+  ): Promise<{
+    items: LocationReviewItemDto[];
+    total: number;
+    ratingBreakdown: Record<1 | 2 | 3 | 4 | 5, number>;
+  }> {
+    const breakdownRows = await this.reviewRepo
+      .createQueryBuilder('r')
+      .select('r.rating', 'rating')
+      .addSelect('COUNT(*)', 'cnt')
+      .where('r.locationId = :locationId', { locationId })
+      .andWhere('r.isHidden = :isHidden', { isHidden: false })
+      .andWhere('r.deletedAt IS NULL')
+      .groupBy('r.rating')
+      .getRawMany<{ rating: string | number; cnt: string | number }>();
+
+    const ratingBreakdown: Record<1 | 2 | 3 | 4 | 5, number> = {
+      1: 0,
+      2: 0,
+      3: 0,
+      4: 0,
+      5: 0,
+    };
+    for (const row of breakdownRows) {
+      const star = Number(row.rating) as 1 | 2 | 3 | 4 | 5;
+      if (star >= 1 && star <= 5) {
+        ratingBreakdown[star] = Number(row.cnt);
+      }
+    }
+
     const baseQb = this.reviewRepo
       .createQueryBuilder('r')
       .where('r.locationId = :locationId', { locationId })
       .andWhere('r.isHidden = :isHidden', { isHidden: false })
       .andWhere('r.deletedAt IS NULL');
+
+    if (rating !== undefined) {
+      baseQb.andWhere('r.rating = :rating', { rating });
+    }
+    if (hasReply === true) {
+      baseQb.andWhere("r.ownerReply IS NOT NULL AND TRIM(r.ownerReply) != ''");
+    } else if (hasReply === false) {
+      baseQb.andWhere("(r.ownerReply IS NULL OR TRIM(r.ownerReply) = '')");
+    }
 
     const total = await baseQb.getCount();
 
@@ -103,6 +143,7 @@ export class LocationReviewRepository {
         'r.rating AS rating',
         'r.comment AS comment',
         'r.ownerReply AS ownerReply',
+        'r.repliedAt AS repliedAt',
         'r.isHidden AS isHidden',
         'r.createdAt AS createdAt',
         'r.updatedAt AS updatedAt',
@@ -122,6 +163,7 @@ export class LocationReviewRepository {
       rating: Number(row.rating),
       comment: row.comment ?? null,
       ownerReply: row.ownerReply ?? null,
+      repliedAt: row.repliedAt ?? null,
       isHidden: Boolean(row.isHidden),
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
@@ -129,6 +171,6 @@ export class LocationReviewRepository {
       userAvatarUrl: row.userAvatarUrl ?? null,
     }));
 
-    return { items, total };
+    return { items, total, ratingBreakdown };
   }
 }

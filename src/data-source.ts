@@ -6,6 +6,7 @@ import { TBLocationService } from './entities/location/location_service.entity';
 import { TBLocationType } from './entities/location/location_type.entity';
 import { TBLocation } from './entities/location/location.entity';
 import { TBLocationReview } from './entities/location/location_review.entity';
+import { TBReviewReport } from './entities/location/review_report.entity';
 import { TBLocationAvailability } from './entities/location_availability.entity';
 import { TBService } from './entities/service.entity';
 import { TBNotification } from './entities/notifications.entity';
@@ -45,6 +46,7 @@ const baseDataSourceOptions: DataSourceOptions = {
   entities: [
     TBLocation,
     TBLocationReview,
+    TBReviewReport,
     TBLocationAvailability,
     TBLocationAddress,
     TBLocationMedia,

@@ -12,12 +12,19 @@ import { BookingStatus } from '@assets/enum/payment.enum';
 import { TBBooking } from '@/entities/booking.entity';
 import { TBLocation } from '@/entities/location/location.entity';
 import { TBLocationReview } from '@/entities/location/location_review.entity';
+import {
+  ReviewReportStatus,
+  TBReviewReport,
+} from '@/entities/location/review_report.entity';
+import { TBUserDefault } from '@/entities/user/user_default.entity';
+import { UserRole, UserStatus } from '@/assets/enum/user.enum';
 import { LocationReviewRepository } from '@/repositories/location-review.repository';
 import {
   CreateLocationReviewRequestDto,
   GetLocationReviewsQueryDto,
   GetLocationReviewsResponseDto,
   ReplyLocationReviewRequestDto,
+  ReportLocationReviewRequestDto,
   UpdateLocationReviewVisibilityRequestDto,
 } from '@/dtos/location-review.dto';
 
@@ -32,6 +39,10 @@ export class LocationReviewService {
     private readonly bookingRepo: Repository<TBBooking>,
     @InjectRepository(TBLocation)
     private readonly locationRepo: Repository<TBLocation>,
+    @InjectRepository(TBReviewReport)
+    private readonly reviewReportRepo: Repository<TBReviewReport>,
+    @InjectRepository(TBUserDefault)
+    private readonly userRepo: Repository<TBUserDefault>,
     private readonly notificationWriter: NotificationWriter,
   ) {}
 
@@ -57,6 +68,15 @@ export class LocationReviewService {
       );
     }
 
+    const location = await this.locationRepo.findOne({
+      where: { id: booking.locationId },
+    });
+    if (location && location.ownerId === userId) {
+      throw new ForbiddenException(
+        'Chu co so khong duoc tu danh gia dia diem cua minh',
+      );
+    }
+
     const existing = await this.locationReviewRepository.findByBookingId(
       dto.bookingId,
     );
@@ -71,12 +91,25 @@ export class LocationReviewService {
       rating: dto.rating,
       comment: dto.comment ?? null,
       ownerReply: null,
+      repliedAt: null,
       isHidden: false,
     });
 
     await this.locationReviewRepository.recalculateLocationAverageRating(
       booking.locationId,
     );
+
+    if (location?.ownerId) {
+      await this.notificationWriter.stage([
+        {
+          userId: location.ownerId,
+          type: NotificationType.REVIEW_CREATED,
+          eventKey: 'review:' + review.id + ':created',
+          title: 'Có đánh giá mới',
+          message: `Địa điểm "${location.name}" vừa nhận được đánh giá ${dto.rating} sao.`,
+        },
+      ]);
+    }
 
     return review;
   }
@@ -103,6 +136,7 @@ export class LocationReviewService {
 
     const firstReply = !review.ownerReply && Boolean(dto.ownerReply.trim());
     review.ownerReply = dto.ownerReply;
+    review.repliedAt = new Date();
     const saved = await this.locationReviewRepository.save(review);
     if (firstReply) {
       await this.notificationWriter.stage([
@@ -138,6 +172,53 @@ export class LocationReviewService {
     return saved;
   }
 
+  @Transactional()
+  public async reportReview(
+    reporterId: number,
+    reviewId: number,
+    dto: ReportLocationReviewRequestDto,
+  ): Promise<TBReviewReport> {
+    const review = await this.locationReviewRepository.findById(reviewId);
+    if (!review) {
+      throw new NotFoundException('Khong tim thay danh gia');
+    }
+
+    const existing = await this.reviewReportRepo.findOne({
+      where: { reviewId, reporterId },
+    });
+    if (existing) {
+      throw new ConflictException('Ban da bao cao danh gia nay truoc do');
+    }
+
+    const report = await this.reviewReportRepo.save(
+      this.reviewReportRepo.create({
+        reviewId,
+        reporterId,
+        reason: dto.reason,
+        status: ReviewReportStatus.PENDING,
+        resolvedNote: null,
+      }),
+    );
+
+    const admins = await this.userRepo.find({
+      where: { userRole: UserRole.ADMIN, status: UserStatus.ACTIVE },
+      select: ['id'],
+    });
+    if (admins.length > 0) {
+      await this.notificationWriter.stage(
+        admins.map((admin) => ({
+          userId: admin.id,
+          type: NotificationType.REVIEW_REPORTED,
+          eventKey: `review-report:${report.id}:admin:${admin.id}`,
+          title: 'Có báo cáo đánh giá vi phạm mới',
+          message: `Đánh giá #${reviewId} vừa bị báo cáo với lý do: ${dto.reason}`,
+        })),
+      );
+    }
+
+    return report;
+  }
+
   public async getLocationReviews(
     locationId: number,
     query: GetLocationReviewsQueryDto,
@@ -151,11 +232,13 @@ export class LocationReviewService {
 
     const page = query.page ?? 1;
     const limit = query.limit ?? 10;
-    const { items, total } =
+    const { items, total, ratingBreakdown } =
       await this.locationReviewRepository.getVisibleReviewsByLocation(
         locationId,
         page,
         limit,
+        query.rating,
+        query.hasReply,
       );
 
     return {
@@ -164,6 +247,7 @@ export class LocationReviewService {
       page,
       limit,
       averageRating: Number(location.averageRating ?? 0),
+      ratingBreakdown,
     };
   }
 }
