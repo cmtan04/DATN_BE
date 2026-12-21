@@ -442,3 +442,99 @@ export class GetUserBookingsResponseDto {
   @ApiProperty({ type: () => GetUserBookingsSummaryDto })
   summary: GetUserBookingsSummaryDto;
 }
+
+export class TicketLocationDto {
+  @ApiProperty()
+  id: number;
+  @ApiProperty()
+  name: string;
+  @ApiProperty({ nullable: true, type: String })
+  address: string | null;
+}
+
+export class TicketGuestDto {
+  @ApiProperty()
+  id: number;
+  @ApiProperty({ nullable: true, type: String })
+  fullName: string | null;
+  @ApiProperty({ nullable: true, type: String })
+  phoneNumber: string | null;
+  @ApiProperty()
+  email: string;
+}
+
+export class BookingTicketResponseDto {
+  @ApiProperty()
+  bookingId: number;
+  @ApiProperty()
+  bookingCode: string;
+  @ApiProperty()
+  qrTicketToken: string;
+  @ApiProperty({ enum: BookingStatus })
+  status: BookingStatus;
+  @ApiProperty({ enum: BookingType })
+  bookingType: BookingType;
+  @ApiProperty()
+  startDate: Date;
+  @ApiProperty()
+  endDate: Date;
+  @ApiProperty({ nullable: true, type: Date })
+  startTime: Date | null;
+  @ApiProperty({ nullable: true, type: Date })
+  endTime: Date | null;
+  @ApiProperty()
+  roomNumber: number;
+  @ApiProperty()
+  totalAmount: number;
+  @ApiProperty({ nullable: true, type: Number })
+  depositAmount: number | null;
+  @ApiProperty({ nullable: true, type: Date })
+  checkedInAt: Date | null;
+  @ApiProperty({ nullable: true, type: Date })
+  checkedOutAt: Date | null;
+  @ApiProperty({ type: () => TicketLocationDto })
+  location: TicketLocationDto;
+  @ApiProperty({ type: () => TicketGuestDto })
+  guest: TicketGuestDto;
+}
+
+export class CheckInBookingRequestDto {
+  @ApiPropertyOptional({ description: 'Signed QR ticket token (STH1.*)' })
+  @IsOptional()
+  @IsString()
+  qrToken?: string;
+
+  @ApiPropertyOptional({ description: 'Manual booking code fallback' })
+  @IsOptional()
+  @IsString()
+  bookingCode?: string;
+}
+
+export class CompleteBookingRequestDto {
+  @ApiPropertyOptional({ description: 'Booking code to check out' })
+  @IsOptional()
+  @IsString()
+  bookingCode?: string;
+
+  @ApiPropertyOptional({ description: 'Booking ID to check out' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  bookingId?: number;
+}
+
+export class CheckInOutResponseDto {
+  @ApiProperty()
+  bookingId: number;
+  @ApiProperty()
+  bookingCode: string;
+  @ApiProperty({ enum: BookingStatus })
+  status: BookingStatus;
+  @ApiProperty({ nullable: true, type: Date })
+  checkedInAt: Date | null;
+  @ApiProperty({ nullable: true, type: Date })
+  checkedOutAt: Date | null;
+  @ApiProperty()
+  message: string;
+}

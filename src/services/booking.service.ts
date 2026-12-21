@@ -4,12 +4,17 @@ import {
 } from './hold-slot-cache.service';
 import {
   Injectable,
+  ConflictException,
   ForbiddenException,
   BadRequestException,
   NotFoundException,
 } from '@nestjs/common';
 import { BookingRepository } from '@/repositories/booking.repository';
 import {
+  BookingTicketResponseDto,
+  CheckInBookingRequestDto,
+  CheckInOutResponseDto,
+  CompleteBookingRequestDto,
   CreateBookingRequestDto,
   CreateBookingResponseDto,
   GetAvailableRoomsRequestDto,
@@ -30,8 +35,12 @@ import {
   resolveBookingWindow,
 } from '@/utils/date.util';
 import { generateCode } from '@/utils/nanoID.util';
+import { signQrTicketToken, verifyQrTicketToken } from '@/utils/qr-ticket.util';
 import { DataSource, EntityManager, FindOptionsWhere } from 'typeorm';
 import { TBLocation } from '@/entities/location/location.entity';
+import { TBLocationAddress } from '@/entities/location/location-address.entity';
+import { TBUserDefault } from '@/entities/user/user_default.entity';
+import { TBUserProfile } from '@/entities/user/user_profile.entity';
 import { TBBooking } from '@/entities/booking.entity';
 
 import { NotificationWriter } from '@/services/notification-writer.service';
@@ -431,5 +440,227 @@ export class BookingService {
         'Vui lòng cung cấp đầy đủ thông tin ngân hàng (bankName, accountNumber, accountHolder) để nhận tiền hoàn.',
       );
     }
+  }
+
+  /**
+   * UC-05.1: Lấy vé điện tử QR cho đơn đã thanh toán hoặc đã check-in.
+   */
+  public async getBookingTicket(
+    userId: number,
+    bookingCode: string,
+  ): Promise<BookingTicketResponseDto> {
+    const code = bookingCode.trim();
+    const bookingRepo = this.dataSource.getRepository(TBBooking);
+    const booking = await bookingRepo.findOne({
+      where: { bookingCode: code },
+    });
+    if (!booking || booking.userId !== userId) {
+      throw new NotFoundException('Không tìm thấy đơn đặt phòng');
+    }
+    if (
+      booking.status !== BookingStatus.CONFIRMED &&
+      booking.status !== BookingStatus.CHECKED_IN
+    ) {
+      throw new BadRequestException(
+        'Vé QR chỉ khả dụng cho đơn đã xác nhận thanh toán hoặc đang lưu trú',
+      );
+    }
+
+    let qrTicketToken = booking.qrTicketToken;
+    if (!qrTicketToken) {
+      qrTicketToken = signQrTicketToken({
+        bookingId: booking.id,
+        bookingCode: booking.bookingCode,
+        userId: booking.userId,
+        locationId: booking.locationId,
+      });
+      await bookingRepo.update({ id: booking.id }, { qrTicketToken });
+    }
+
+    const location = await this.dataSource
+      .getRepository(TBLocation)
+      .findOne({ where: { id: booking.locationId } });
+    const address = location?.locationAddressId
+      ? await this.dataSource
+          .getRepository(TBLocationAddress)
+          .findOne({ where: { id: location.locationAddressId } })
+      : null;
+    const guest = await this.dataSource
+      .getRepository(TBUserDefault)
+      .findOne({ where: { id: booking.userId } });
+    const profile = guest?.userProfileId
+      ? await this.dataSource
+          .getRepository(TBUserProfile)
+          .findOne({ where: { id: guest.userProfileId } })
+      : null;
+
+    return {
+      bookingId: booking.id,
+      bookingCode: booking.bookingCode,
+      qrTicketToken,
+      status: booking.status,
+      bookingType: booking.bookingType,
+      startDate: booking.startDate,
+      endDate: booking.endDate,
+      startTime: booking.startTime ?? null,
+      endTime: booking.endTime ?? null,
+      roomNumber: booking.roomNumber,
+      totalAmount: booking.totalAmount,
+      depositAmount: booking.quotedDepositAmount ?? null,
+      checkedInAt: booking.checkedInAt ?? null,
+      checkedOutAt: booking.checkedOutAt ?? null,
+      location: {
+        id: booking.locationId,
+        name: location?.name ?? '',
+        address: address?.fullAddress ?? null,
+      },
+      guest: {
+        id: booking.userId,
+        fullName: profile?.fullName ?? null,
+        phoneNumber: profile?.phoneNumber ?? null,
+        email: guest?.email ?? '',
+      },
+    };
+  }
+
+  /**
+   * UC-05.2: Chủ cơ sở quét mã QR hoặc nhập mã đơn để xác thực check-in.
+   */
+  public async checkInBooking(
+    ownerId: number,
+    payload: CheckInBookingRequestDto,
+  ): Promise<CheckInOutResponseDto> {
+    const rawQr = payload.qrToken?.trim() || '';
+    const rawCode = payload.bookingCode?.trim() || '';
+    if (!rawQr && !rawCode) {
+      throw new BadRequestException(
+        'Vui lòng cung cấp mã QR hoặc mã đặt phòng để check-in',
+      );
+    }
+
+    let targetCode = rawCode;
+    if (rawQr) {
+      const verified = verifyQrTicketToken(rawQr);
+      if (!verified) {
+        throw new BadRequestException('Mã QR không hợp lệ hoặc đã bị giả mạo');
+      }
+      if (rawCode && rawCode !== verified.bookingCode) {
+        throw new BadRequestException('Mã QR không khớp với mã đặt phòng');
+      }
+      targetCode = verified.bookingCode;
+    }
+
+    return await this.dataSource.transaction(async (manager) => {
+      const bookingRepo = manager.getRepository(TBBooking);
+      const booking = await bookingRepo
+        .createQueryBuilder('b')
+        .setLock('pessimistic_write')
+        .where('b.bookingCode = :code', { code: targetCode })
+        .getOne();
+
+      if (!booking) {
+        throw new NotFoundException('Không tìm thấy đơn đặt phòng');
+      }
+      if (rawQr && booking.qrTicketToken !== rawQr) {
+        throw new BadRequestException('Mã QR không khớp với đơn đặt phòng');
+      }
+
+      const location = await manager
+        .getRepository(TBLocation)
+        .findOne({ where: { id: booking.locationId } });
+      if (!location || location.ownerId !== ownerId) {
+        throw new ForbiddenException(
+          'Bạn không có quyền check-in cho cơ sở này',
+        );
+      }
+
+      if (booking.status === BookingStatus.CHECKED_IN) {
+        throw new ConflictException('Đơn đặt phòng đã được check-in trước đó');
+      }
+      if (booking.status !== BookingStatus.CONFIRMED) {
+        throw new BadRequestException(
+          'Chỉ có thể check-in cho đơn đã xác nhận thanh toán',
+        );
+      }
+
+      const now = new Date();
+      booking.status = BookingStatus.CHECKED_IN;
+      booking.checkedInAt = now;
+      await bookingRepo.save(booking);
+
+      return {
+        bookingId: booking.id,
+        bookingCode: booking.bookingCode,
+        status: booking.status,
+        checkedInAt: now,
+        checkedOutAt: booking.checkedOutAt ?? null,
+        message: 'Check-in thành công',
+      };
+    });
+  }
+
+  /**
+   * UC-05.3: Chủ cơ sở xác nhận trả phòng (hoàn tất đơn).
+   */
+  public async completeBooking(
+    ownerId: number,
+    payload: CompleteBookingRequestDto,
+  ): Promise<CheckInOutResponseDto> {
+    const rawCode = payload.bookingCode?.trim() || '';
+    const bookingId = payload.bookingId;
+    if (!rawCode && !bookingId) {
+      throw new BadRequestException(
+        'Vui lòng cung cấp mã đặt phòng hoặc ID đơn đặt phòng',
+      );
+    }
+
+    return await this.dataSource.transaction(async (manager) => {
+      const bookingRepo = manager.getRepository(TBBooking);
+      const qb = bookingRepo
+        .createQueryBuilder('b')
+        .setLock('pessimistic_write');
+      if (rawCode) {
+        qb.where('b.bookingCode = :code', { code: rawCode });
+      } else {
+        qb.where('b.id = :id', { id: bookingId });
+      }
+      const booking = await qb.getOne();
+
+      if (!booking) {
+        throw new NotFoundException('Không tìm thấy đơn đặt phòng');
+      }
+
+      const location = await manager
+        .getRepository(TBLocation)
+        .findOne({ where: { id: booking.locationId } });
+      if (!location || location.ownerId !== ownerId) {
+        throw new ForbiddenException(
+          'Bạn không có quyền xác nhận trả phòng cho cơ sở này',
+        );
+      }
+
+      if (booking.status === BookingStatus.COMPLETED) {
+        throw new ConflictException('Đơn đặt phòng đã hoàn tất trước đó');
+      }
+      if (booking.status !== BookingStatus.CHECKED_IN) {
+        throw new BadRequestException(
+          'Chỉ có thể xác nhận trả phòng cho đơn đã check-in',
+        );
+      }
+
+      const now = new Date();
+      booking.status = BookingStatus.COMPLETED;
+      booking.checkedOutAt = now;
+      await bookingRepo.save(booking);
+
+      return {
+        bookingId: booking.id,
+        bookingCode: booking.bookingCode,
+        status: booking.status,
+        checkedInAt: booking.checkedInAt ?? null,
+        checkedOutAt: now,
+        message: 'Xác nhận trả phòng thành công',
+      };
+    });
   }
 }

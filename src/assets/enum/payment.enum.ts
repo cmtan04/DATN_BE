@@ -9,6 +9,7 @@ export enum BookingStatus {
   CONFIRMED = 2,
   CANCELLED = 3,
   COMPLETED = 4,
+  CHECKED_IN = 5,
 }
 
 export enum PaymentStatus {

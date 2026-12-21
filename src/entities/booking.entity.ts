@@ -79,4 +79,13 @@ export class TBBooking extends BaseEntity {
 
   @Column({ type: 'varchar', length: 3, nullable: false, default: 'vnd' })
   currency: string;
+
+  @Column({ type: 'varchar', length: 512, nullable: true })
+  qrTicketToken: string | null;
+
+  @Column({ type: 'datetime', nullable: true })
+  checkedInAt: Date | null;
+
+  @Column({ type: 'datetime', nullable: true })
+  checkedOutAt: Date | null;
 }

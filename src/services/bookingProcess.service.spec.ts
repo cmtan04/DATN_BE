@@ -76,7 +76,7 @@ describe('UC-02 booking transitions', () => {
   };
   const events = new EventEmitter2();
   const service = new BookingProcessService(
-    { manager: {} } as DataSource,
+    { manager: { update: jest.fn() } } as unknown as DataSource,
     bookings as unknown as BookingService,
     payments as unknown as PaymentService,
     payos,

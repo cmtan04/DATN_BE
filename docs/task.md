@@ -1,8 +1,8 @@
 # Session Handoff Task Checklist — `be-datn`
 
 - **Updated**: `2026-12-21`
-- **Branch**: `004-uc04-booking-payment`
-- **Audit Doc**: [usecase-audit.md](usecase-audit.md) (`21 PASS / 12 PARTIAL / 0 MISMATCH / 13 MISSING`)
+- **Branch**: `005-uc05-qr-checkin-checkout`
+- **Audit Doc**: [usecase-audit.md](usecase-audit.md) (`24 PASS / 12 PARTIAL / 0 MISMATCH / 10 MISSING`)
 - **Gap Doc**: [gap-analysis.md](gap-analysis.md)
 - **Constitution**: [constitution.md](../.specify/memory/constitution.md) (`v1.0.0`)
 
@@ -28,8 +28,8 @@
 - [x] **UC-02 (`UC-02.1`–`UC-02.4`) — Quản lý thông báo** → `[PASS]` backend. Nghiệm thu nhận FCM trên Android/iOS thuộc đợt tích hợp mobile.
 - [x] **UC-03 (`UC-03.1`–`UC-03.5`) — Tìm kiếm & khám phá địa điểm** -> `[PASS]` (`003-uc03-location-discovery`; contract: [uc03-location-discovery.md](file:///d:/DATN/CODE/be-datn/specs/003-uc03-location-discovery/contracts/uc03-location-discovery.md); `eslint --max-warnings=0`, `npm run build`, `npm test -- --runInBand` `15/15` suites / `77/77` tests, `npm run test:e2e -- --runInBand` `3/3` mocked suites / `20/20` tests, `LIVE_E2E=1` `test/uc03-live-db.e2e-spec.ts` `1/1` passed against temp MySQL 3306 + migrations, Independent Spec Reviewer `APPROVED`). Next client integration: `fe-datn` -> `mobile-app` UC-03.
 - [x] **UC-04 (UC-04.1–UC-04.5) — Đặt phòng & thanh toán VietQR/PayOS** → `[PASS]`. [Đặc tả UC-04](../specs/004-uc04-booking-payment/spec.md)
-- [ ] **NEXT (BE) -> UC-05 (`UC-05.1`–`UC-05.3`) — Vé QR & Check-in / Check-out** (`MISSING`: `5.1`, `5.2`, `5.3`)
-- [ ] **UC-06 (`UC-06.1`–`UC-06.4`) — Đánh giá & Báo cáo vi phạm** (`PARTIAL`: `6.1`, `6.2`, `6.4`; `MISSING`: `6.3`)
+- [x] **UC-05 (`UC-05.1`–`UC-05.3`) — Vé QR & Check-in / Check-out** -> `[PASS]` (`005-uc05-qr-checkin-checkout`; contract: [uc05-qr-checkin-checkout.md](../specs/005-uc05-qr-checkin-checkout/contracts/uc05-qr-checkin-checkout.md); `npm run build` `0`, `eslint --max-warnings=0` `0`, `npm test` `20/20` / `100/100`, `npm run test:e2e` `4/4` / `25/25`, `LIVE_E2E=1` `uc05-live-db.e2e-spec.ts` `1/1`, Independent Spec Reviewer `APPROVED`).
+- [ ] **NEXT (BE) -> UC-06 (`UC-06.1`–`UC-06.4`) — Đánh giá & Báo cáo vi phạm** (`PARTIAL`: `6.1`, `6.2`, `6.4`; `MISSING`: `6.3`)
 - [ ] **UC-07 (`UC-07.1`–`UC-07.7`) — Quản lý cơ sở kinh doanh (Owner)** (`PARTIAL`: `7.1`–`7.4`; `MISSING`: `7.5`–`7.7`)
 - [ ] **UC-08 (`UC-08.1`–`UC-08.3`) — Thống kê & Xuất báo cáo** (`MISSING`: `8.1`–`8.3`)
 - [ ] **UC-09 (`UC-09.1`–`UC-09.4`) — Quản lý người dùng & duyệt Owner (Admin)** (`MISSING`: `9.1`, `9.2`; `PARTIAL`: `9.3`, `9.4`)

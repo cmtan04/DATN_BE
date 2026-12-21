@@ -11,10 +11,10 @@
 
 | Status | Count | Use Cases |
 | :--- | :---: | :--- |
-| **`PASS`** | **21** | `UC-01.1`–`UC-01.7`, `UC-02.1`–`UC-02.4`, `UC-03.1`–`UC-03.5`, `UC-04.1`–`UC-04.5` |
+| **`PASS`** | **24** | `UC-01.1`–`UC-01.7`, `UC-02.1`–`UC-02.4`, `UC-03.1`–`UC-03.5`, `UC-04.1`–`UC-04.5`, `UC-05.1`–`UC-05.3` |
 | **`PARTIAL`** | **12** | `UC-06.1`, `UC-06.2`, `UC-06.4`, `UC-07.1`, `UC-07.2`, `UC-07.3`, `UC-07.4`, `UC-09.3`, `UC-09.4`, `UC-10.1`, `UC-10.2`, `UC-10.3` |
 | **`MISMATCH`** | **0** | — |
-| **`MISSING`** | **13** | `UC-05.1`, `UC-05.2`, `UC-05.3`, `UC-06.3`, `UC-07.5`, `UC-07.6`, `UC-07.7`, `UC-08.1`, `UC-08.2`, `UC-08.3`, `UC-09.1`, `UC-09.2`, `UC-10.4` |
+| **`MISSING`** | **10** | `UC-06.3`, `UC-07.5`, `UC-07.6`, `UC-07.7`, `UC-08.1`, `UC-08.2`, `UC-08.3`, `UC-09.1`, `UC-09.2`, `UC-10.4` |
 | **`N/A`** | **0** | — |
 | **Total** | **46** | All 46 Use Cases (`UC-01.1` – `UC-10.4`) |
 
@@ -186,23 +186,27 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 
 ## UC-05: Xác thực nhận và trả phòng (Check-in / Check-out)
 
+- **Branch Verified**: `005-uc05-qr-checkin-checkout`
+- **Contract**: [uc05-qr-checkin-checkout.md](file:///d:/DATN/CODE/be-datn/specs/005-uc05-qr-checkin-checkout/contracts/uc05-qr-checkin-checkout.md)
+- **Verification Evidence**: `npm run build` (`0`), `npx eslint` on changed files `--max-warnings=0` (`0`), `npm test -- --runInBand` (`20/20` suites, `100/100` tests), `npm run test:e2e -- --runInBand` (`4/4` mocked suites, `25/25` tests), `LIVE_E2E=1` `test/uc05-live-db.e2e-spec.ts` (`1/1` passed, migration up/down/re-up on disposable MySQL 3306 schema, RBAC, tamper rejection, duplicate guards), Independent Spec Reviewer `APPROVED` (`0` blockers).
+
 ### `UC-05.1`: Xem / xuất trình vé điện tử QR
-- **Status**: `[MISSING]`
-- **Main Flow**: Missing `TBBooking.qrTicketToken`, ticket issuance on `CONFIRMED`, and `GET /booking/:bookingCode/ticket`.
-- **Alt/Exception Flows**: `1a`: **FAIL**.
-- **Gap Ref**: `BE-03`
+- **Status**: `[PASS]`
+- **Main Flow**: `TBBooking.qrTicketToken` (`varchar(512)`), `STH1.*` HMAC-SHA256 + `timingSafeEqual` (`src/utils/qr-ticket.util.ts`), signed on webhook `CONFIRMED` (`bookingProcess.service.ts`) and lazily on `GET /booking/:bookingCode/ticket` (`@Audience('client')`).
+- **Alt/Exception Flows**: non-owner `404`, non-`[CONFIRMED, CHECKED_IN]` status `400` — **PASS**.
+- **Test Evidence**: `src/utils/qr-ticket.util.spec.ts`, `src/services/bookingProcess.service.spec.ts`, `test/uc05-live-db.e2e-spec.ts`.
 
 ### `UC-05.2`: Quét mã QR nhận phòng (Check-in Scanner)
-- **Status**: `[MISSING]`
-- **Main Flow**: Missing `BookingStatus.CHECKED_IN`, `TBBooking.checkedInAt`, and `POST /booking/check-in`.
-- **Alt/Exception Flows**: `3a`, `3b`: **FAIL**.
-- **Gap Ref**: `BE-03`, `BE-01`
+- **Status**: `[PASS]`
+- **Main Flow**: `BookingStatus.CHECKED_IN = 5`, `TBBooking.checkedInAt`, `POST /booking/check-in` (`@HttpCode(200) @Role(UserRole.OWNER) @Audience('cms')`) with `pessimistic_write` row lock inside transaction.
+- **Alt/Exception Flows**: non-owner `403`, invalid/tampered/mismatched QR `400`, wrong status `400`, duplicate check-in `409` — **PASS**.
+- **Test Evidence**: `test/uc05-live-db.e2e-spec.ts`.
 
 ### `UC-05.3`: Xác nhận trả phòng (Check-out hoàn tất đơn)
-- **Status**: `[MISSING]`
-- **Main Flow**: Missing `POST /booking/complete` (`COMPLETED` transition).
-- **Alt/Exception Flows**: `3a`: **FAIL**.
-- **Gap Ref**: `BE-03`, `BE-01`
+- **Status**: `[PASS]`
+- **Main Flow**: `TBBooking.checkedOutAt`, `POST /booking/complete` (`@HttpCode(200) @Role(UserRole.OWNER) @Audience('cms')`) transitioning `CHECKED_IN -> COMPLETED` with `pessimistic_write` lock.
+- **Alt/Exception Flows**: non-owner `403`, wrong status `400`, duplicate complete `409` — **PASS**.
+- **Test Evidence**: `test/uc05-live-db.e2e-spec.ts`.
 
 ---
 

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
 import type { CreatePayosPaymentLinkResponse } from '@/dtos/payment/payos.dto';
 import { TBRefundRequest } from '@/entities/refund_request.entity';
+import { signQrTicketToken } from '@/utils/qr-ticket.util';
 import {
   Injectable,
   Inject,
@@ -476,6 +477,20 @@ export class BookingProcessService {
       bookingStatus,
       isSuccess ? undefined : 'Thanh toán thất bại',
     );
+
+    if (isSuccess && !booking.qrTicketToken) {
+      const qrToken = signQrTicketToken({
+        bookingId: booking.id,
+        bookingCode: booking.bookingCode,
+        userId: booking.userId,
+        locationId: booking.locationId,
+      });
+      await this.dataSource.manager.update(
+        TBBooking,
+        { id: booking.id },
+        { qrTicketToken: qrToken },
+      );
+    }
 
     runOnTransactionCommit(() => this.holdSlots.release(booking.id));
     if (isSuccess) {
