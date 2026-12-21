@@ -11,10 +11,10 @@
 
 | Status | Count | Use Cases |
 | :--- | :---: | :--- |
-| **`PASS`** | **35** | `UC-01.1`–`UC-01.7`, `UC-02.1`–`UC-02.4`, `UC-03.1`–`UC-03.5`, `UC-04.1`–`UC-04.5`, `UC-05.1`–`UC-05.3`, `UC-06.1`–`UC-06.4`, `UC-07.1`–`UC-07.7` |
+| **`PASS`** | **38** | `UC-01.1`–`UC-01.7`, `UC-02.1`–`UC-02.4`, `UC-03.1`–`UC-03.5`, `UC-04.1`–`UC-04.5`, `UC-05.1`–`UC-05.3`, `UC-06.1`–`UC-06.4`, `UC-07.1`–`UC-07.7`, `UC-08.1`–`UC-08.3` |
 | **`PARTIAL`** | **5** | `UC-09.3`, `UC-09.4`, `UC-10.1`, `UC-10.2`, `UC-10.3` |
 | **`MISMATCH`** | **0** | — |
-| **`MISSING`** | **6** | `UC-08.1`, `UC-08.2`, `UC-08.3`, `UC-09.1`, `UC-09.2`, `UC-10.4` |
+| **`MISSING`** | **3** | `UC-09.1`, `UC-09.2`, `UC-10.4` |
 | **`N/A`** | **0** | — |
 | **Total** | **46** | All 46 Use Cases (`UC-01.1` – `UC-10.4`) |
 
@@ -256,23 +256,21 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 
 ## UC-08: Thống kê và báo cáo doanh thu
 
+- **Branch Verified**: `008-uc08-reports-and-dashboard`
+- **Contract**: [uc08-reports-and-dashboard.md](file:///d:/DATN/CODE/be-datn/specs/008-uc08-reports-and-dashboard/contracts/uc08-reports-and-dashboard.md)
+- **Verification Evidence**: `npm run build` (`0`), `eslint --max-warnings=0` (`0`), `npm test -- --runInBand` (`22/22` suites, `109/109` tests), `LIVE_E2E=1` `test/uc08-live-db.e2e-spec.ts` (`1/1`, `51 ms`).
+
 ### `UC-08.1`: Xem thống kê doanh thu & tỷ lệ lấp đầy cơ sở
-- **Status**: `[MISSING]`
-- **Main Flow**: Missing `GET /owner/reports/revenue` and `GET /owner/dashboard`.
-- **Alt/Exception Flows**: `3a`: **FAIL**.
-- **Gap Ref**: `BE-12`
+- **Status**: `[PASS]`
+- **Main Flow**: `GET /owner/dashboard` and `GET /owner/reports/revenue` (`@Role(UserRole.OWNER) @Audience('cms')`).
 
 ### `UC-08.2`: Xem bảng điều khiển thống kê toàn hệ thống (Admin Dashboard)
-- **Status**: `[MISSING]`
-- **Main Flow**: Missing `GET /admin/reports/overview` and `GET /admin/dashboard`.
-- **Alt/Exception Flows**: `3a`: **FAIL**.
-- **Gap Ref**: `BE-12`
+- **Status**: `[PASS]`
+- **Main Flow**: `GET /admin/dashboard` (with `pendingQueues`) and `GET /admin/reports/overview` (`@Role(UserRole.ADMIN) @Audience('cms')`).
 
 ### `UC-08.3`: Xuất báo cáo doanh thu & đối soát (Excel / CSV)
-- **Status**: `[MISSING]`
-- **Main Flow**: Missing `GET /*/reports/export` and Excel/CSV export dependency.
-- **Alt/Exception Flows**: `3a`: **FAIL**.
-- **Gap Ref**: `BE-12`
+- **Status**: `[PASS]`
+- **Main Flow**: `GET /owner/reports/export?format=csv` and `GET /admin/reports/export?format=csv` returning UTF-8 BOM RFC-4180 CSV with formula-injection neutralization.
 
 ---
 
