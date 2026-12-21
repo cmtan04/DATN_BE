@@ -171,25 +171,7 @@ describeLive('UC-01 Live Full-Stack BE + MySQL E2E', () => {
     });
     expect(changePwRes.status).toBe(200);
 
-    // UC-01.7 Path A Customer Owner Request (OWN OTP)
-    const sendOwnA = await apiJson('/otp/send', {
-      method: 'POST',
-      body: JSON.stringify({ email: custEmail, purpose: 'OWN' }),
-    });
-    expect(sendOwnA.status).toBe(200);
-    const ownOtpA = runDbHelper('get-otp', custEmail, 'OWN');
-
-    const verifyOwnA = await apiJson<{ resetToken: string }>('/otp/verify', {
-      method: 'POST',
-      body: JSON.stringify({
-        email: custEmail,
-        otp: ownOtpA,
-        purpose: 'OWN',
-      }),
-    });
-    expect(verifyOwnA.status).toBe(200);
-    expect(verifyOwnA.data.resetToken).toBeTruthy();
-
+    // UC-01.7 Path A Customer Owner Request (no OTP required for authenticated customer)
     const ownerReqRes = await apiJson<{ ownerRequestStatus: number }>(
       '/users/me/owner-request',
       {
@@ -200,7 +182,6 @@ describeLive('UC-01 Live Full-Stack BE + MySQL E2E', () => {
           businessAddress: '10 Tran Hung Dao',
           identityDocUrl: 'https://cdn.example.com/id.png',
           description: 'Homestay test live',
-          verificationToken: verifyOwnA.data.resetToken,
         }),
       },
     );

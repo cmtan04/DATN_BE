@@ -9,12 +9,10 @@ import { UserService } from './user.service';
 import { UserRepository } from '@/repositories/user.repository';
 import { OwnerApplicationRepository } from '@/repositories/owner-application.repository';
 import { AuthService } from './auth.service';
-import { OtpService } from './OTP.service';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
 import { TBUserProfile } from '@/entities/user/user_profile.entity';
 import { TBOwnerApplication } from '@/entities/user/owner_application.entity';
 import {
-  OtpPurpose,
   OwnerRequestStatus,
   UserRole,
   UserStatus,
@@ -25,7 +23,6 @@ describe('UserService', () => {
   let userRepo: jest.Mocked<UserRepository>;
   let ownerAppRepo: jest.Mocked<OwnerApplicationRepository>;
   let authService: jest.Mocked<AuthService>;
-  let otpService: jest.Mocked<OtpService>;
   let eventEmitter: EventEmitter2;
 
   beforeEach(() => {
@@ -57,10 +54,6 @@ describe('UserService', () => {
       changePassword: jest.fn(),
     } as unknown as jest.Mocked<AuthService>;
 
-    otpService = {
-      consumeVerificationForEmail: jest.fn(),
-    } as unknown as jest.Mocked<OtpService>;
-
     eventEmitter = new EventEmitter2();
     jest.spyOn(eventEmitter, 'emit');
 
@@ -72,7 +65,6 @@ describe('UserService', () => {
       userRepo,
       ownerAppRepo,
       authService,
-      otpService,
       eventEmitter,
       { stageOwnerApplication: jest.fn() } as unknown as NotificationWriter,
     );
@@ -122,7 +114,7 @@ describe('UserService', () => {
     );
   });
 
-  it('submitOwnerRequest verifies OWN OTP, saves application, updates status, and emits event', async () => {
+  it('submitOwnerRequest saves application without OTP, updates status, and emits event', async () => {
     const user = {
       id: 5,
       email: 'cust@test.com',
@@ -147,14 +139,14 @@ describe('UserService', () => {
     await service.submitOwnerRequest(5, {
       businessName: 'StayHub Home',
       businessAddress: '100 Cau Giay',
-      verificationToken: 'verif-token',
     });
 
-    expect(otpService.consumeVerificationForEmail).toHaveBeenCalledWith({
-      email: 'cust@test.com',
-      purpose: OtpPurpose.OWN,
-      verificationToken: 'verif-token',
-      otp: undefined,
+    expect(ownerAppRepo.createAndSave).toHaveBeenCalledWith({
+      userId: 5,
+      businessName: 'StayHub Home',
+      businessAddress: '100 Cau Giay',
+      identityDocUrl: null,
+      description: null,
     });
     expect(userRepo.updateOwnerRequest).toHaveBeenCalledWith(5, {
       ownerRequestStatus: OwnerRequestStatus.PENDING,
@@ -182,7 +174,6 @@ describe('UserService', () => {
       service.submitOwnerRequest(5, {
         businessName: 'StayHub Home',
         businessAddress: '100 Cau Giay',
-        otp: '123456',
       }),
     ).rejects.toThrow(ConflictException);
   });

@@ -53,7 +53,7 @@ export class UserController {
   @Role(UserRole.USER)
   @Audience('client')
   @ApiOperation({
-    summary: 'Submit owner upgrade application with business info & OWN OTP',
+    summary: 'Submit owner upgrade application for authenticated customer',
   })
   @ApiResponse({ status: 201, type: UserDto })
   @ApiResponse({

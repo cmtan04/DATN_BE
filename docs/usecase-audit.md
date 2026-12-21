@@ -79,9 +79,9 @@
 ### `UC-01.7`: Đăng ký làm Chủ cơ sở (Gửi hồ sơ chờ duyệt)
 - **Status**: `[PASS]`
 - **Main Flow**:
-  - Supports both authenticated Customer upgrade (`POST /users/me/owner-request`) and unauthenticated direct sign-up (`POST /auth/owner-register`) with `OWN` Email OTP verification (`otp` or `verificationToken`), required `businessName` + `businessAddress`, optional `identityDocUrl` + `description`, `TBOwnerApplication` (`tb_owner_application`, `PENDING`), `ownerRequestStatus = PENDING`, and async `owner-application.submitted` Admin notifications.
-- **Alt/Exception Flows**: `1a` (duplicate `PENDING`/`APPROVED` `409`, `ADMIN` rejected), `3a` (missing required fields `400`, missing/invalid `OWN` OTP rejected) — **PASS**.
-- **Cross-Repo Contract Note (`2026-12-21`)**: `POST /users/me/owner-request` currently mandates `otp` or `verificationToken` (`src/dtos/user/ownerRequest.dto.ts:45-51`, `src/services/user.service.ts:117-122`). `fe-datn` commit `5c02d65` removed OTP from logged-in owner upgrade — requires product alignment before FE/BE integration.
+  - Supports both authenticated Customer upgrade (`POST /users/me/owner-request`, **no OTP required** as of `2026-12-21`) and unauthenticated direct sign-up (`POST /auth/owner-register`, mandatory `OWN` Email OTP verification via `otp` or `verificationToken`), required `businessName` + `businessAddress`, optional `identityDocUrl` + `description`, `TBOwnerApplication` (`tb_owner_application`, `PENDING`), `ownerRequestStatus = PENDING`, and async `owner-application.submitted` Admin notifications.
+- **Alt/Exception Flows**: `1a` (duplicate `PENDING`/`APPROVED` `409`, `ADMIN` rejected), `3a` (missing required fields `400`; missing/invalid `OWN` OTP rejected on `POST /auth/owner-register`) — **PASS**.
+- **Cross-Repo Contract Note (`2026-12-21`)**: Decision finalized — removed mandatory `otp`/`verificationToken` from `POST /users/me/owner-request` (`src/dtos/user/ownerRequest.dto.ts`, `src/services/user.service.ts`) to match `fe-datn` (`5c02d65`). `POST /auth/owner-register` keeps mandatory `OWN` OTP.
 - **Test Evidence**: `src/services/user.service.spec.ts`, `src/services/auth.service.spec.ts`, `src/services/OTP.service.spec.ts`, `test/uc01-account.e2e-spec.ts` (`UC-01.7`).
 - **Gap Ref**: Resolved (`BE-10` UC-01.7 scope, `BE-24`).
 

@@ -14,7 +14,7 @@
 4. **Git & Protected Files**: Never auto-`git push`; ask before modifying protected config files (`tsconfig.json`, `eslint.config.mjs`, `.env`, etc.).
 5. **UC-01 Clarified Business Decisions (`Q-01`–`Q-03`)**:
    - `Q-01`: Sign-in omitting `audience` defaults to `'client'` (blocks `ADMIN` on `'client'`, blocks `USER` on `'cms'`, blocks `'client'` Owner tokens on CMS routes); `'cms'` issued only when explicitly requested.
-   - `Q-02`: `UC-01.7` supports both logged-in Customer upgrade (`POST /users/me/owner-request`) and unauthenticated visitor direct sign-up (`POST /auth/owner-register`) with 6-digit `OWN` Email OTP; `businessName` & `businessAddress` required, `identityDocUrl` & `description` optional. *(Pending alignment `2026-12-21`: `fe-datn` `5c02d65` removed OTP from logged-in upgrade — confirm whether BE keeps `OWN` OTP required or drops it for authenticated users.)*
+   - `Q-02`: `UC-01.7` supports both logged-in Customer upgrade (`POST /users/me/owner-request`, **no OTP required** — finalized `2026-12-21` to match `fe-datn` `5c02d65`) and unauthenticated visitor direct sign-up (`POST /auth/owner-register`, mandatory 6-digit `OWN` Email OTP); `businessName` & `businessAddress` required, `identityDocUrl` & `description` optional.
    - `Q-03`: `UC-01.4` personal profile sticks to Tuần 5 ERD (`fullName`, `phoneNumber`, `avatarUrl` only — no `bio` field).
 6. **Post-UI-Freeze Audit (`2026-12-21`)**: No runtime mock data or stub mode exists in `be-datn` `src/` (FCM gated by `UC02_FCM_ENABLED`). Refreshed stale entries in `usecase-audit.md` and `gap-analysis.md`.
 

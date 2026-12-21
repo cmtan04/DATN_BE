@@ -202,7 +202,7 @@
 
 ## Cross-Repo Contract Checkpoints (Post-UI Freeze 2026-12-21)
 
-- **`UC-01.7` OTP conflict**: `POST /users/me/owner-request` requires `otp` or `verificationToken` (`src/dtos/user/ownerRequest.dto.ts:45-51`), whereas `fe-datn` (`5c02d65`) stripped OTP from logged-in owner upgrade. Align product decision before FE/BE live integration.
+- **`UC-01.7` OTP conflict — `[RESOLVED 2026-12-21]`**: Removed mandatory `otp`/`verificationToken` from authenticated `POST /users/me/owner-request` to match `fe-datn` (`5c02d65`). `POST /auth/owner-register` retains mandatory `OWN` OTP.
 - **`UC-05` QR ticket & check-in/out**: Define and implement `GET /booking/:bookingCode/ticket`, `POST /booking/check-in`, and `POST /booking/complete` to replace FE's fabricated `STH-QR.*` token (`DigitalQrTicketModal`) and align with CMS `QrCheckInOutModal` payloads.
 - **`UC-07.5` / `UC-10.1` status endpoints**: Align whether Owner pause/resume uses `PATCH /owner/location/:id` (`isActive`) or `PATCH /owner/location/:id/status`, and implement `PATCH /admin/locations/:id/status` (`isLocked`, `lockReason`).
 - **`UC-10.2` catalog CRUD**: Confirm exact routes/response shapes for `/locations/location-types` and `/services` (`PATCH`/`DELETE` + bare array vs `{ data }`) against CMS `AdminCategoriesPage`.

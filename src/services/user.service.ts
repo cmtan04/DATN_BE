@@ -13,13 +13,8 @@ import {
   UserRepository,
 } from '@/repositories/user.repository';
 import { OwnerApplicationRepository } from '@/repositories/owner-application.repository';
-import {
-  OtpPurpose,
-  OwnerRequestStatus,
-  UserRole,
-} from '@assets/enum/user.enum';
+import { OwnerRequestStatus, UserRole } from '@assets/enum/user.enum';
 import { AuthService } from './auth.service';
-import { OtpService } from './OTP.service';
 import { ChangePasswordDto } from '@/dtos/auth/changePassword.dto';
 
 import { NotificationWriter } from '@/services/notification-writer.service';
@@ -30,7 +25,6 @@ export class UserService {
     private readonly userRepository: UserRepository,
     private readonly ownerApplicationRepository: OwnerApplicationRepository,
     private readonly authService: AuthService,
-    private readonly otpService: OtpService,
     private readonly eventEmitter: EventEmitter2,
     private readonly notificationWriter: NotificationWriter,
   ) {}
@@ -82,11 +76,7 @@ export class UserService {
       );
     }
 
-    const application = await this.persistOwnerRequest(
-      user.id,
-      user.email,
-      payload,
-    );
+    const application = await this.persistOwnerRequest(user.id, payload);
 
     this.eventEmitter.emit('owner-application.submitted', {
       userId: user.id,
@@ -98,11 +88,7 @@ export class UserService {
   }
 
   @Transactional()
-  private async persistOwnerRequest(
-    userId: number,
-    email: string,
-    payload: OwnerRequestDto,
-  ) {
+  private async persistOwnerRequest(userId: number, payload: OwnerRequestDto) {
     const user = await this.userRepository.lockOwnerRequestUser(userId);
     if (!user) throw new NotFoundException('User not found');
     if (
@@ -114,12 +100,6 @@ export class UserService {
         'An active owner application is already pending or approved',
       );
     }
-    await this.otpService.consumeVerificationForEmail({
-      email,
-      purpose: OtpPurpose.OWN,
-      verificationToken: payload.verificationToken,
-      otp: payload.otp,
-    });
 
     const application = await this.ownerApplicationRepository.createAndSave({
       userId,

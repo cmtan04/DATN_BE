@@ -87,8 +87,8 @@
 
 ### `POST /users/me/owner-request` (`UC-01.7`)
 - **Auth**: Bearer JWT (`aud = 'client'`, `USER` role)
-- **Request**: `{ businessName, businessAddress, identityDocUrl?, description?, otp?, verificationToken? }` (at least one of `verificationToken` or `otp` is required; `verificationToken` takes precedence)
-- **Behavior**: Rejects `ADMIN`, rejects existing `OWNER` or `PENDING`/`APPROVED` application (`400`/`409`), verifies `OWN` OTP for `user.email`, creates `TBOwnerApplication` (`PENDING`), updates `TBUserDefault`, emits `owner-application.submitted` via `EventEmitter2` so `NotificationService` notifies Admins asynchronously.
+- **Request**: `{ businessName, businessAddress, identityDocUrl?, description?, otp?, verificationToken? }` (`otp` and `verificationToken` are optional/deprecated — not required for authenticated customers as of `2026-12-21`; mandatory `OWN` OTP applies only to unauthenticated `POST /auth/owner-register`)
+- **Behavior**: Rejects `ADMIN`, rejects existing `OWNER` or `PENDING`/`APPROVED` application (`400`/`409`), creates `TBOwnerApplication` (`PENDING`), updates `TBUserDefault`, emits `owner-application.submitted` via `EventEmitter2` so `NotificationService` notifies Admins asynchronously.
 - **Response (`201 Created`)**: Updated `User` DTO (including `ownerRequestStatus: 1`)
 
 ---

@@ -5,7 +5,6 @@ import {
   IsString,
   IsUrl,
   MaxLength,
-  ValidateIf,
 } from 'class-validator';
 import { Trim } from '@/common/validators/validators';
 
@@ -39,24 +38,21 @@ export class OwnerRequestDto {
   description?: string;
 
   @ApiPropertyOptional({
-    description: '6-digit OTP (required if verificationToken is omitted)',
-    example: '123456',
-  })
-  @ValidateIf((o: OwnerRequestDto) => !o.verificationToken)
-  @Trim()
-  @IsString()
-  @IsNotEmpty({
-    message: 'Vui lòng cung cấp mã OTP hoặc token xác thực!',
-  })
-  otp?: string;
-
-  @ApiPropertyOptional({
     description:
-      'Token returned from POST /otp/verify (takes precedence over otp)',
+      'Optional/deprecated 6-digit OTP (not required for authenticated users)',
+    example: '123456',
   })
   @IsOptional()
   @Trim()
   @IsString()
-  @IsNotEmpty()
+  otp?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Optional/deprecated token returned from POST /otp/verify (not required for authenticated users)',
+  })
+  @IsOptional()
+  @Trim()
+  @IsString()
   verificationToken?: string;
 }

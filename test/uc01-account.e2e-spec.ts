@@ -764,19 +764,12 @@ describe('UC-01 Account Management E2E (HTTP + SSE)', () => {
     users.find((u) => u.email === 'admin-notify@test.com')!.userRole =
       UserRole.ADMIN;
 
-    // Path A: Logged-in Customer upgrade
+    // Path A: Logged-in Customer upgrade (no OTP required)
     await registerAndVerifyCustomer('cust-up@test.com');
     const custLogin = await request(app.getHttpServer())
       .post('/auth/sign-in')
       .send({ email: 'cust-up@test.com', password: 'Password1' })
       .expect(200);
-
-    sentMails = [];
-    await request(app.getHttpServer())
-      .post('/otp/send')
-      .send({ email: 'cust-up@test.com', purpose: OtpPurpose.OWN })
-      .expect(200);
-    const ownOtpA = sentMails[0].otp!;
 
     const upgradeRes = await request(app.getHttpServer())
       .post('/users/me/owner-request')
@@ -784,7 +777,6 @@ describe('UC-01 Account Management E2E (HTTP + SSE)', () => {
       .send({
         businessName: 'Homestay Pho Co',
         businessAddress: '10 Hang Bac, Ha Noi',
-        otp: ownOtpA,
       })
       .expect(201);
     expect(upgradeRes.body.ownerRequestStatus).toBe(OwnerRequestStatus.PENDING);
@@ -798,7 +790,6 @@ describe('UC-01 Account Management E2E (HTTP + SSE)', () => {
       .send({
         businessName: 'Homestay Pho Co',
         businessAddress: '10 Hang Bac, Ha Noi',
-        otp: ownOtpA,
       })
       .expect(409);
 
