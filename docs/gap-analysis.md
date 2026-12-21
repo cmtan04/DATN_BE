@@ -1,7 +1,7 @@
 # Gap Analysis — Backend API (`be-datn`)
 
 - **Repository**: `CODE/be-datn`
-- **Analysis Date**: `2026-12-16`
+- **Analysis Date**: `2026-12-21` (Post-CMS/FE UI Finalization Review; branch `004-uc04-booking-payment` @ `eed72d0`)
 - **Reference Specs**:
   - `Báo cáo/Tuần 4/Tuan_04_Phan_tich_yeu_cau_SRS.md` (SRS)
   - `Báo cáo/Tuần 5/Tuan_05_Thiet_ke_he_thong.md` (System Design)
@@ -9,12 +9,14 @@
 
 ## Summary
 
-| Priority | `[MISSING]` | `[PARTIAL]` | `[MISMATCH]` | Total |
-| :--- | :---: | :---: | :---: | :---: |
-| **P0** | 3 | 2 | 4 | **9** |
-| **P1** | 6 | 4 | 1 | **11** |
-| **P2** | 1 | 2 | 1 | **4** |
-| **Total** | **10** | **8** | **6** | **24** |
+| Priority | `[RESOLVED]` | `[MISSING]` | `[PARTIAL]` | `[MISMATCH]` | Total |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **P0** | 8 | 1 | 0 | 0 | **9** |
+| **P1** | 1 | 4 | 5 | 1 | **11** |
+| **P2** | 2 | 1 | 2 | 0 | **5** |
+| **Total** | **11** | **6** | **7** | **1** | **25** |
+
+*(Tracked IDs `BE-01`–`BE-24`: 24 unique IDs; `BE-18` backend resolved, `BE-01`/`02`/`04`/`05`/`06`/`07`/`08`/`09`/`19`/`22` resolved — see item entries below for exact scope.)*
 
 ## Verified Implemented Baseline
 
@@ -51,49 +53,29 @@
 - **Required Action**: Add `CHECKED_IN` status, `qrTicketToken` & `checkedInAt` columns, signed QR token generation on `CONFIRMED`, ticket retrieval endpoint, and CMS-scoped check-in/check-out endpoints validating signature, owner ownership, status, and check-in window.
 
 ### 4. BE-04: Anti-Self-Booking Check & Server-Side `totalAmount` Calculation
-- **Status**: `[MISSING]`
+- **Status**: `[RESOLVED on 004-uc04-booking-payment]`
 - **Spec Ref**: `UC-04.1`, Tuần 5 §3.4 & §5.2, `EXP-05`, Constitution III
-- **Code Evidence**:
-  - `src/services/booking.service.ts:101-116` (`BookingService.createBooking`) selects `{ id, quantity, price, hourlyPrice, nightlyPrice, minHours, bufferMinutes }` — omitting `ownerId`, `isActive`, `isLocked`, and never checking `location.ownerId === userId` (`403 Forbidden`).
-  - `src/services/booking.service.ts:194` persists `totalAmount: payload.totalAmount` directly from `CreateBookingRequestDto` instead of computing `totalAmount` server-side from location pricing, creating a price-tampering vulnerability.
-- **Required Action**: Enforce `location.ownerId !== userId`, verify `location.isActive && !location.isLocked`, and compute `totalAmount` strictly server-side.
+- **Resolution**: `src/services/booking.service.ts:123-150` verifies `isActive && !isLocked`, rejects `location.ownerId === userId` with `403 Forbidden`, and computes `totalAmount` strictly server-side.
 
 ### 5. BE-05: Public Location Search/Detail Ignores `isActive`/`isLocked` & Filters
-- **Status**: `[MISMATCH]`
+- **Status**: `[RESOLVED on 003-uc03-location-discovery]`
 - **Spec Ref**: `UC-03.1`, `UC-03.2` (Alt 2a), `UC-07.5`, `UC-10.1`, `FR-3.1`
-- **Code Evidence**:
-  - `src/repositories/location.repository.ts:177-274` (`LocationRepository.baseQueryBuilder`) has no `location.isActive = true` / `isLocked = false` filter for public queries (`ownerId === undefined`).
-  - `LocationRepository.getLocationDetail()` (`lines 371-413`) does not reject inactive/locked locations (`UC-03.2` Alt 2a).
-  - `baseQueryBuilder` (`line 246`) filters `keyword` only against `address.normalFullAddress`, ignoring `location.name`.
-  - `GetLocationsQueryDto` (`src/dtos/location/getLocations.dto.ts`) defines unused `startDate`/`endDate` and lacks `serviceIds` / `hourlyPrice` / `nightlyPrice` filters/fields.
-- **Required Action**: Filter public queries by `isActive = true` and `isLocked = false`, match `keyword` against both `location.name` and address, and support amenity/date filters.
+- **Resolution**: `src/repositories/location.repository.ts` and `src/dtos/location/getLocations.dto.ts` enforce `isActive = true AND isLocked = false` on public searches/detail/related, match `keyword` accent-insensitively on both `location.name` and address, and support `serviceIds` (`ALL` match) and geo/range filters.
 
 ### 6. BE-06: Hold-Slot TTL Mismatch (17m vs 10m), Checkout Expiry Validation & Scheduler Architecture
-- **Status**: `[MISMATCH]`
+- **Status**: `[RESOLVED on 004-uc04-booking-payment]`
 - **Spec Ref**: `UC-04.1` (Alt 4a), `UC-04.2` (Alt 1a), `FR-4.1`, `FR-4.3`, `NFR-04`, `EXP-04`, Tuần 5 §3.1 & §3.2b, Constitution II
-- **Code Evidence**:
-  - `src/services/bookingProcess.service.ts:412` (`handleExpiredBookings`) uses `Date.now() - 17 * 60 * 1000` (17 minutes) instead of 10 minutes (`600s`).
-  - `src/entities/booking.entity.ts` (`TBBooking`) lacks `holdExpiresAt`, and `BookingProcessService.prepareCheckoutData()` (`lines 97-135`) never checks whether the 10-minute hold window has expired before creating a PayOS payment link (`UC-04.2` Alt 1a).
-  - `@Cron(CronExpression.EVERY_MINUTE)` resides inside `BookingProcessService` (`line 410`) rather than a dedicated `BookingExpirationScheduler`, and `BookingRepository.findExpiredBookings()` (`lines 292-305`) has no distributed lock (`Redis Lock`) or `FOR UPDATE SKIP LOCKED`.
-  - `expireSingleBooking()` (`lines 449-465`) emits no SSE event when restoring availability, and `BookingService.restoreBookingAvailabilities` throws if `tb_location_availability` row count mismatches.
-- **Required Action**: Standardize TTL to 10 minutes with `holdExpiresAt`, reject expired checkouts, extract `BookingExpirationScheduler` with distributed/skip-lock safety, and emit SSE availability updates on expiration.
+- **Resolution**: Standardized `HOLD_SLOT_TTL_MS = 600_000` (10m) with `TBBooking.holdExpiresAt`, dedicated `src/services/booking-expiration.scheduler.ts`, `lockBooking(id, true)` (`SKIP LOCKED`), checkout expiry validation prior to PayOS RPC, and `NotificationWriter.stage` on expiration.
 
 ### 7. BE-07: Two-Tier Hold-Slot Tier-1 Cache (`TTL = 600s`) & Concurrent Webhook Race Handling
-- **Status**: `[PARTIAL]`
+- **Status**: `[RESOLVED on 004-uc04-booking-payment]`
 - **Spec Ref**: `FR-4.1`, `FR-4.2`, `NFR-01`, `EXP-01`, `EXP-03`, Tuần 5 §3.2b, Constitution II
-- **Code Evidence**:
-  - Tier-2 MySQL pessimistic locking (`seedLocationAvailabilities` + `lockLocationAvailabilities` + Sweep-Line) exists in `src/repositories/booking.repository.ts`, **but** Tier-1 In-Memory/Redis Cache (`TTL = 600s`) pre-check is absent (no Redis/CacheManager dependency in `package.json`).
-  - In `src/services/bookingProcess.service.ts:152-156, 207-210` (`handleWebhook`), idempotency is checked via `findWebhookEvent()` before `@Transactional()` without catching `ER_DUP_ENTRY` on `IDX_tb_payos_webhook_event_key`; under 20 concurrent identical webhooks (`EXP-03`), racing requests fail into `catch` and return HTTP 400 instead of idempotent success.
-- **Required Action**: Add Tier-1 cache pre-check (`TTL = 600s`) and handle duplicate webhook key constraint cleanly inside the transaction to return idempotent 200 OK.
+- **Resolution**: Added process-local Tier-1 cache `src/services/hold-slot-cache.service.ts` (`TTL = 600s`, single-instance; Redis upgrade documented via `ponytail:` comment) and idempotent `BookingProcessService.processWebhookTransaction` + `tryInsertWebhookEvent` (live E2E verified 20/20 concurrent duplicate webhooks return HTTP 200).
 
 ### 8. BE-08: Paid Cancellation Refund Calculation & Policy Bugs
-- **Status**: `[MISMATCH]`
+- **Status**: `[RESOLVED on 004-uc04-booking-payment]`
 - **Spec Ref**: `UC-04.3`, `UC-04.4`, `FR-4.4`, Tuần 5 §5.2 (`POST /transactions/cancel-booking`)
-- **Code Evidence**:
-  - `src/utils/refund.util.ts:5-18` (`calculateRefundPercentage`) takes `bookingStartDate`, forces `startDate.setUTCHours(7, 0, 0, 0)`, and ignores `booking.startTime` — inaccurate for `HOURLY` bookings.
-  - `src/services/bookingProcess.service.ts:343-406` (`handlePaidCancellation`): computes `totalAmount` from `booking.totalAmount` (100% booking price) instead of `payment.amount` (15% deposit actually paid); calls `validateBankDetails` unconditionally, blocking `< 24h` (`0%`) cancellations without bank details; and still inserts a `TBRefundRequest` row when `refundPercentage === 0`.
-  - `BookingService.validateBookingCanBeCancelled` (`src/services/booking.service.ts:287-291`) only rejects `CANCELLED`, allowing cancellation of `COMPLETED` (or `CHECKED_IN`) bookings.
-- **Required Action**: Compute lead-time from exact start timestamp (`startDate` + `startTime`), base refund on `payment.amount`, skip bank requirement & refund record creation when `refundPercentage === 0`, and restrict cancellable statuses.
+- **Resolution**: `src/utils/refund.util.ts:3-14` computes `100%` (`>= 72h`), `50%` (`24h–72h`), `0%` (`< 24h`) from exact `bookingStartTime` (or `14:00+07:00` for nightly); `src/services/bookingProcess.service.ts:576-629` bases refunds on `payment.amount` (15% deposit), skips bank requirement & refund record creation for `0%`, and `src/services/booking.service.ts:413-423` restricts cancellable statuses.
 
 ### 9. BE-09: SSE Stream Security & Token Logging Vulnerability
 - **Status**: `[RESOLVED on 001-uc01-account-management]`
@@ -109,7 +91,7 @@
 - **Spec Ref**: `UC-01.7`, `UC-09.3`, `UC-09.4`, `FR-1.4`, `FR-9.2`, Tuần 5 §4.2 (`tb_owner_application`), §5.2
 - **Code Evidence**:
   - **Resolved (`001-uc01-account-management`)**: Added `TBOwnerApplication` (`tb_owner_application` + migration `1786000000000-Uc01OtpAndOwnerApplication.ts`), enabled `POST /users/me/owner-request` and `POST /auth/owner-register` with `OWN` Email OTP + Admin notification dispatch.
-  - **Remaining (`UC-09.3` / `UC-09.4`)**: `src/dtos/admin/owner.dto.ts` (`UpdateOwnerStatusRequestDto`) lacks `rejectReason`; `src/services/admin/owner.service.ts` (`updateOwnerStatus`) still needs `PENDING` / `TBOwnerApplication` audit updates, `rejectReason` validation, and SMTP/FCM review notifications.
+  - **Remaining (`UC-09.3` / `UC-09.4`)**: `PENDING` `409 Conflict` guard, `TBOwnerApplication` `reviewedBy`/`reviewedAt` update, and in-app/SSE/FCM `OWNER_APPLICATION_DECIDED` notification are implemented (`src/services/admin/owner.service.ts:59-104`). Remaining: join `tb_owner_application` in `GET /admin/owners`, add `rejectReason` to `UpdateOwnerStatusRequestDto` & persistence, and send SMTP approval/rejection email.
 - **Required Action**: Update Admin owner review flow (`UC-09.3` / `UC-09.4`) to persist review state in `tb_owner_application` with `rejectReason` and multi-channel notifications.
 
 ### 11. BE-11: Owner Bookings List, Real-Time Calendar & Full Location/Pricing Management
@@ -135,10 +117,9 @@
 - **Required Action**: Implement Admin user listing, search/filter, status lock/unlock with self-lock protection, token revocation, and user notification.
 
 ### 14. BE-14: Admin Location Lock/Unlock (`isLocked`)
-- **Status**: `[MISSING]`
+- **Status**: `[PARTIAL]`
 - **Spec Ref**: `UC-10.1`, `FR-10.1`, Tuần 5 §4.2 (`tb_location`), §5.2 (`PATCH /admin/locations/:id/status`)
-- **Code Evidence**: `src/controllers/admin/location.controller.ts` only implements `GET /admin/locations`; `src/entities/location/location.entity.ts` (`TBLocation`) lacks `isLocked`.
-- **Required Action**: Add `isLocked` to `TBLocation` and implement `PATCH /admin/locations/:id/status` with lock reason and owner notification.
+- **Code Evidence**: `TBLocation.isLocked` (`src/entities/location/location.entity.ts:93-94`, migration `1797552000000-uc03-location-is-locked.ts`), `getAdminLocations` returning `isLocked`, and public/booking lock enforcement exist. Remaining: `PATCH /admin/locations/:id/status` in `src/controllers/admin/location.controller.ts` with `lockReason` and Owner notification.
 
 ### 15. BE-15: Admin Refund Reconciliation & Disbursement
 - **Status**: `[MISSING]`
@@ -160,7 +141,7 @@
 - **Spec Ref**: `UC-06.1`–`UC-06.4`, `UC-10.3`, `FR-6.1`–`FR-6.3`, Tuần 5 §3.4, §4.2 (`tb_location_review`, `tb_review_report`), §5.2 (`POST /location-reviews/:id/report`)
 - **Code Evidence**:
   - `tb_review_report` entity, `POST /location-reviews/:id/report`, and Admin report queue/resolution (`PENDING`/`RESOLVED`/`DISMISSED`) are missing.
-  - `src/services/location-review.service.ts` (`createReview`) does not explicitly verify `location.ownerId !== userId` or notify Owner; `replyReview` does not notify Customer or populate `repliedAt`.
+  - `src/services/location-review.service.ts` (`createReview`) does not explicitly verify `location.ownerId !== userId` or notify Owner; `replyReview` already notifies Customer (`NotificationType.REVIEW_REPLIED`, `lines 107-117`) and enforces `@Audience('cms')`, but still does not populate `repliedAt`.
   - `src/dtos/location-review.dto.ts` lacks star rating filter (`rating`) and star distribution breakdown.
 - **Required Action**: Implement `tb_review_report` + report/moderation endpoints, anti-self-review guard, review/reply notifications, `repliedAt`, and rating breakdown filters.
 
@@ -179,10 +160,10 @@
 - **Status**: `[MISMATCH]`
 - **Spec Ref**: Tuần 5 §4.1 & §4.2 (ERD Tables #1–#21), Constitution IV
 - **Code Evidence**:
-  - Only 18 table entities (split user tables = 19 entity classes in `src/data-source.ts`) exist vs 21 ERD tables: missing `tb_owner_application`, `tb_location_pricing`, `tb_review_report`.
-  - `src/entities/user/user_default.entity.ts:42` mistakenly marks `userProfileId` with `@PrimaryColumn`, creating a composite PK `(id, userProfileId)`.
-  - Column/index mismatches across `tb_otp`, `tb_notification`, `tb_location`, `tb_location_type`, `tb_service`, `tb_location_favourite`, `tb_location_availability` (missing `slotHour` in PK), `tb_booking`, `tb_payment` (`payosOrderCode` `int` vs `bigint`, missing `paidAt`), `tb_payos_webhook_event` (missing `paymentId` FK), `tb_refund_request` (missing `UK(bookingId)`, `processedBy`, `processedAt`), `tb_location_review` (missing `repliedAt`).
-  - `src/migrations/` lacks initial base-table migrations (relying on `TYPEORM_SYNC=true` in `src/data-source.ts:63`) and contains placeholder files `1781090913316-$npm_config_name.ts` and `1782415606483-$npm_config_name.ts` (unconditional `DROP COLUMN availableCount`).
+  - `20` entity classes exist in `src/data-source.ts:45-66` (including `TBOwnerApplication` added in UC-01); missing `tb_location_pricing` and `tb_review_report`.
+  - `TBUserDefault.userProfileId` (`src/entities/user/user_default.entity.ts:42`) is `@Column` (not `@PrimaryColumn`).
+  - `TBBooking.holdExpiresAt`, `TBPayment.paidAt`, `TBOTP.purpose/isUsed`, and `TBNotification.type/eventKey` now exist. Remaining column/index gaps: `tb_booking` (`qrTicketToken`, `checkedInAt`, `pricingId`), `tb_payment.payosOrderCode` (`int` vs `bigint`), `tb_payos_webhook_event.paymentId` FK, `tb_refund_request` (`UK(bookingId)`, `processedBy`, `processedAt`), `tb_location_review.repliedAt`, `tb_service` & `tb_location_type` columns.
+  - Baseline migration `src/migrations/1770000000000-initial-schema.ts` exists and `1782415606483-$npm_config_name.ts:7-15` guards `DROP COLUMN availableCount` with `hasColumn`. Legacy `$npm_config_name` filenames remain, and `TYPEORM_SYNC` must remain `false` in production (`src/data-source.ts:71`).
 - **Required Action**: Align entities with the 21-table 3NF ERD, clean up broken migrations, generate complete baseline/incremental migrations, and disable `synchronize` in production.
 
 ---
@@ -190,20 +171,15 @@
 ## P2 (Architecture / Testing / Infra / Hygiene)
 
 ### 21. BE-21: `IPaymentGateway` Abstraction & Layering Cleanup
-- **Status**: `[MISMATCH]`
+- **Status**: `[PARTIAL]`
 - **Spec Ref**: Tuần 5 §3.1, Constitution I
-- **Code Evidence**:
-  - No `IPaymentGateway` interface exists. `src/services/bookingProcess.service.ts:38, 41` directly injects `PayOSService` and `DataSource` instead of delegating strictly to `PaymentService` -> `IPaymentGateway`.
-  - `src/services/payment.service.ts:28-31` directly injects `PayOSService` (unused), `MailService`, and `DataSource`.
-- **Required Action**: Introduce `IPaymentGateway` implemented by `PayOSService` and remove direct `DataSource`/`MailService`/`PayOSService` coupling from `BookingProcessService` and `PaymentService`.
+- **Code Evidence**: `IPaymentGateway` (`src/common/interfaces/payment-gateway.interface.ts:13-23`) is implemented by `PayOSService` (`src/services/payos.service.ts:43`), injected in `BookingProcessService` (`src/services/bookingProcess.service.ts:70`), and removed from `PaymentService` (`src/services/payment.service.ts:21-27`). Minor remaining debt: `DataSource` is still injected in `BookingProcessService:67`, `BookingService:44`, `PaymentService:26`, and `MailService` in `PaymentService:24`.
+- **Required Action**: Optionally finish removing remaining `DataSource`/`MailService` direct couplings.
 
 ### 22. BE-22: Automated Test Coverage & Jest Scripts
-- **Status**: `[PARTIAL]`
+- **Status**: `[RESOLVED baseline]`
 - **Spec Ref**: Constitution V, Tuần 5 §7
-- **Code Evidence**:
-  - Only 1 spec file exists (`src/services/location-review.service.spec.ts`); zero tests cover `BookingService`, `BookingRepository` (Sweep-Line concurrency), `BookingProcessService`, `AuthService`, `JwtStrategy`/`RolesGuard`, or `PaymentPricingService`.
-  - `package.json` omits `"test"`, `"test:watch"`, `"test:cov"`, and `"test:e2e"` scripts despite having `jest` and `supertest` installed.
-- **Required Action**: Add unit/integration tests for critical booking, webhook, auth, and refund logic plus standard npm test scripts.
+- **Resolution**: `19` unit `*.spec.ts` files in `src/`, `8` E2E `*.e2e-spec.ts` files in `test/`, and `"test"` / `"test:e2e"` scripts exist in `package.json:23-24` (UC-01–UC-04 all pass unit + mocked + live MySQL E2E). Continue adding tests per UC for `UC-05`–`UC-10`.
 
 ### 23. BE-23: Docker Containerization & JMeter/k6 Load-Test Suite
 - **Status**: `[MISSING]`
@@ -223,3 +199,11 @@
 
 - BE-18 đã xử lý trong phạm vi backend. Phần xác thực stream thông báo của BE-09 được kiểm chứng với phiên sai audience, hết hạn, thu hồi và đăng xuất đồng thời lúc mở stream.
 - Các luồng UC-02 đã qua kiểm thử trên schema MySQL tạm hoặc fixture phù hợp. [Bằng chứng kiểm thử](task.md#kiểm-chứng-uc-02--2026-12-18)
+
+## Cross-Repo Contract Checkpoints (Post-UI Freeze 2026-12-21)
+
+- **`UC-01.7` OTP conflict**: `POST /users/me/owner-request` requires `otp` or `verificationToken` (`src/dtos/user/ownerRequest.dto.ts:45-51`), whereas `fe-datn` (`5c02d65`) stripped OTP from logged-in owner upgrade. Align product decision before FE/BE live integration.
+- **`UC-05` QR ticket & check-in/out**: Define and implement `GET /booking/:bookingCode/ticket`, `POST /booking/check-in`, and `POST /booking/complete` to replace FE's fabricated `STH-QR.*` token (`DigitalQrTicketModal`) and align with CMS `QrCheckInOutModal` payloads.
+- **`UC-07.5` / `UC-10.1` status endpoints**: Align whether Owner pause/resume uses `PATCH /owner/location/:id` (`isActive`) or `PATCH /owner/location/:id/status`, and implement `PATCH /admin/locations/:id/status` (`isLocked`, `lockReason`).
+- **`UC-10.2` catalog CRUD**: Confirm exact routes/response shapes for `/locations/location-types` and `/services` (`PATCH`/`DELETE` + bare array vs `{ data }`) against CMS `AdminCategoriesPage`.
+- **`UC-10.4` refund schema**: Expose `tb_refund_request` canonical fields (`totalAmount`, `refundPercentage`, `refundAmount`, `cancellationFee`, `accountNumber`, `accountHolder`) and align CMS `AdminRefundsPage` (currently bound to `CmsMockRefund`).

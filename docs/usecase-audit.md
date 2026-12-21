@@ -1,7 +1,7 @@
 # Use-Case-by-Use-Case Audit — Backend API (`be-datn`)
 
 - **Repository**: `CODE/be-datn`
-- **Audit Date**: `2026-12-18` (cập nhật UC-04)
+- **Audit Date**: `2026-12-21` (Post-CMS/FE UI Finalization Review; branch `004-uc04-booking-payment` @ `eed72d0`; no runtime mock data in `be-datn`)
 - **Reference Specs**:
   - `Báo cáo/Tuần 4/Tuan_04_Phan_tich_yeu_cau_SRS.md` (§4, `UC-01.1`–`UC-10.4`)
   - `Báo cáo/Tuần 5/Tuan_05_Thiet_ke_he_thong.md`
@@ -81,6 +81,7 @@
 - **Main Flow**:
   - Supports both authenticated Customer upgrade (`POST /users/me/owner-request`) and unauthenticated direct sign-up (`POST /auth/owner-register`) with `OWN` Email OTP verification (`otp` or `verificationToken`), required `businessName` + `businessAddress`, optional `identityDocUrl` + `description`, `TBOwnerApplication` (`tb_owner_application`, `PENDING`), `ownerRequestStatus = PENDING`, and async `owner-application.submitted` Admin notifications.
 - **Alt/Exception Flows**: `1a` (duplicate `PENDING`/`APPROVED` `409`, `ADMIN` rejected), `3a` (missing required fields `400`, missing/invalid `OWN` OTP rejected) — **PASS**.
+- **Cross-Repo Contract Note (`2026-12-21`)**: `POST /users/me/owner-request` currently mandates `otp` or `verificationToken` (`src/dtos/user/ownerRequest.dto.ts:45-51`, `src/services/user.service.ts:117-122`). `fe-datn` commit `5c02d65` removed OTP from logged-in owner upgrade — requires product alignment before FE/BE integration.
 - **Test Evidence**: `src/services/user.service.spec.ts`, `src/services/auth.service.spec.ts`, `src/services/OTP.service.spec.ts`, `test/uc01-account.e2e-spec.ts` (`UC-01.7`).
 - **Gap Ref**: Resolved (`BE-10` UC-01.7 scope, `BE-24`).
 
@@ -232,8 +233,8 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 ### `UC-06.4`: Phản hồi đánh giá
 - **Status**: `[PARTIAL]`
 - **Main Flow**:
-  - **Works**: `PATCH /location-reviews/:id/reply` verifies `location.ownerId === ownerId` and saves `ownerReply`.
-  - **Fails**: Missing `repliedAt` column, Customer notification, and `aud = "cms"` guard.
+  - **Works**: `PATCH /location-reviews/:id/reply` verifies `location.ownerId === ownerId`, enforces `@Audience('cms')` (`src/controllers/location-review.controller.ts:56`), saves `ownerReply`, and stages Customer notification `NotificationType.REVIEW_REPLIED` (`src/services/location-review.service.ts:107-117`).
+  - **Fails**: Missing `repliedAt` column.
 - **Alt/Exception Flows**: `2a`, `3a`: **PASS**.
 - **Gap Ref**: `BE-17`, `BE-18`, `BE-20`, `BE-01`
 
@@ -244,8 +245,8 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 ### `UC-07.1`: Thêm mới địa điểm / phòng
 - **Status**: `[PARTIAL]`
 - **Main Flow**:
-  - **Works**: `POST /owner/location` persists `TBLocation`, `TBLocationAddress`, `TBLocationMedia`, `TBLocationService`.
-  - **Fails**: `CreateLocationRequestDto` omits `hourlyPrice`, `nightlyPrice`, `minHours`, `bufferMinutes`; skips `locationTypeExists` / `serviceIds` validation; lacks `aud = "cms"` guard.
+  - **Works**: `POST /owner/location` (`@Role(UserRole.OWNER)` + `@Audience('cms')` at `src/controllers/owner/location.controller.ts:28-29`) persists `TBLocation`, `TBLocationAddress`, `TBLocationMedia`, `TBLocationService`.
+  - **Fails**: `CreateLocationRequestDto` omits `hourlyPrice`, `nightlyPrice`, `minHours`, `bufferMinutes`; skips `locationTypeExists` / `serviceIds` validation.
 - **Alt/Exception Flows**: `2a`, `5a`: **PASS**.
 - **Gap Ref**: `BE-11`, `BE-01`, `NEW`
 
@@ -260,8 +261,8 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 ### `UC-07.3`: Cập nhật thông tin & tiện ích
 - **Status**: `[PARTIAL]`
 - **Main Flow**:
-  - **Works**: `PATCH /owner/location/:id` verifies ownership and updates basic info & `quantity`.
-  - **Fails**: `UpdateLocationRequestDto` omits `maxGuestCount`, `locationTypeId`, `address`, `services`, `media`; lacks `aud = "cms"` guard.
+  - **Works**: `PATCH /owner/location/:id` (`@Role(UserRole.OWNER)` + `@Audience('cms')` at `src/controllers/owner/location.controller.ts:28-29`) verifies ownership and updates basic info & `quantity`.
+  - **Fails**: `UpdateLocationRequestDto` omits `maxGuestCount`, `locationTypeId`, `address`, `services`, `media`.
 - **Alt/Exception Flows**: `4a`: **PASS**; `4b` (reduce `quantity` below active bookings): **FAIL**.
 - **Gap Ref**: `BE-11`, `BE-01`
 
@@ -275,7 +276,7 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 
 ### `UC-07.5`: Bật / tắt trạng thái hoạt động
 - **Status**: `[MISSING]`
-- **Main Flow**: `UpdateLocationRequestDto` omits `isActive`, `isLocked` missing, public search ignores `isActive`.
+- **Main Flow**: `TBLocation.isLocked` (`src/entities/location/location.entity.ts:93-94`) and public `isActive = true AND isLocked = false` enforcement ARE implemented (UC-03), **but** Owner `isActive` toggle (`UpdateLocationRequestDto.isActive`) and Admin-lock re-enable guard remain missing. *(Note: CMS currently calls `PATCH /owner/location/:id/status` vs `PATCH /owner/location/:id`.)*
 - **Alt/Exception Flows**: `3a`: **FAIL**.
 - **Gap Ref**: `BE-11`, `BE-14`, `BE-05`
 
@@ -332,17 +333,17 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 ### `UC-09.3`: Xem danh sách hồ sơ đăng ký Chủ cơ sở
 - **Status**: `[PARTIAL]`
 - **Main Flow**:
-  - **Works**: `GET /admin/owners` returns paginated owner applications by status & keyword.
-  - **Fails**: Reads `tb_user_default` instead of `tb_owner_application` (missing business/identity fields); lacks `aud = "cms"`.
+  - **Works**: `GET /admin/owners` (`@Role(UserRole.ADMIN)` + `@Audience('cms')` at `src/controllers/admin/owner.controller.ts:25-26`) returns paginated owner applications by status & keyword.
+  - **Fails**: Reads `tb_user_default` instead of joining `tb_owner_application` (missing `businessName`, `businessAddress`, `identityDocUrl`, `description`, `rejectReason`, `reviewedBy`, `reviewedAt`).
 - **Alt/Exception Flows**: `3a`: **PASS**.
 - **Gap Ref**: `BE-10`, `BE-20`, `BE-01`
 
 ### `UC-09.4`: Phê duyệt / từ chối hồ sơ đăng ký Chủ cơ sở
 - **Status**: `[PARTIAL]`
 - **Main Flow**:
-  - **Works**: `PATCH /admin/owners/:userId/status` updates status/role and sends in-app + SSE notification.
-  - **Fails**: Missing SMTP email, FCM push, `tb_owner_application` audit fields, and `aud = "cms"`.
-- **Alt/Exception Flows**: `2a` (missing `rejectReason`): **FAIL**; `3a` (non-`PENDING` overwrite): **FAIL**.
+  - **Works**: `PATCH /admin/owners/:userId/status` (`@Role(UserRole.ADMIN)` + `@Audience('cms')` at `src/controllers/admin/owner.controller.ts:26`) rejects non-`PENDING` updates with `409 Conflict` (except idempotent same-status retry), resolves `TBOwnerApplication` `reviewedBy`/`reviewedAt` (`src/repositories/owner-application.repository.ts:43-53`), updates status/role, and stages `OWNER_APPLICATION_DECIDED` (in-app + SSE + FCM push via `NotificationPushService`, `src/services/admin/owner.service.ts:59-104`).
+  - **Fails**: Missing `rejectReason` validation/persistence and SMTP decision email.
+- **Alt/Exception Flows**: `2a` (missing `rejectReason`): **FAIL**; `3a` (non-`PENDING` overwrite): **PASS** (`409 Conflict`).
 - **Gap Ref**: `BE-10`, `BE-18`, `BE-01`
 
 ---
@@ -352,8 +353,8 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 ### `UC-10.1`: Khóa / mở khóa địa điểm vi phạm
 - **Status**: `[PARTIAL]`
 - **Main Flow**:
-  - **Works**: `GET /admin/locations` lists all locations.
-  - **Fails**: Missing `TBLocation.isLocked`, `PATCH /admin/locations/:id/status`, lock reason/notification, and public/booking lock enforcement.
+  - **Works**: `GET /admin/locations` lists all locations including `isLocked` (`src/repositories/location.repository.ts:910,963`); `TBLocation.isLocked` (`src/entities/location/location.entity.ts:93-94`) and public/booking lock enforcement (`src/services/booking.service.ts:140`, `location.repository.ts`) ARE implemented.
+  - **Fails**: Missing `PATCH /admin/locations/:id/status` (`isLocked`, `lockReason`, Owner notification).
 - **Alt/Exception Flows**: `4a`: **FAIL**.
 - **Gap Ref**: `BE-14`, `BE-05`, `BE-04`
 
@@ -368,8 +369,8 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 ### `UC-10.3`: Ẩn / hiện đánh giá vi phạm
 - **Status**: `[PARTIAL]`
 - **Main Flow**:
-  - **Works**: `PATCH /location-reviews/:id/visibility` toggles `isHidden` and recalculates `averageRating`.
-  - **Fails**: Missing `tb_review_report` queue & resolution endpoints, and `aud = "cms"` guard.
+  - **Works**: `PATCH /location-reviews/:id/visibility` (`@Audience('cms')` at `src/controllers/location-review.controller.ts:72`) toggles `isHidden` and recalculates `averageRating`.
+  - **Fails**: Missing `tb_review_report` queue & resolution endpoints.
 - **Alt/Exception Flows**: `3a`: **PASS** (`NotFoundException`).
 - **Gap Ref**: `BE-17`, `BE-20`, `BE-01`
 
