@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { TBOwnerApplication } from '@/entities/user/owner_application.entity';
 import { OwnerApplicationStatus } from '@/assets/enum/user.enum';
 
@@ -40,14 +40,39 @@ export class OwnerApplicationRepository {
     });
   }
 
+  public async findLatestByUserIds(
+    userIds: number[],
+  ): Promise<Map<number, TBOwnerApplication>> {
+    const map = new Map<number, TBOwnerApplication>();
+    if (userIds.length === 0) return map;
+    const rows = await this.ownerAppRepository.find({
+      where: { userId: In(userIds) },
+      order: { id: 'DESC' },
+    });
+    for (const row of rows) {
+      if (!map.has(row.userId)) {
+        map.set(row.userId, row);
+      }
+    }
+    return map;
+  }
+
   public async resolvePending(
     id: number,
     status: OwnerApplicationStatus.APPROVED | OwnerApplicationStatus.REJECTED,
     reviewedBy: number,
+    rejectReason?: string | null,
   ): Promise<boolean> {
     const result = await this.ownerAppRepository.update(
       { id, status: OwnerApplicationStatus.PENDING },
-      { status, reviewedBy, reviewedAt: new Date() },
+      {
+        status,
+        reviewedBy,
+        reviewedAt: new Date(),
+        ...(status === OwnerApplicationStatus.REJECTED
+          ? { rejectReason: rejectReason ?? null }
+          : { rejectReason: null }),
+      },
     );
     return result.affected === 1;
   }

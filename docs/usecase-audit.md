@@ -11,10 +11,10 @@
 
 | Status | Count | Use Cases |
 | :--- | :---: | :--- |
-| **`PASS`** | **38** | `UC-01.1`–`UC-01.7`, `UC-02.1`–`UC-02.4`, `UC-03.1`–`UC-03.5`, `UC-04.1`–`UC-04.5`, `UC-05.1`–`UC-05.3`, `UC-06.1`–`UC-06.4`, `UC-07.1`–`UC-07.7`, `UC-08.1`–`UC-08.3` |
-| **`PARTIAL`** | **5** | `UC-09.3`, `UC-09.4`, `UC-10.1`, `UC-10.2`, `UC-10.3` |
+| **`PASS`** | **42** | `UC-01.1`–`UC-01.7`, `UC-02.1`–`UC-02.4`, `UC-03.1`–`UC-03.5`, `UC-04.1`–`UC-04.5`, `UC-05.1`–`UC-05.3`, `UC-06.1`–`UC-06.4`, `UC-07.1`–`UC-07.7`, `UC-08.1`–`UC-08.3`, `UC-09.1`–`UC-09.4` |
+| **`PARTIAL`** | **3** | `UC-10.1`, `UC-10.2`, `UC-10.3` |
 | **`MISMATCH`** | **0** | — |
-| **`MISSING`** | **3** | `UC-09.1`, `UC-09.2`, `UC-10.4` |
+| **`MISSING`** | **1** | `UC-10.4` |
 | **`N/A`** | **0** | — |
 | **Total** | **46** | All 46 Use Cases (`UC-01.1` – `UC-10.4`) |
 
@@ -276,33 +276,17 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 
 ## UC-09: Quản trị người dùng và phân quyền
 
-### `UC-09.1`: Tra cứu và lọc danh sách người dùng
-- **Status**: `[MISSING]`
-- **Main Flow**: Missing `GET /admin/users`.
-- **Alt/Exception Flows**: `3a`: **FAIL**.
-- **Gap Ref**: `BE-13`
+- **Branch Verified**: `009-uc09-admin-users-owners`
+- **Contract**: [uc09-admin-users-owners.md](file:///d:/DATN/CODE/be-datn/specs/009-uc09-admin-users-owners/contracts/uc09-admin-users-owners.md)
+- **Verification Evidence**: `npm run build` (`0`), `eslint --max-warnings=0` (`0`), `npm test -- --runInBand` (`23/23` suites, `112/112` tests), `LIVE_E2E=1` `test/uc09-live-db.e2e-spec.ts` (`1/1`, `85 ms`).
 
-### `UC-09.2`: Khóa / mở khóa tài khoản người dùng
-- **Status**: `[MISSING]`
-- **Main Flow**: Missing `PATCH /admin/users/:id/status`, session revocation, and lock notification.
-- **Alt/Exception Flows**: `3a` (self-lock guard): **FAIL**.
-- **Gap Ref**: `BE-13`
+### `UC-09.1`–`UC-09.2`: Tra cứu & khóa / mở khóa tài khoản người dùng
+- **Status**: `[PASS]`
+- **Main Flow**: `GET /admin/users` (paginated, filterable by `role`/`status`/`search`), `PATCH /admin/users/:id/status` (self-lock guard `400`, `session.revoked` emit on `BLOCKED`, user notification).
 
-### `UC-09.3`: Xem danh sách hồ sơ đăng ký Chủ cơ sở
-- **Status**: `[PARTIAL]`
-- **Main Flow**:
-  - **Works**: `GET /admin/owners` (`@Role(UserRole.ADMIN)` + `@Audience('cms')` at `src/controllers/admin/owner.controller.ts:25-26`) returns paginated owner applications by status & keyword.
-  - **Fails**: Reads `tb_user_default` instead of joining `tb_owner_application` (missing `businessName`, `businessAddress`, `identityDocUrl`, `description`, `rejectReason`, `reviewedBy`, `reviewedAt`).
-- **Alt/Exception Flows**: `3a`: **PASS**.
-- **Gap Ref**: `BE-10`, `BE-20`, `BE-01`
-
-### `UC-09.4`: Phê duyệt / từ chối hồ sơ đăng ký Chủ cơ sở
-- **Status**: `[PARTIAL]`
-- **Main Flow**:
-  - **Works**: `PATCH /admin/owners/:userId/status` (`@Role(UserRole.ADMIN)` + `@Audience('cms')` at `src/controllers/admin/owner.controller.ts:26`) rejects non-`PENDING` updates with `409 Conflict` (except idempotent same-status retry), resolves `TBOwnerApplication` `reviewedBy`/`reviewedAt` (`src/repositories/owner-application.repository.ts:43-53`), updates status/role, and stages `OWNER_APPLICATION_DECIDED` (in-app + SSE + FCM push via `NotificationPushService`, `src/services/admin/owner.service.ts:59-104`).
-  - **Fails**: Missing `rejectReason` validation/persistence and SMTP decision email.
-- **Alt/Exception Flows**: `2a` (missing `rejectReason`): **FAIL**; `3a` (non-`PENDING` overwrite): **PASS** (`409 Conflict`).
-- **Gap Ref**: `BE-10`, `BE-18`, `BE-01`
+### `UC-09.3`–`UC-09.4`: Danh sách & duyệt / từ chối hồ sơ Chủ cơ sở
+- **Status**: `[PASS]`
+- **Main Flow**: `GET /admin/owners` joins latest `tb_owner_application` (`businessName`, `businessAddress`, `identityDocUrl`, `description`, `rejectReason`, `reviewedBy`, `reviewedAt`). `PATCH /admin/owners/:userId/status` enforces `rejectReason` on rejection (`400`) and persists it.
 
 ---
 

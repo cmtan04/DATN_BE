@@ -35,7 +35,31 @@ export class OwnerService {
     query: AdminOwnerListQueryDto,
   ): Promise<AdminOwnerListResponseDto> {
     this.assertAdmin(role);
-    return this.userRepository.findOwners(query);
+    const list = await this.userRepository.findOwners(query);
+    const userIds = list.data.map((item) => item.id);
+    const appMap = await this.applications.findLatestByUserIds(userIds);
+    return {
+      ...list,
+      data: list.data.map((item) => {
+        const app = appMap.get(item.id);
+        return {
+          ...item,
+          application: app
+            ? {
+                id: app.id,
+                businessName: app.businessName,
+                businessAddress: app.businessAddress,
+                identityDocUrl: app.identityDocUrl ?? null,
+                description: app.description ?? null,
+                status: app.status,
+                rejectReason: app.rejectReason ?? null,
+                reviewedBy: app.reviewedBy ?? null,
+                reviewedAt: app.reviewedAt ?? null,
+              }
+            : null,
+        };
+      }),
+    };
   }
 
   @Transactional()
@@ -53,6 +77,11 @@ export class OwnerService {
     }
 
     const approved = payload.status === 'approved';
+    if (!approved && !payload.rejectReason?.trim()) {
+      throw new BadRequestException(
+        'Vui long nhap ly do tu choi ho so Chu co so',
+      );
+    }
     const desired = approved
       ? OwnerRequestStatus.APPROVED
       : OwnerRequestStatus.REJECTED;
@@ -71,6 +100,7 @@ export class OwnerService {
             ? OwnerApplicationStatus.APPROVED
             : OwnerApplicationStatus.REJECTED,
           adminId,
+          payload.rejectReason?.trim() ?? null,
         );
         if (!changed)
           throw new ConflictException(
@@ -96,7 +126,7 @@ export class OwnerService {
               : 'Hồ sơ Chủ cơ sở bị từ chối',
             message: approved
               ? 'Hồ sơ của bạn đã được phê duyệt.'
-              : 'Hồ sơ của bạn chưa được phê duyệt.',
+              : `Hồ sơ của bạn chưa được phê duyệt. Lý do: ${payload.rejectReason?.trim() ?? ''}`,
           },
         ],
         userId,
@@ -108,7 +138,23 @@ export class OwnerService {
     const profile = updated.userProfileId
       ? await this.userRepository.findProfileById(updated.userProfileId)
       : null;
-    return this.userRepository.mapToAdminOwnerResponse(updated, profile);
+    const latestApp = await this.applications.findLatestByUserId(userId);
+    return {
+      ...this.userRepository.mapToAdminOwnerResponse(updated, profile),
+      application: latestApp
+        ? {
+            id: latestApp.id,
+            businessName: latestApp.businessName,
+            businessAddress: latestApp.businessAddress,
+            identityDocUrl: latestApp.identityDocUrl ?? null,
+            description: latestApp.description ?? null,
+            status: latestApp.status,
+            rejectReason: latestApp.rejectReason ?? null,
+            reviewedBy: latestApp.reviewedBy ?? null,
+            reviewedAt: latestApp.reviewedAt ?? null,
+          }
+        : null,
+    };
   }
 
   private assertAdmin(role: UserRole): void {

@@ -3,7 +3,14 @@ import { UserProfile } from '@/dtos/user/user.dto';
 import { Trim } from '@/common/validators/validators';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import {
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  MaxLength,
+  Min,
+} from 'class-validator';
 
 export type AdminOwnerStatusQuery = 'pending' | 'approved' | 'rejected';
 export const ADMIN_OWNER_STATUS_QUERY_VALUES: AdminOwnerStatusQuery[] = [
@@ -78,6 +85,25 @@ export class AdminOwnerListQueryDto {
 export class UpdateOwnerStatusRequestDto {
   @IsIn(UPDATE_OWNER_STATUS_VALUES)
   status: 'approved' | 'rejected';
+
+  @ApiPropertyOptional({ description: 'Lý do từ chối (bắt buộc khi từ chối)' })
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @MaxLength(500)
+  rejectReason?: string;
+}
+
+export interface AdminOwnerApplicationSummaryDto {
+  id: number;
+  businessName: string;
+  businessAddress: string;
+  identityDocUrl: string | null;
+  description: string | null;
+  status: string;
+  rejectReason: string | null;
+  reviewedBy: number | null;
+  reviewedAt: Date | null;
 }
 
 export interface AdminOwnerResponseDto {
@@ -86,6 +112,7 @@ export interface AdminOwnerResponseDto {
   userRole: UserRole;
   ownerRequestStatus: OwnerRequestStatus;
   profile: UserProfile | null;
+  application?: AdminOwnerApplicationSummaryDto | null;
   updatedAt: Date;
 }
 

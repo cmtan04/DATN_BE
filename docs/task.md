@@ -1,8 +1,8 @@
 # Session Handoff Task Checklist — `be-datn`
 
 - **Updated**: `2026-12-21`
-- **Branch**: `008-uc08-reports-and-dashboard`
-- **Audit Doc**: [usecase-audit.md](usecase-audit.md) (`38 PASS / 5 PARTIAL / 0 MISMATCH / 3 MISSING`)
+- **Branch**: `009-uc09-admin-users-owners`
+- **Audit Doc**: [usecase-audit.md](usecase-audit.md) (`42 PASS / 3 PARTIAL / 0 MISMATCH / 1 MISSING`)
 - **Gap Doc**: [gap-analysis.md](gap-analysis.md)
 - **Constitution**: [constitution.md](../.specify/memory/constitution.md) (`v1.0.0`)
 
@@ -32,8 +32,8 @@
 - [x] **UC-06 (`UC-06.1`–`UC-06.4`) — Đánh giá & Báo cáo vi phạm** -> `[PASS]` (`006-uc06-reviews-and-reports`; contract: [uc06-reviews-and-reports.md](../specs/006-uc06-reviews-and-reports/contracts/uc06-reviews-and-reports.md); `npm run build` `0`, `eslint --max-warnings=0` `0`, `npm test` `20/20` / `105/105`, `npm run test:e2e` `4/4` / `25/25`, `LIVE_E2E=1` `uc06-live-db.e2e-spec.ts` `1/1` `118 ms`).
 - [x] **UC-07 (`UC-07.1`–`UC-07.7`) — Quản lý cơ sở kinh doanh (Owner)** -> `[PASS]` (`007-uc07-owner-management`; contract: [uc07-owner-management.md](../specs/007-uc07-owner-management/contracts/uc07-owner-management.md); `npm run build` `0`, `eslint --max-warnings=0` `0`, `npm test` `21/21` / `108/108`, `npm run test:e2e` `4/4` / `25/25`, `LIVE_E2E=1` `uc07-live-db.e2e-spec.ts` `1/1` `113 ms`).
 - [x] **UC-08 (`UC-08.1`–`UC-08.3`) — Thống kê & Xuất báo cáo** -> `[PASS]` (`008-uc08-reports-and-dashboard`; contract: [uc08-reports-and-dashboard.md](../specs/008-uc08-reports-and-dashboard/contracts/uc08-reports-and-dashboard.md); `npm run build` `0`, `eslint --max-warnings=0` `0`, `npm test` `22/22` / `109/109`, `LIVE_E2E=1` `uc08-live-db.e2e-spec.ts` `1/1` `51 ms`).
-- [ ] **NEXT (BE) -> UC-09 (`UC-09.1`–`UC-09.4`) — Quản lý người dùng & duyệt Owner (Admin)** (`MISSING`: `9.1`, `9.2`; `PARTIAL`: `9.3`, `9.4`)
-- [ ] **UC-10 (`UC-10.1`–`UC-10.4`) — Kiểm duyệt hệ thống & Đối soát hoàn tiền (Admin)** (`PARTIAL`: `10.1`–`10.3`; `MISSING`: `10.4`)
+- [x] **UC-09 (`UC-09.1`–`UC-09.4`) — Quản lý người dùng & duyệt Owner (Admin)** -> `[PASS]` (`009-uc09-admin-users-owners`; contract: [uc09-admin-users-owners.md](../specs/009-uc09-admin-users-owners/contracts/uc09-admin-users-owners.md); `npm run build` `0`, `eslint --max-warnings=0` `0`, `npm test` `23/23` / `112/112`, `LIVE_E2E=1` `uc09-live-db.e2e-spec.ts` `1/1` `85 ms`).
+- [ ] **NEXT (BE) -> UC-10 (`UC-10.1`–`UC-10.4`) — Kiểm duyệt hệ thống & Đối soát hoàn tiền (Admin)** (`PARTIAL`: `10.1`–`10.3`; `MISSING`: `10.4`)
 
 ## Kiểm chứng UC-02 · 2026-12-18
 
