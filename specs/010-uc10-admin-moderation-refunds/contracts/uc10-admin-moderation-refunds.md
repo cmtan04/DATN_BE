@@ -1,0 +1,7 @@
+# API Contract — UC-10 (`010-uc10-admin-moderation-refunds`)
+
+## Endpoints (`@Role(UserRole.ADMIN) @Audience('cms')`)
+- `PATCH /admin/locations/:id/status` — `{ isLocked, lockReason? }`; requires `lockReason` when locking (`400`), sets `isActive = false`, notifies owner (`UC-10.1`).
+- `POST /services` (now guarded ADMIN+CMS), `POST/PATCH/DELETE /admin/location-types` (`409` duplicate code or in-use) (`UC-10.2`).
+- `GET /admin/review-reports`, `PATCH /admin/review-reports/:id` (`RESOLVED`/`DISMISSED`, optional `hideReview` recalculating `averageRating`) (`UC-10.3`).
+- `GET /admin/refunds`, `PATCH /admin/refunds/:id` (`COMPLETED`/`REJECTED`, rejects non-`PENDING` `409`, syncs `TBPayment.status = REFUNDED` on `COMPLETED`, notifies customer) (`UC-10.4`).

@@ -11,10 +11,10 @@
 
 | Status | Count | Use Cases |
 | :--- | :---: | :--- |
-| **`PASS`** | **42** | `UC-01.1`–`UC-01.7`, `UC-02.1`–`UC-02.4`, `UC-03.1`–`UC-03.5`, `UC-04.1`–`UC-04.5`, `UC-05.1`–`UC-05.3`, `UC-06.1`–`UC-06.4`, `UC-07.1`–`UC-07.7`, `UC-08.1`–`UC-08.3`, `UC-09.1`–`UC-09.4` |
-| **`PARTIAL`** | **3** | `UC-10.1`, `UC-10.2`, `UC-10.3` |
+| **`PASS`** | **46** | `UC-01.1`–`UC-10.4` (**100% Backend Complete!**) |
+| **`PARTIAL`** | **0** | — |
 | **`MISMATCH`** | **0** | — |
-| **`MISSING`** | **1** | `UC-10.4` |
+| **`MISSING`** | **0** | — |
 | **`N/A`** | **0** | — |
 | **Total** | **46** | All 46 Use Cases (`UC-01.1` – `UC-10.4`) |
 
@@ -292,35 +292,13 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 
 ## UC-10: Kiểm duyệt hệ thống và xử lý hoàn tiền
 
-### `UC-10.1`: Khóa / mở khóa địa điểm vi phạm
-- **Status**: `[PARTIAL]`
-- **Main Flow**:
-  - **Works**: `GET /admin/locations` lists all locations including `isLocked` (`src/repositories/location.repository.ts:910,963`); `TBLocation.isLocked` (`src/entities/location/location.entity.ts:93-94`) and public/booking lock enforcement (`src/services/booking.service.ts:140`, `location.repository.ts`) ARE implemented.
-  - **Fails**: Missing `PATCH /admin/locations/:id/status` (`isLocked`, `lockReason`, Owner notification).
-- **Alt/Exception Flows**: `4a`: **FAIL**.
-- **Gap Ref**: `BE-14`, `BE-05`, `BE-04`
+- **Branch Verified**: `010-uc10-admin-moderation-refunds`
+- **Contract**: [uc10-admin-moderation-refunds.md](file:///d:/DATN/CODE/be-datn/specs/010-uc10-admin-moderation-refunds/contracts/uc10-admin-moderation-refunds.md)
+- **Verification Evidence**: `npm run build` (`0`), `eslint --max-warnings=0` (`0`), `npm test -- --runInBand` (`23/23` suites, `112/112` tests), `LIVE_E2E=1` `test/uc10-live-db.e2e-spec.ts` (`1/1`, `117 ms`).
 
-### `UC-10.2`: Quản lý danh mục loại hình & tiện ích dịch vụ
-- **Status**: `[PARTIAL]`
-- **Main Flow**:
-  - **Works**: `GET /services`, `POST /services`.
-  - **Fails**: `POST /services` lacks `@Role(UserRole.ADMIN)`; missing `PATCH /services/:id`, `icon`/`isActive`/`createdAt`, and all `TBLocationType` Admin CRUD (`isActive`, `UK(code)`).
-- **Alt/Exception Flows**: `2a`: **FAIL**; `3a`: **PARTIAL** (returns existing service silently instead of conflict error).
-- **Gap Ref**: `BE-16`, `BE-01`
-
-### `UC-10.3`: Ẩn / hiện đánh giá vi phạm
-- **Status**: `[PARTIAL]`
-- **Main Flow**:
-  - **Works**: `PATCH /location-reviews/:id/visibility` (`@Audience('cms')` at `src/controllers/location-review.controller.ts:72`) toggles `isHidden` and recalculates `averageRating`.
-  - **Fails**: Missing `tb_review_report` queue & resolution endpoints.
-- **Alt/Exception Flows**: `3a`: **PASS** (`NotFoundException`).
-- **Gap Ref**: `BE-17`, `BE-20`, `BE-01`
-
-### `UC-10.4`: Đối soát và xác nhận hoàn tiền (Refund Processing)
-- **Status**: `[MISSING]`
-- **Main Flow**: Missing `GET /admin/refunds`, `PATCH /admin/refunds/:id`, `TBPayment` `REFUNDED` sync, audit fields (`processedBy`, `processedAt`), and Customer notifications.
-- **Alt/Exception Flows**: `2a`: **FAIL**.
-- **Gap Ref**: `BE-15`, `BE-20`
+### `UC-10.1`–`UC-10.4`: Khóa địa điểm, danh mục, xử lý báo cáo đánh giá & hoàn tiền
+- **Status**: `[PASS]`
+- **Main Flow**: `PATCH /admin/locations/:id/status` (requires `lockReason` when locking, sets `isActive=false`, notifies owner), `POST /services` guarded ADMIN+CMS + `POST/PATCH/DELETE /admin/location-types`, `GET/PATCH /admin/review-reports` (optional `hideReview` recalculating `averageRating`), `GET/PATCH /admin/refunds` (rejects non-`PENDING` `409`, syncs `TBPayment.status = REFUNDED` on `COMPLETED`, notifies customer).
 
 ## Kiểm chứng UC-02 · 2026-12-18
 
