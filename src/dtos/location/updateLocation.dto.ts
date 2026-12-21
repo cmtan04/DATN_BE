@@ -1,6 +1,10 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayUnique,
+  IsArray,
+  IsBoolean,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -8,8 +12,13 @@ import {
   MaxLength,
   Min,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator';
 import { Trim } from '@/common/validators/validators';
+import {
+  CreateLocationMediaRequestDto,
+  CreateLocationServiceRequestDto,
+} from './createLocation.dto';
 
 export class UpdateLocationRequestDto {
   @ApiPropertyOptional({ example: 'Can ho view ho Tay' })
@@ -54,7 +63,7 @@ export class UpdateLocationRequestDto {
   @ValidateIf((_, value) => value !== null && value !== undefined)
   @Type(() => Number)
   @IsInt()
-  @Min(0)
+  @Min(1)
   hourlyPrice?: number | null;
 
   @ApiPropertyOptional({ example: 800000, nullable: true })
@@ -62,7 +71,7 @@ export class UpdateLocationRequestDto {
   @ValidateIf((_, value) => value !== null && value !== undefined)
   @Type(() => Number)
   @IsInt()
-  @Min(0)
+  @Min(1)
   nightlyPrice?: number | null;
 
   @ApiPropertyOptional({ example: 2 })
@@ -92,4 +101,39 @@ export class UpdateLocationRequestDto {
   @IsInt()
   @Min(1)
   quantity?: number;
+
+  @ApiPropertyOptional({ example: 4 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  maxGuestCount?: number;
+
+  @ApiPropertyOptional({ example: 1 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  locationTypeId?: number;
+
+  @ApiPropertyOptional({ example: true })
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
+
+  @ApiPropertyOptional({ type: () => [CreateLocationServiceRequestDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique((service: CreateLocationServiceRequestDto) => service.serviceId)
+  @ValidateNested({ each: true })
+  @Type(() => CreateLocationServiceRequestDto)
+  services?: CreateLocationServiceRequestDto[];
+
+  @ApiPropertyOptional({ type: () => [CreateLocationMediaRequestDto] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(8)
+  @ValidateNested({ each: true })
+  @Type(() => CreateLocationMediaRequestDto)
+  media?: CreateLocationMediaRequestDto[];
 }

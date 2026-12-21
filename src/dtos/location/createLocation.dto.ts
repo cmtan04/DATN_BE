@@ -168,6 +168,34 @@ export class CreateLocationRequestDto {
   @MaxLength(50)
   priceUnit: string;
 
+  @ApiPropertyOptional({ example: 150000 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  hourlyPrice?: number;
+
+  @ApiPropertyOptional({ example: 800000 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  nightlyPrice?: number;
+
+  @ApiPropertyOptional({ example: 2 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  minHours?: number;
+
+  @ApiPropertyOptional({ example: 30 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  bufferMinutes?: number;
+
   @ApiProperty({ example: 45 })
   @Type(() => Number)
   @IsInt()

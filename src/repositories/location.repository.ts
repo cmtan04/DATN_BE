@@ -17,7 +17,12 @@ import { TBLocationService } from '@/entities/location/location_service.entity';
 import { TBLocationAddress } from '@/entities/location/location-address.entity';
 import { TBLocationType } from '@/entities/location/location_type.entity';
 import { TBLocation } from '@/entities/location/location.entity';
+import { TBService } from '@/entities/service.entity';
+import { TBBooking } from '@/entities/booking.entity';
+import { BookingStatus } from '@/assets/enum/payment.enum';
 import {
+  BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -533,6 +538,21 @@ export class LocationRepository {
   public async createLocation(
     payload: CreateLocationRepositoryDto,
   ): Promise<GetLocationDetailResponseDto> {
+    const typeExists = await this.locationTypeExists(payload.locationTypeId);
+    if (!typeExists) {
+      throw new BadRequestException('Loai hinh dia diem khong ton tai');
+    }
+
+    if (payload.services && payload.services.length > 0) {
+      const requestedIds = payload.services.map((s) => s.serviceId);
+      const existingCount = await this.dataSource
+        .getRepository(TBService)
+        .count({ where: { id: In(requestedIds) } });
+      if (existingCount !== requestedIds.length) {
+        throw new BadRequestException('Mot hoac nhieu tien ich khong ton tai');
+      }
+    }
+
     const address = await this.locationAddress.save(
       this.locationAddress.create({
         ...payload.address,
@@ -548,6 +568,10 @@ export class LocationRepository {
         ownerId: payload.ownerId,
         price: payload.price,
         priceUnit: payload.priceUnit,
+        hourlyPrice: payload.hourlyPrice ?? null,
+        nightlyPrice: payload.nightlyPrice ?? null,
+        minHours: payload.minHours ?? 1,
+        bufferMinutes: payload.bufferMinutes ?? 0,
         area: payload.area,
         maxGuestCount: payload.maxGuestCount,
         quantity: payload.quantity,
@@ -1010,6 +1034,47 @@ export class LocationRepository {
       throw new ForbiddenException('Ban khong co quyen chinh sua dia diem nay');
     }
 
+    if (payload.isActive === true && location.isLocked) {
+      throw new ForbiddenException(
+        'Dia diem dang bi Admin khoa, khong the bat hoat dong',
+      );
+    }
+
+    if (payload.locationTypeId !== undefined) {
+      const typeExists = await this.locationTypeExists(payload.locationTypeId);
+      if (!typeExists) {
+        throw new BadRequestException('Loai hinh dia diem khong ton tai');
+      }
+    }
+
+    if (
+      payload.quantity !== undefined &&
+      payload.quantity < location.quantity
+    ) {
+      const raw = await this.dataSource
+        .getRepository(TBBooking)
+        .createQueryBuilder('b')
+        .select('COALESCE(SUM(b.roomNumber), 0)', 'activeRooms')
+        .where('b.locationId = :locationId', { locationId })
+        .andWhere('b.status IN (:...statuses)', {
+          statuses: [
+            BookingStatus.CREATED,
+            BookingStatus.PENDING_PAYMENT,
+            BookingStatus.CONFIRMED,
+            BookingStatus.CHECKED_IN,
+          ],
+        })
+        .andWhere('b.endDate >= CURDATE()')
+        .andWhere('b.deletedAt IS NULL')
+        .getRawOne<{ activeRooms: string | number | null }>();
+      const activeRooms = Number(raw?.activeRooms ?? 0);
+      if (activeRooms > payload.quantity) {
+        throw new ConflictException(
+          'Khong the giam so phong thap hon so phong dang co don hoat dong',
+        );
+      }
+    }
+
     const updatableFields: (keyof UpdateLocationRequestDto)[] = [
       'name',
       'description',
@@ -1021,6 +1086,9 @@ export class LocationRepository {
       'bufferMinutes',
       'area',
       'quantity',
+      'maxGuestCount',
+      'locationTypeId',
+      'isActive',
     ];
 
     for (const field of updatableFields) {
@@ -1030,6 +1098,51 @@ export class LocationRepository {
       }
     }
 
-    return await this.location.save(location);
+    const saved = await this.location.save(location);
+
+    if (payload.services !== undefined) {
+      if (payload.services.length > 0) {
+        const requestedIds = payload.services.map((s) => s.serviceId);
+        const existingCount = await this.dataSource
+          .getRepository(TBService)
+          .count({ where: { id: In(requestedIds) } });
+        if (existingCount !== requestedIds.length) {
+          throw new BadRequestException(
+            'Mot hoac nhieu tien ich khong ton tai',
+          );
+        }
+      }
+      await this.locationService.delete({ locationId });
+      if (payload.services.length > 0) {
+        await this.locationService.save(
+          payload.services.map((service) =>
+            this.locationService.create({
+              locationId,
+              serviceId: service.serviceId,
+              price: service.isFree ? undefined : service.price,
+              priceUnit: service.priceUnit,
+              isFree: service.isFree,
+              isActive: service.isActive ?? true,
+            }),
+          ),
+        );
+      }
+    }
+
+    if (payload.media !== undefined) {
+      await this.locationMedia.delete({ locationId });
+      if (payload.media.length > 0) {
+        await this.locationMedia.save(
+          payload.media.map((media) =>
+            this.locationMedia.create({
+              ...media,
+              locationId,
+            }),
+          ),
+        );
+      }
+    }
+
+    return saved;
   }
 }

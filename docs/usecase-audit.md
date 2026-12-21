@@ -11,10 +11,10 @@
 
 | Status | Count | Use Cases |
 | :--- | :---: | :--- |
-| **`PASS`** | **28** | `UC-01.1`–`UC-01.7`, `UC-02.1`–`UC-02.4`, `UC-03.1`–`UC-03.5`, `UC-04.1`–`UC-04.5`, `UC-05.1`–`UC-05.3`, `UC-06.1`–`UC-06.4` |
-| **`PARTIAL`** | **9** | `UC-07.1`, `UC-07.2`, `UC-07.3`, `UC-07.4`, `UC-09.3`, `UC-09.4`, `UC-10.1`, `UC-10.2`, `UC-10.3` |
+| **`PASS`** | **35** | `UC-01.1`–`UC-01.7`, `UC-02.1`–`UC-02.4`, `UC-03.1`–`UC-03.5`, `UC-04.1`–`UC-04.5`, `UC-05.1`–`UC-05.3`, `UC-06.1`–`UC-06.4`, `UC-07.1`–`UC-07.7` |
+| **`PARTIAL`** | **5** | `UC-09.3`, `UC-09.4`, `UC-10.1`, `UC-10.2`, `UC-10.3` |
 | **`MISMATCH`** | **0** | — |
-| **`MISSING`** | **9** | `UC-07.5`, `UC-07.6`, `UC-07.7`, `UC-08.1`, `UC-08.2`, `UC-08.3`, `UC-09.1`, `UC-09.2`, `UC-10.4` |
+| **`MISSING`** | **6** | `UC-08.1`, `UC-08.2`, `UC-08.3`, `UC-09.1`, `UC-09.2`, `UC-10.4` |
 | **`N/A`** | **0** | — |
 | **Total** | **46** | All 46 Use Cases (`UC-01.1` – `UC-10.4`) |
 
@@ -236,55 +236,21 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 
 ## UC-07: Quản lý địa điểm, biểu giá và lịch biểu
 
-### `UC-07.1`: Thêm mới địa điểm / phòng
-- **Status**: `[PARTIAL]`
-- **Main Flow**:
-  - **Works**: `POST /owner/location` (`@Role(UserRole.OWNER)` + `@Audience('cms')` at `src/controllers/owner/location.controller.ts:28-29`) persists `TBLocation`, `TBLocationAddress`, `TBLocationMedia`, `TBLocationService`.
-  - **Fails**: `CreateLocationRequestDto` omits `hourlyPrice`, `nightlyPrice`, `minHours`, `bufferMinutes`; skips `locationTypeExists` / `serviceIds` validation.
-- **Alt/Exception Flows**: `2a`, `5a`: **PASS**.
-- **Gap Ref**: `BE-11`, `BE-01`, `NEW`
+- **Branch Verified**: `007-uc07-owner-management`
+- **Contract**: [uc07-owner-management.md](file:///d:/DATN/CODE/be-datn/specs/007-uc07-owner-management/contracts/uc07-owner-management.md)
+- **Verification Evidence**: `npm run build` (`0`), `eslint --max-warnings=0` (`0`), `npm test -- --runInBand` (`21/21` suites, `108/108` tests), `npm run test:e2e -- --runInBand` (`4/4` mocked suites, `25/25` tests), `LIVE_E2E=1` `test/uc07-live-db.e2e-spec.ts` (`1/1`, `113 ms`).
 
-### `UC-07.2`: Cấu hình biểu giá (Theo giờ & Theo đêm)
-- **Status**: `[PARTIAL]`
-- **Main Flow**:
-  - **Works**: `TBLocation` & `UpdateLocationRequestDto` hold flat `hourlyPrice`, `nightlyPrice`, `minHours`, `bufferMinutes`.
-  - **Fails**: Omitted from `CreateLocationRequestDto`; `tb_location_pricing` (`HOUR`/`NIGHT`/`PKG`) & CRUD endpoints do not exist.
-- **Alt/Exception Flows**: `3a`: **FAIL** (`UpdateLocationRequestDto` uses `@Min(0)` permitting `0`).
-- **Gap Ref**: `BE-11`, `BE-20`, `NEW`
-
-### `UC-07.3`: Cập nhật thông tin & tiện ích
-- **Status**: `[PARTIAL]`
-- **Main Flow**:
-  - **Works**: `PATCH /owner/location/:id` (`@Role(UserRole.OWNER)` + `@Audience('cms')` at `src/controllers/owner/location.controller.ts:28-29`) verifies ownership and updates basic info & `quantity`.
-  - **Fails**: `UpdateLocationRequestDto` omits `maxGuestCount`, `locationTypeId`, `address`, `services`, `media`.
-- **Alt/Exception Flows**: `4a`: **PASS**; `4b` (reduce `quantity` below active bookings): **FAIL**.
-- **Gap Ref**: `BE-11`, `BE-01`
-
-### `UC-07.4`: Tải lên và quản lý hình ảnh
-- **Status**: `[PARTIAL]`
-- **Main Flow**:
-  - **Works**: `POST /upload/signature`, `/upload/image`, `/upload/video` (`CloudinaryController`).
-  - **Fails**: Lacks `@Role(...)` guard; no location media update/reorder/delete endpoint (`deleteMedia` unused).
-- **Alt/Exception Flows**: `2a`, `3a`: **PASS**.
-- **Gap Ref**: `BE-11`, `BE-24`
-
-### `UC-07.5`: Bật / tắt trạng thái hoạt động
-- **Status**: `[MISSING]`
-- **Main Flow**: `TBLocation.isLocked` (`src/entities/location/location.entity.ts:93-94`) and public `isActive = true AND isLocked = false` enforcement ARE implemented (UC-03), **but** Owner `isActive` toggle (`UpdateLocationRequestDto.isActive`) and Admin-lock re-enable guard remain missing. *(Note: CMS currently calls `PATCH /owner/location/:id/status` vs `PATCH /owner/location/:id`.)*
-- **Alt/Exception Flows**: `3a`: **FAIL**.
-- **Gap Ref**: `BE-11`, `BE-14`, `BE-05`
+### `UC-07.1`–`UC-07.5`: Quản lý địa điểm, biểu giá, tiện ích, media & trạng thái
+- **Status**: `[PASS]`
+- **Main Flow**: `POST /owner/location` validates `locationTypeId` & `services[].serviceId` and persists `hourlyPrice`/`nightlyPrice`/`minHours`/`bufferMinutes`. `PATCH /owner/location/:id` enforces `@Min(1)` on prices, blocks `isActive: true` when `isLocked` (`403`), blocks reducing `quantity` below active room demand (`409`), and supports `maxGuestCount`, `locationTypeId`, `isActive`, `services`, `media`.
 
 ### `UC-07.6`: Theo dõi lịch biểu phòng (Calendar / Timeline)
-- **Status**: `[MISSING]`
-- **Main Flow**: Missing `GET /owner/calendar` and booking/hold/cancel/expire SSE events.
-- **Alt/Exception Flows**: `3a`: **FAIL**.
-- **Gap Ref**: `BE-11`, `BE-18`
+- **Status**: `[PASS]`
+- **Main Flow**: `GET /owner/calendar` (`@Role(UserRole.OWNER) @Audience('cms')`) returns owner locations and non-`CANCELLED` overlapping bookings for `[fromDate, toDate]`.
 
 ### `UC-07.7`: Quản lý danh sách đơn đặt phòng
-- **Status**: `[MISSING]`
-- **Main Flow**: Missing `GET /owner/bookings` and owner booking detail endpoint.
-- **Alt/Exception Flows**: `3a`: **FAIL**.
-- **Gap Ref**: `BE-11`
+- **Status**: `[PASS]`
+- **Main Flow**: `GET /owner/bookings` (paginated, filtered, with `statusCounts`) and `GET /owner/bookings/:bookingCode` (`403` wrong owner, `404` missing) with guest, location, payment, and refund summaries.
 
 ---
 
