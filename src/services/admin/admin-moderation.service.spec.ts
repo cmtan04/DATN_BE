@@ -3,7 +3,11 @@ jest.mock('typeorm-transactional', () => ({
   runOnTransactionCommit: jest.fn(),
 }));
 
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { PaymentStatus, RefundStatus } from '@/assets/enum/payment.enum';
 import { AdminModerationService } from './admin-moderation.service';
 
@@ -11,6 +15,7 @@ describe('AdminModerationService refunds', () => {
   const refunds = { findOne: jest.fn(), save: jest.fn() };
   const payments = { update: jest.fn() };
   const notifications = { stage: jest.fn() };
+  const emails = { stage: jest.fn() };
   const service = new AdminModerationService(
     {} as never,
     {} as never,
@@ -20,6 +25,7 @@ describe('AdminModerationService refunds', () => {
     payments as never,
     {} as never,
     notifications as never,
+    emails as never,
   );
 
   beforeEach(() => {
@@ -57,7 +63,8 @@ describe('AdminModerationService refunds', () => {
     );
   });
 
-  it('stores the rejection reason without marking the payment refunded', async () => {
+  it('stores the rejection reason, returns the payment to PAID and emails the contact', async () => {
+    process.env.SUPPORT_ZALO = '0900000000';
     await service.updateRefundStatus(
       3,
       { status: 'REJECTED', adminNote: 'Sai tài khoản' },
@@ -71,6 +78,25 @@ describe('AdminModerationService refunds', () => {
         processedBy: 99,
       }),
     );
+    // Exactly the status: writing paidAt would move the deposit to another period.
+    expect(payments.update).toHaveBeenCalledWith(
+      { id: 7 },
+      { status: PaymentStatus.PAID },
+    );
+    const [email] = emails.stage.mock.calls[0] as [
+      { userId: number; lines: string[] },
+    ];
+    expect(email.userId).toBe(8);
+    expect(email.lines.join()).toContain('Sai tài khoản');
+    expect(email.lines.join()).toContain('0900000000');
+    delete process.env.SUPPORT_ZALO;
+  });
+
+  it('requires a reason to reject', async () => {
+    await expect(
+      service.updateRefundStatus(3, { status: 'REJECTED' }, 99),
+    ).rejects.toThrow(BadRequestException);
+    expect(refunds.save).not.toHaveBeenCalled();
     expect(payments.update).not.toHaveBeenCalled();
   });
 

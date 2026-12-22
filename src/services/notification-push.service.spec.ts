@@ -54,6 +54,17 @@ describe('NotificationPushService', () => {
     expect(gateway.send).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    NotificationType.BOOKING_CHECKED_IN,
+    NotificationType.BOOKING_COMPLETED,
+    NotificationType.REFUND_DECIDED,
+    NotificationType.OWNER_PAYOUT,
+    NotificationType.BANK_ACCOUNT_CHANGED,
+  ])('pushes %s', async (type) => {
+    await service.dispatch({ ...notification, type });
+    expect(gateway.send).toHaveBeenCalledTimes(1);
+  });
+
   it('avoids dispatch when re-registration invalidated the pre-send lookup', async () => {
     devices.findActiveFcmRegistration.mockResolvedValue(null);
     await service.dispatch(notification);

@@ -27,6 +27,7 @@ import {
   formatDateString,
   getDateRange,
   getTouchedDateStrings,
+  peakRooms,
   resolveBookingWindow,
   ResolvedBookingWindow,
 } from '@/utils/date.util';
@@ -186,7 +187,7 @@ export class BookingRepository {
       bufferMinutes,
     ).getTime();
 
-    const events: Array<{ time: number; delta: number }> = [];
+    const held: Parameters<typeof peakRooms>[0] = [];
     for (const booking of overlappingBookings) {
       const bStart = resolveBookingWindow({
         bookingType: BookingType.HOURLY,
@@ -215,21 +216,15 @@ export class BookingRepository {
       const overlapStart = Math.max(reqStartMs, bStartMs);
       const overlapEnd = Math.min(reqEndWithBufferMs, bEndWithBufferMs);
       if (overlapStart < overlapEnd) {
-        events.push({ time: overlapStart, delta: Number(booking.roomNumber) });
-        events.push({ time: overlapEnd, delta: -Number(booking.roomNumber) });
+        held.push({
+          start: overlapStart,
+          end: overlapEnd,
+          rooms: Number(booking.roomNumber),
+        });
       }
     }
 
-    events.sort((a, b) => a.time - b.time || a.delta - b.delta);
-
-    let currentConcurrent = 0;
-    let peakFromBookings = 0;
-    for (const event of events) {
-      currentConcurrent += event.delta;
-      if (currentConcurrent > peakFromBookings) {
-        peakFromBookings = currentConcurrent;
-      }
-    }
+    const peakFromBookings = peakRooms(held);
 
     const dateSet = new Set(dateStrings);
     const nightlyBookedByDate = new Map<string, number>();
@@ -537,6 +532,7 @@ export class BookingRepository {
         'payment.paidAt as paidAt',
         'refund.status as refundStatus',
         'refund.refundAmount as refundAmount',
+        'refund.adminNote as refundAdminNote',
         'booking.id as id',
         'booking.bookingCode as bookingCode',
         'booking.bookingType as bookingType',

@@ -12,3 +12,12 @@ export function calculateRefundPercentage(
   if (diffHours >= 24) return 50;
   return 0;
 }
+
+/** Cancellation fee is shared 50/50; the odd dong stays with the platform. */
+export function splitCancellationFee(fee: number): {
+  ownerShare: number;
+  platformShare: number;
+} {
+  const ownerShare = Math.floor(fee / 2);
+  return { ownerShare, platformShare: fee - ownerShare };
+}

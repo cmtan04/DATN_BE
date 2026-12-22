@@ -1,4 +1,4 @@
-const VIETQR_BANK_MAP: Record<string, string> = {
+export const VIETQR_BANK_MAP: Record<string, string> = {
   '970422': 'MBBank',
   '970436': 'Vietcombank',
   '970415': 'VietinBank',

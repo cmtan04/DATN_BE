@@ -25,15 +25,21 @@ import {
   UserBookingItemDto,
   RawBookingData,
 } from '@/dtos/booking.dto';
-import { BookingStatus, BookingType } from '@/assets/enum/payment.enum';
+import {
+  BookingStatus,
+  BookingType,
+  RefundStatus,
+} from '@/assets/enum/payment.enum';
 import {
   addMinutes,
   calculateDurationHours,
   formatDateString,
+  getCheckInWindow,
   getDateRange,
   getTouchedDateStrings,
   resolveBookingWindow,
 } from '@/utils/date.util';
+import { getSupportZalo } from '@/utils/support.util';
 import { generateCode } from '@/utils/nanoID.util';
 import { signQrTicketToken, verifyQrTicketToken } from '@/utils/qr-ticket.util';
 import { DataSource, EntityManager, FindOptionsWhere } from 'typeorm';
@@ -45,6 +51,7 @@ import { TBBooking } from '@/entities/booking.entity';
 
 import { NotificationWriter } from '@/services/notification-writer.service';
 import { NotificationType } from '@/assets/enum/notification.enum';
+import { NotificationResponseDto } from '@/dtos/notification.dto';
 
 @Injectable()
 export class BookingService {
@@ -86,6 +93,12 @@ export class BookingService {
         paidAt: b.paidAt ?? null,
         refundStatus: b.refundStatus ?? null,
         refundAmount: b.refundAmount == null ? null : Number(b.refundAmount),
+        ...(b.refundStatus === RefundStatus.REJECTED
+          ? {
+              refundRejectReason: b.refundAdminNote ?? null,
+              supportZalo: getSupportZalo(),
+            }
+          : { refundRejectReason: null, supportZalo: null }),
         location: {
           id: Number(b.locationId),
           name: String(b.locationName),
@@ -356,6 +369,7 @@ export class BookingService {
       : this.dataSource.getRepository(TBBooking);
 
     const updateData: Partial<TBBooking> = { status };
+    if (status === BookingStatus.CANCELLED) updateData.cancelledAt = new Date();
     if (note !== undefined) {
       updateData.note = note;
     }
@@ -550,7 +564,9 @@ export class BookingService {
       targetCode = verified.bookingCode;
     }
 
-    return await this.dataSource.transaction(async (manager) => {
+    let notifications: NotificationResponseDto[] = [];
+    let guestId: number | undefined;
+    const result = await this.dataSource.transaction(async (manager) => {
       const bookingRepo = manager.getRepository(TBBooking);
       const booking = await bookingRepo
         .createQueryBuilder('b')
@@ -574,9 +590,7 @@ export class BookingService {
         );
       }
 
-      if (booking.status === BookingStatus.CHECKED_IN) {
-        throw new ConflictException('Đơn đặt phòng đã được check-in trước đó');
-      }
+      this.assertNotProcessed(booking);
       if (booking.status !== BookingStatus.CONFIRMED) {
         throw new BadRequestException(
           'Chỉ có thể check-in cho đơn đã xác nhận thanh toán',
@@ -584,9 +598,29 @@ export class BookingService {
       }
 
       const now = new Date();
+      const { opensAt, closesAt } = getCheckInWindow(booking);
+      if (now < opensAt || now >= closesAt) {
+        const window = `từ ${this.formatVnTime(opensAt)} đến trước ${this.formatVnTime(closesAt)}`;
+        throw new BadRequestException(
+          now < opensAt
+            ? `Chưa đến ngày nhận phòng. Đơn này được nhận phòng ${window}`
+            : `Đã hết thời gian nhận phòng. Đơn này được nhận phòng ${window}`,
+        );
+      }
+
       booking.status = BookingStatus.CHECKED_IN;
       booking.checkedInAt = now;
       await bookingRepo.save(booking);
+      notifications = await this.notificationWriter.record(manager, [
+        {
+          userId: booking.userId,
+          type: NotificationType.BOOKING_CHECKED_IN,
+          eventKey: `booking:${booking.id}:checked-in`,
+          title: 'Nhận phòng thành công',
+          message: `Bạn đã nhận phòng tại ${location.name} (đơn ${booking.bookingCode}).`,
+        },
+      ]);
+      guestId = booking.userId;
 
       return {
         bookingId: booking.id,
@@ -596,6 +630,38 @@ export class BookingService {
         checkedOutAt: booking.checkedOutAt ?? null,
         message: 'Check-in thành công',
       };
+    });
+    this.notificationWriter.publish(notifications, guestId);
+    return result;
+  }
+
+  private assertNotProcessed(booking: TBBooking): void {
+    const processed: Partial<Record<BookingStatus, [string, Date | null]>> = {
+      [BookingStatus.CHECKED_IN]: [
+        'đã được check-in trước đó',
+        booking.checkedInAt,
+      ],
+      [BookingStatus.COMPLETED]: ['đã hoàn tất trước đó', booking.checkedOutAt],
+      [BookingStatus.CANCELLED]: ['đã bị hủy', booking.cancelledAt],
+    };
+    const found = processed[booking.status];
+    if (!found) return;
+    const [text, processedAt] = found;
+    throw new ConflictException({
+      statusCode: 409,
+      error: 'Conflict',
+      message:
+        `Đơn đặt phòng ${text}` +
+        (processedAt ? ` (${this.formatVnTime(processedAt)})` : ''),
+      processedAt: processedAt ?? null,
+    });
+  }
+
+  private formatVnTime(date: Date): string {
+    return date.toLocaleString('vi-VN', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      dateStyle: 'short',
+      timeStyle: 'short',
     });
   }
 
@@ -614,7 +680,9 @@ export class BookingService {
       );
     }
 
-    return await this.dataSource.transaction(async (manager) => {
+    let notifications: NotificationResponseDto[] = [];
+    let guestId: number | undefined;
+    const result = await this.dataSource.transaction(async (manager) => {
       const bookingRepo = manager.getRepository(TBBooking);
       const qb = bookingRepo
         .createQueryBuilder('b')
@@ -652,6 +720,16 @@ export class BookingService {
       booking.status = BookingStatus.COMPLETED;
       booking.checkedOutAt = now;
       await bookingRepo.save(booking);
+      notifications = await this.notificationWriter.record(manager, [
+        {
+          userId: booking.userId,
+          type: NotificationType.BOOKING_COMPLETED,
+          eventKey: `booking:${booking.id}:completed`,
+          title: 'Chuyến đi đã hoàn tất',
+          message: `Cảm ơn bạn đã lưu trú tại ${location.name} (đơn ${booking.bookingCode}). Hãy chia sẻ đánh giá của bạn về cơ sở này.`,
+        },
+      ]);
+      guestId = booking.userId;
 
       return {
         bookingId: booking.id,
@@ -662,5 +740,7 @@ export class BookingService {
         message: 'Xác nhận trả phòng thành công',
       };
     });
+    this.notificationWriter.publish(notifications, guestId);
+    return result;
   }
 }

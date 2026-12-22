@@ -55,7 +55,13 @@ import {
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { NotificationType } from '@/assets/enum/notification.enum';
 import { NotificationWriter } from '@/services/notification-writer.service';
-import { calculateRefundPercentage } from '@/utils/refund.util';
+import {
+  calculateRefundPercentage,
+  splitCancellationFee,
+} from '@/utils/refund.util';
+import { TBLocation } from '@/entities/location/location.entity';
+import { TBOwnerBankAccount } from '@/entities/owner_bank_account.entity';
+import { TBOwnerPayout } from '@/entities/owner_payout.entity';
 @Injectable()
 export class BookingProcessService {
   private readonly logger = new Logger(BookingProcessService.name);
@@ -687,6 +693,7 @@ export class BookingProcessService {
       );
     }
     await this.notificationWriter.stage(items, booking.userId);
+    await this.createOwnerPayout(booking, cancellationFee);
 
     return {
       unpaid,
@@ -705,6 +712,49 @@ export class BookingProcessService {
             : 'Hủy đặt phòng thành công.',
       },
     };
+  }
+
+  /** Half of what the guest does not get back belongs to the owner. */
+  private async createOwnerPayout(
+    booking: TBBooking,
+    cancellationFee: number,
+  ): Promise<void> {
+    const { ownerShare } = splitCancellationFee(cancellationFee);
+    if (ownerShare <= 0) return;
+    const manager = this.dataSource.manager;
+    const location = await manager.findOneOrFail(TBLocation, {
+      select: { id: true, ownerId: true, name: true },
+      where: { id: booking.locationId },
+      withDeleted: true,
+    });
+    const { ownerId } = location;
+    const payout = await manager.save(TBOwnerPayout, {
+      bookingId: booking.id,
+      ownerId,
+      amount: ownerShare,
+      history: [],
+      createdAt: new Date(),
+    });
+    const hasAccount = await manager.exists(TBOwnerBankAccount, {
+      where: { ownerId },
+    });
+    await this.notificationWriter.stage(
+      [
+        {
+          userId: ownerId,
+          type: NotificationType.OWNER_PAYOUT,
+          eventKey: `payout:${payout.id}:created`,
+          title: 'Bạn được chia phí hủy phòng',
+          message:
+            `Đơn ${booking.bookingCode} tại ${location.name} đã bị hủy. ` +
+            `Bạn sẽ nhận ${ownerShare} VND.` +
+            (hasAccount
+              ? ''
+              : ' Hãy khai báo tài khoản ngân hàng để nhận tiền.'),
+        },
+      ],
+      ownerId,
+    );
   }
 
   async handleExpiredBookings(): Promise<void> {

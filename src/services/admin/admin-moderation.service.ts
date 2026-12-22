@@ -22,6 +22,8 @@ import { TBUserProfile } from '@/entities/user/user_profile.entity';
 import { PaymentStatus, RefundStatus } from '@/assets/enum/payment.enum';
 import { NotificationType } from '@/assets/enum/notification.enum';
 import { NotificationWriter } from '@/services/notification-writer.service';
+import { TransactionEmailService } from '@/services/transaction-email.service';
+import { getSupportZalo } from '@/utils/support.util';
 import { LocationReviewRepository } from '@/repositories/location-review.repository';
 import {
   AdminLocationTypeDto,
@@ -50,6 +52,7 @@ export class AdminModerationService {
     private readonly paymentRepo: Repository<TBPayment>,
     private readonly reviewRepository: LocationReviewRepository,
     private readonly notifications: NotificationWriter,
+    private readonly emails: TransactionEmailService,
   ) {}
 
   @Transactional()
@@ -300,41 +303,54 @@ export class AdminModerationService {
       );
     }
 
-    const nextStatus =
-      dto.status === 'COMPLETED'
-        ? RefundStatus.COMPLETED
-        : RefundStatus.REJECTED;
+    const completed = dto.status === 'COMPLETED';
+    const nextStatus = completed
+      ? RefundStatus.COMPLETED
+      : RefundStatus.REJECTED;
+    if (!completed && !dto.adminNote?.trim()) {
+      throw new BadRequestException('Vui lòng nhập lý do từ chối hoàn tiền');
+    }
     refund.status = nextStatus;
     refund.adminNote = dto.adminNote || null;
     refund.processedBy = adminId;
     refund.processedAt = new Date();
     const saved = await this.refundRepo.save(refund);
 
-    if (nextStatus === RefundStatus.COMPLETED) {
-      await this.paymentRepo.update(
-        { id: refund.paymentId },
-        { status: PaymentStatus.REFUNDED },
-      );
-    }
+    // Only the status: paidAt must keep the day the deposit really arrived.
+    await this.paymentRepo.update(
+      { id: refund.paymentId },
+      { status: completed ? PaymentStatus.REFUNDED : PaymentStatus.PAID },
+    );
 
+    const title = completed
+      ? 'Yêu cầu hoàn tiền đã hoàn tất'
+      : 'Yêu cầu hoàn tiền bị từ chối';
+    const message = completed
+      ? `Yêu cầu hoàn tiền #${refund.id} (${refund.refundAmount} VND) đã được chuyển khoản.${dto.adminNote ? ` Ghi chú: ${dto.adminNote}` : ''}`
+      : `Yêu cầu hoàn tiền #${refund.id} đã bị từ chối. Lý do: ${dto.adminNote}`;
     await this.notifications.stage(
       [
         {
           userId: refund.userId,
-          type: NotificationType.GENERAL,
+          type: NotificationType.REFUND_DECIDED,
           eventKey: `refund:${refund.id}:${nextStatus}`,
-          title:
-            nextStatus === RefundStatus.COMPLETED
-              ? 'Yêu cầu hoàn tiền đã hoàn tất'
-              : 'Yêu cầu hoàn tiền bị từ chối',
-          message:
-            nextStatus === RefundStatus.COMPLETED
-              ? `Yêu cầu hoàn tiền #${refund.id} (${refund.refundAmount} VND) đã được chuyển khoản.${dto.adminNote ? ` Ghi chú: ${dto.adminNote}` : ''}`
-              : `Yêu cầu hoàn tiền #${refund.id} đã bị từ chối.${dto.adminNote ? ` Lý do: ${dto.adminNote}` : ''}`,
+          title,
+          message,
         },
       ],
       refund.userId,
     );
+    const zalo = getSupportZalo();
+    this.emails.stage({
+      userId: refund.userId,
+      subject: `[StayHub] ${title}`,
+      lines: [
+        message,
+        ...(!completed && zalo
+          ? [`Nếu cần hỗ trợ, vui lòng liên hệ quản trị viên qua Zalo: ${zalo}`]
+          : []),
+      ],
+    });
 
     return saved;
   }
