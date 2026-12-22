@@ -177,12 +177,12 @@ Khách đã nhận phòng và đã rời đi. Chủ cơ sở không xác nhận 
 | Q-04 | GAP | Đơn sắp tới khi khóa địa điểm | Quản trị viên chọn hủy hết và hoàn 100%, hoặc giữ đơn | RESOLVED | Người dùng, 2026-12-22 | FR-008 |
 | Q-05 | GAP | Ngăn Chủ cơ sở lợi dụng "khách không đến", và sửa đơn ghi nhầm | Chủ cơ sở phải báo; khách có 24 giờ phản hồi; Quản trị viên phân xử | RESOLVED | Người dùng, 2026-12-22 | US-3, FR-009, FR-010, FR-017–FR-020 |
 | Q-06 | GAP | Đơn cũ quá hạn trước khi phát hành | Đóng, không chia tiền | RESOLVED | Người dùng, 2026-12-22 | FR-010 |
-| A-07 | GAP | Hạn để Chủ cơ sở báo khách không đến | 24 giờ sau giờ trả phòng, quá hạn thì tự đóng và không được chia | ASSUMED | US-3 | FR-009, FR-017 |
-| A-08 | GAP | Chủ cơ sở nhờ hủy bằng cách nào? | Qua Zalo hỗ trợ, ngoài ứng dụng | ASSUMED | Assumptions | FR-001 |
-| A-09 | GAP | Hủy khi đơn đã ghi nhận phòng | Chỉ Quản trị viên được hủy, để xử lý trường hợp Chủ cơ sở nhận phòng khống | ASSUMED | Soát độc lập | FR-002 |
-| A-10 | GAP | Khoản khách không đến có nằm trong duyệt toàn bộ? | Không, phải xem riêng | ASSUMED | US-3 | FR-020 |
-| A-11 | GAP | Khách bỏ lỡ hoặc bỏ qua thông báo nên Chủ cơ sở gian vẫn được chia | Chấp nhận rủi ro còn lại; Quản trị viên thấy tần suất và vẫn phải duyệt từng khoản | ASSUMED | Soát độc lập | FR-018, FR-020 |
-| A-12 | GAP | Từ chối khoản hoàn của đơn do Quản trị viên hủy | Không cho phép, vì đã cam kết hoàn 100% | ASSUMED | Soát độc lập | FR-003, FR-004 |
-| A-13 | GAP | Máy chủ dừng làm Chủ cơ sở mất hạn báo | Chấp nhận, xử lý ngoài hệ thống | ASSUMED | Soát độc lập | FR-017 |
-| A-14 | GAP | Chủ cơ sở xui khách tự hủy tại quầy | Ngoài phạm vi; chính sách khách tự hủy không đổi trong đợt này | ASSUMED | Soát độc lập | Assumptions |
-| A-15 | GAP | Chủ cơ sở ghi khống nhận phòng rồi trả phòng ngay, đơn đã hoàn tất nên không hủy được | Chấp nhận; Chủ cơ sở không được lợi gì, khách vẫn đánh giá được và liên hệ Quản trị viên | ASSUMED | Soát độc lập | FR-002 |
+| A-07 | GAP | Hạn để Chủ cơ sở báo khách không đến | 24 giờ sau giờ trả phòng, quá hạn thì tự đóng và không được chia | CONFIRMED (người dùng duyệt 2026-12-22) | US-3 | FR-009, FR-017 |
+| A-08 | GAP | Chủ cơ sở nhờ hủy bằng cách nào? | Qua Zalo hỗ trợ, ngoài ứng dụng | CONFIRMED (người dùng duyệt 2026-12-22) | Assumptions | FR-001 |
+| A-09 | GAP | Hủy khi đơn đã ghi nhận phòng | Chỉ Quản trị viên được hủy, để xử lý trường hợp Chủ cơ sở nhận phòng khống | CONFIRMED (người dùng duyệt 2026-12-22) | Soát độc lập | FR-002 |
+| A-10 | GAP | Khoản khách không đến có nằm trong duyệt toàn bộ? | Không, phải xem riêng | CONFIRMED (người dùng duyệt 2026-12-22) | US-3 | FR-020 |
+| A-11 | GAP | Khách bỏ lỡ hoặc bỏ qua thông báo nên Chủ cơ sở gian vẫn được chia | Chấp nhận rủi ro còn lại; Quản trị viên thấy tần suất và vẫn phải duyệt từng khoản | CONFIRMED (người dùng duyệt 2026-12-22) | Soát độc lập | FR-018, FR-020 |
+| A-12 | GAP | Từ chối khoản hoàn của đơn do Quản trị viên hủy | Không cho phép, vì đã cam kết hoàn 100% | CONFIRMED (người dùng duyệt 2026-12-22) | Soát độc lập | FR-003, FR-004 |
+| A-13 | GAP | Máy chủ dừng làm Chủ cơ sở mất hạn báo | Chấp nhận, xử lý ngoài hệ thống | CONFIRMED (người dùng duyệt 2026-12-22) | Soát độc lập | FR-017 |
+| A-14 | GAP | Chủ cơ sở xui khách tự hủy tại quầy | Ngoài phạm vi; chính sách khách tự hủy không đổi trong đợt này | CONFIRMED (người dùng duyệt 2026-12-22) | Soát độc lập | Assumptions |
+| A-15 | GAP | Chủ cơ sở ghi khống nhận phòng rồi trả phòng ngay, đơn đã hoàn tất nên không hủy được | Chấp nhận; Chủ cơ sở không được lợi gì, khách vẫn đánh giá được và liên hệ Quản trị viên | CONFIRMED (người dùng duyệt 2026-12-22) | Soát độc lập | FR-002 |

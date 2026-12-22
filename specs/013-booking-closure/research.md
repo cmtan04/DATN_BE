@@ -65,3 +65,18 @@ Doanh thu Chủ cơ sở lấy từ bảng khoản chi, nên tự gồm khoản 
 ## R10. Thứ tự khóa
 
 Đơn, rồi yêu cầu hoàn hoặc khoản chi. Giống luồng hủy hiện có, nên không có thứ tự mới.
+
+## R11. Các nơi dùng `BookingStatus`
+
+| Nơi | Kết luận với `NO_SHOW` |
+|---|---|
+| `booking.repository.ts`, lọc khác `CANCELLED` khi tính phòng trống | Giữ phòng như đơn hoàn tất; thời gian đã qua nên không chặn đơn mới |
+| `booking.repository.ts`, đơn hết hạn giữ chỗ; `booking.service.ts`, giới hạn số đơn giữ chỗ | Chỉ trạng thái 0 và 1, không đổi |
+| `location.repository.ts`, số phòng tối thiểu | Chỉ đơn chưa kết thúc, không đổi |
+| `payment.repository.ts`, tạo thanh toán | Chỉ đơn chờ thanh toán, không đổi |
+| `booking.service.ts`, vé QR | Chỉ đơn đã xác nhận hoặc đang ở, không đổi |
+| `booking.service.ts`, nhận và trả phòng | `assertNotProcessed` trả 409 |
+| `bookingProcess.service.ts`, webhook | Tiền đến muộn được báo đối soát, không đổi |
+| `location-review.service.ts` | Chỉ đơn hoàn tất, nên không đánh giá được |
+| `owner-booking.service.ts` | Thêm số đếm; lịch vẫn hiện đơn vì phòng đã được giữ |
+| `report.service.ts` | Thêm vào phòng đã bán và bảng đếm; doanh thu lấy từ khoản chi |
