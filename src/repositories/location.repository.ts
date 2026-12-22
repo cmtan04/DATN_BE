@@ -1,3 +1,4 @@
+import { ANY_CASE } from '@/utils/search.util';
 import {
   CreateLocationMediaRequestDto,
   CreateLocationRepositoryDto,
@@ -379,14 +380,17 @@ export class LocationRepository {
       const cleanedKeyword = this.buildCleanedVietNameseString(filter.keyword);
       query.andWhere(
         new Brackets((qb) => {
-          qb.where('address.normalFullAddress LIKE :cleanedKeyword', {
-            cleanedKeyword: `%${cleanedKeyword}%`,
-          })
-            .orWhere('location.name LIKE :rawKeyword', {
+          qb.where(
+            `address.normalFullAddress LIKE :cleanedKeyword ${ANY_CASE}`,
+            {
+              cleanedKeyword: `%${cleanedKeyword}%`,
+            },
+          )
+            .orWhere(`location.name LIKE :rawKeyword ${ANY_CASE}`, {
               rawKeyword: `%${filter.keyword}%`,
             })
             .orWhere(
-              "REPLACE(LOWER(location.name), 'đ', 'd') LIKE :cleanedKeyword",
+              `REPLACE(LOWER(location.name), 'đ', 'd') LIKE :cleanedKeyword ${ANY_CASE}`,
               {
                 cleanedKeyword: `%${cleanedKeyword}%`,
               },
@@ -928,16 +932,19 @@ export class LocationRepository {
       const cleanedKeyword = this.buildCleanedVietNameseString(filter.keyword);
       query.andWhere(
         new Brackets((qb) => {
-          qb.where('address.normalFullAddress LIKE :cleanedKeyword', {
-            cleanedKeyword: `%${cleanedKeyword}%`,
-          })
-            .orWhere('location.name LIKE :rawKeyword', {
+          qb.where(
+            `address.normalFullAddress LIKE :cleanedKeyword ${ANY_CASE}`,
+            {
+              cleanedKeyword: `%${cleanedKeyword}%`,
+            },
+          )
+            .orWhere(`location.name LIKE :rawKeyword ${ANY_CASE}`, {
               rawKeyword: `%${filter.keyword}%`,
             })
-            .orWhere('ownerUser.email LIKE :rawKeyword', {
+            .orWhere(`ownerUser.email LIKE :rawKeyword ${ANY_CASE}`, {
               rawKeyword: `%${filter.keyword}%`,
             })
-            .orWhere('ownerProfile.fullName LIKE :rawKeyword', {
+            .orWhere(`ownerProfile.fullName LIKE :rawKeyword ${ANY_CASE}`, {
               rawKeyword: `%${filter.keyword}%`,
             })
             .orWhere('ownerProfile.phoneNumber LIKE :rawKeyword', {

@@ -14,6 +14,8 @@ export const PHONE_RULE_MESSAGE = 'Phone number format is invalid';
 
 /** Largest value a MySQL INT column holds. */
 export const MAX_INT = 2_147_483_647;
+/** Cleaning time between two stays: one day at most. */
+export const MAX_BUFFER_MINUTES = 1440;
 
 /** May be left out, but unlike IsOptional an explicit null is validated. */
 export const OptionalNotNull = () =>
@@ -22,6 +24,13 @@ export const OptionalNotNull = () =>
 export function Trim() {
   return Transform(({ value }: { value: unknown }): unknown =>
     typeof value === 'string' ? value.trim() : value,
+  );
+}
+
+/** Emails are stored in lower case: the database may compare case-sensitively. */
+export function NormalizeEmail() {
+  return Transform(({ value }: { value: unknown }): unknown =>
+    typeof value === 'string' ? value.trim().toLowerCase() : value,
   );
 }
 

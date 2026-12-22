@@ -291,7 +291,7 @@ export class PayoutService {
         TBOwnerBankAccount,
         {
           where: { ownerId: payout.ownerId },
-          lock: { mode: 'pessimistic_read' },
+          lock: { mode: 'pessimistic_write' },
         },
       );
       if (!account)

@@ -316,7 +316,7 @@ export class BookingProcessService {
     return true;
   }
 
-  @Transactional()
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   private async retireUnpaidAttempt(
     bookingId: number,
     claim: TBPayment,
@@ -341,7 +341,7 @@ export class BookingProcessService {
     return true;
   }
 
-  @Transactional()
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   private async finalizeCheckout(
     bookingId: number,
     claim: TBPayment,
@@ -417,7 +417,7 @@ export class BookingProcessService {
     }
   }
 
-  @Transactional()
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   private async processWebhookTransaction(
     eventKey: string,
     description: string,
@@ -602,7 +602,7 @@ export class BookingProcessService {
     return response;
   }
 
-  @Transactional()
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   private async cancelLocked(
     id: number,
     userId: number,
@@ -833,9 +833,9 @@ export class BookingProcessService {
     }
   }
 
-  @Transactional()
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   private async expireSingleBooking(id: number, cutoff: Date): Promise<void> {
-    const booking = await this.bookingService.lockBooking(id, true);
+    const booking = await this.bookingService.lockBooking(id);
     if (
       !booking ||
       !this.isAwaitingPayment(booking.status) ||

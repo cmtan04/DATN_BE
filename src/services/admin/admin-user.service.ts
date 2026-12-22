@@ -1,3 +1,4 @@
+import { ANY_CASE } from '@/utils/search.util';
 import {
   BadRequestException,
   Injectable,
@@ -62,7 +63,7 @@ export class AdminUserService {
     if (query.search?.trim()) {
       const kw = `%${query.search.trim()}%`;
       qb.andWhere(
-        '(u.email LIKE :kw OR up.fullName LIKE :kw OR up.phoneNumber LIKE :kw)',
+        `(u.email LIKE :kw ${ANY_CASE} OR up.fullName LIKE :kw ${ANY_CASE} OR up.phoneNumber LIKE :kw)`,
         { kw },
       );
     }

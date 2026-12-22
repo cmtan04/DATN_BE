@@ -392,7 +392,7 @@ describe('UC-02 booking transitions', () => {
     expect(repository.save.mock.calls[1][0]).not.toHaveProperty('id');
   });
 
-  it('skips a locked or already-cancelled order without restoring availability twice', async () => {
+  it('skips a missing or already-cancelled order without restoring availability twice', async () => {
     const expired = { ...booking, holdExpiresAt: new Date(0) };
     bookings.findExpiredBookings.mockResolvedValue([expired, expired, expired]);
     bookings.lockBooking
@@ -401,7 +401,7 @@ describe('UC-02 booking transitions', () => {
       .mockResolvedValueOnce({ ...expired, status: BookingStatus.CANCELLED });
     await service.handleExpiredBookings();
     expect(bookings.lockBooking).toHaveBeenCalledTimes(3);
-    expect(bookings.lockBooking).toHaveBeenCalledWith(booking.id, true);
+    expect(bookings.lockBooking).toHaveBeenCalledWith(booking.id);
     expect(bookings.restoreBookingAvailabilities).toHaveBeenCalledTimes(1);
     expect(payments.updatePaymentStatus).toHaveBeenCalledWith(
       { bookingId: booking.id, status: PaymentStatus.UNPAID },

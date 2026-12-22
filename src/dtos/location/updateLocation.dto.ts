@@ -17,7 +17,12 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import { MAX_INT, OptionalNotNull, Trim } from '@/common/validators/validators';
+import {
+  MAX_BUFFER_MINUTES,
+  MAX_INT,
+  OptionalNotNull,
+  Trim,
+} from '@/common/validators/validators';
 import {
   CreateLocationAddressRequestDto,
   CreateLocationMediaRequestDto,
@@ -131,7 +136,7 @@ export class UpdateLocationRequestDto {
   @Type(() => Number)
   @IsInt()
   @Min(0)
-  @Max(MAX_INT)
+  @Max(MAX_BUFFER_MINUTES)
   bufferMinutes?: number;
 
   @ApiPropertyOptional({ example: 45 })

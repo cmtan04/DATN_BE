@@ -73,7 +73,9 @@ export class PaymentRepository {
     const repo = manager
       ? manager.getRepository(TBBooking)
       : this.bookingRepository;
-    return await repo.findOne({ where: { bookingCode, userId } });
+    return await repo.findOne({
+      where: { bookingCode: bookingCode.trim().toUpperCase(), userId },
+    });
   }
 
   public async findBookingById(

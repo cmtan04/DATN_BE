@@ -1,3 +1,4 @@
+import { MAX_BUFFER_MINUTES } from '@/common/validators/validators';
 import {
   HOLD_SLOT_TTL_MS,
   HoldSlotCacheService,
@@ -37,7 +38,7 @@ import {
   getCheckInWindow,
   getDateRange,
   getTouchedDateStrings,
-  resolveBookingWindow,
+  resolveRequestedWindow,
 } from '@/utils/date.util';
 import { isOwnerInactive } from '@/utils/owner.util';
 import {
@@ -144,7 +145,7 @@ export class BookingService {
     userId: number,
     payload: CreateBookingRequestDto,
   ): Promise<CreateBookingResponseDto> {
-    const window = resolveBookingWindow(payload);
+    const window = resolveRequestedWindow(payload);
     if (window.startTime.getTime() < Date.now()) {
       throw new BadRequestException(
         'Thời gian bắt đầu không được nằm trong quá khứ',
@@ -184,7 +185,10 @@ export class BookingService {
           throw new BadRequestException('Tổng tiền đặt phòng không hợp lệ');
         }
         const maxQuantity = location.quantity ?? 0;
-        const buffer = Number(location.bufferMinutes ?? 0);
+        const buffer = Math.min(
+          Number(location.bufferMinutes ?? 0),
+          MAX_BUFFER_MINUTES,
+        );
         const token = this.holdSlots.reserve(
           location.id,
           window.startTime.getTime(),
@@ -279,7 +283,7 @@ export class BookingService {
   public async getAvailableRooms(
     payload: GetAvailableRoomsRequestDto,
   ): Promise<GetAvailableRoomsResponseDto> {
-    const window = resolveBookingWindow(payload);
+    const window = resolveRequestedWindow(payload);
     const now = new Date();
 
     if (window.bookingType === BookingType.HOURLY) {
@@ -325,7 +329,7 @@ export class BookingService {
   }
 
   private getPrice(
-    window: ReturnType<typeof resolveBookingWindow>,
+    window: ReturnType<typeof resolveRequestedWindow>,
     location: Pick<
       TBLocation,
       'hourlyPrice' | 'nightlyPrice' | 'price' | 'minHours'
@@ -426,11 +430,8 @@ export class BookingService {
   /**
    * Tìm các booking đã hết hạn (PENDING_PAYMENT hoặc CREATED quá thời gian).
    */
-  public async lockBooking(
-    id: number,
-    skipLocked = false,
-  ): Promise<TBBooking | null> {
-    return this.bookingRepository.lockBooking(id, skipLocked);
+  public async lockBooking(id: number): Promise<TBBooking | null> {
+    return this.bookingRepository.lockBooking(id);
   }
 
   public async findExpiredBookings(
@@ -499,7 +500,7 @@ export class BookingService {
     const code = bookingCode.trim();
     const bookingRepo = this.dataSource.getRepository(TBBooking);
     const booking = await bookingRepo.findOne({
-      where: { bookingCode: code },
+      where: { bookingCode: code.toUpperCase() },
     });
     if (!booking || booking.userId !== userId) {
       throw new NotFoundException('Không tìm thấy đơn đặt phòng');
@@ -604,7 +605,7 @@ export class BookingService {
       const booking = await bookingRepo
         .createQueryBuilder('b')
         .setLock('pessimistic_write')
-        .where('b.bookingCode = :code', { code: targetCode })
+        .where('b.bookingCode = :code', { code: targetCode.toUpperCase() })
         .getOne();
 
       if (!booking) {
@@ -721,7 +722,7 @@ export class BookingService {
         .createQueryBuilder('b')
         .setLock('pessimistic_write');
       if (rawCode) {
-        qb.where('b.bookingCode = :code', { code: rawCode });
+        qb.where('b.bookingCode = :code', { code: rawCode.toUpperCase() });
       } else {
         qb.where('b.id = :id', { id: bookingId });
       }

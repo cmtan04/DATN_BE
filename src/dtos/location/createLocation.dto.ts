@@ -22,7 +22,11 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { GetLocationDetailResponseDto } from './getLocations.dto';
-import { MAX_INT, Trim } from '@/common/validators/validators';
+import {
+  MAX_BUFFER_MINUTES,
+  MAX_INT,
+  Trim,
+} from '@/common/validators/validators';
 
 type LocationMediaType = 'image' | 'video';
 
@@ -203,7 +207,7 @@ export class CreateLocationRequestDto {
   @Type(() => Number)
   @IsInt()
   @Min(0)
-  @Max(MAX_INT)
+  @Max(MAX_BUFFER_MINUTES)
   bufferMinutes?: number;
 
   @ApiProperty({ example: 45 })

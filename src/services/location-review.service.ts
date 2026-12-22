@@ -116,7 +116,7 @@ export class LocationReviewService {
     return review;
   }
 
-  @Transactional()
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   public async replyReview(
     ownerId: number,
     reviewId: number,
