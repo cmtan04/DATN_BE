@@ -13,6 +13,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Max,
   Min,
   MaxLength,
   ValidateIf,
@@ -292,6 +293,7 @@ export class GetUserBookingsRequestDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(100)
   limit?: number = 6;
 
   @ApiProperty({

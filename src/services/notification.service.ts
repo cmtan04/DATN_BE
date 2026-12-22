@@ -12,7 +12,10 @@ import {
   NotificationResponseDto,
   RegisterDeviceTokenDto,
 } from '@/dtos/notification.dto';
-import { NotificationRepository } from '@/repositories/notification.repository';
+import {
+  NOTIFICATION_PAGE_SIZE,
+  NotificationRepository,
+} from '@/repositories/notification.repository';
 
 @Injectable()
 export class NotificationService {
@@ -23,11 +26,17 @@ export class NotificationService {
   public async getCurrentUserNotifications(
     userId: number,
     includeUnreadCount = false,
+    page = 1,
   ): Promise<NotificationResponseDto[] | NotificationListResponseDto> {
-    const items = await this.notificationRepository.findByUserId(userId);
-    return includeUnreadCount
-      ? { items, unreadCount: items.filter((item) => !item.isRead).length }
-      : items;
+    const items = await this.notificationRepository.findByUserId(userId, page);
+    if (!includeUnreadCount) return items;
+    const hasAll = page === 1 && items.length < NOTIFICATION_PAGE_SIZE;
+    return {
+      items,
+      unreadCount: hasAll
+        ? items.filter((item) => !item.isRead).length
+        : await this.notificationRepository.countUnread(userId),
+    };
   }
 
   public async markCurrentUserNotificationRead(

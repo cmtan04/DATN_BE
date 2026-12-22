@@ -1,0 +1,637 @@
+jest.mock('nanoid', () => ({
+  customAlphabet: () => () =>
+    'R2' + Math.random().toString(36).slice(2, 10).toUpperCase(),
+}));
+
+import { randomUUID } from 'node:crypto';
+import * as bcrypt from 'bcrypt';
+import * as dotenv from 'dotenv';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { createConnection, type Connection } from 'mysql2/promise';
+import request from 'supertest';
+import { DataSource } from 'typeorm';
+import { MailService } from '@/services/mail.service';
+import { initializeTransactionalContext } from 'typeorm-transactional';
+import { BookingStatus } from '@/assets/enum/payment.enum';
+
+const describeLive = process.env.LIVE_E2E === '1' ? describe : describe.skip;
+
+describeLive('Backend review round 2 live MySQL regressions', () => {
+  const tag = randomUUID().replaceAll('-', '');
+  const schema = `review2_be_e2e_${tag}`;
+  const password = `E2e-${randomUUID()}`;
+  let conn: Connection;
+  let app: INestApplication;
+  let ownerToken = '';
+  let adminToken = '';
+  let ownerId = 0;
+  let locationTypeId = 0;
+  let customerToken = '';
+  let customerId = 0;
+  let locationId = 0;
+  let codes = 0;
+
+  beforeAll(async () => {
+    dotenv.config({ quiet: true });
+    const username = process.env.DB_USERNAME || 'root';
+    const dbPassword = process.env.DB_PASSWORD ?? '';
+
+    conn = await createConnection({
+      host: '127.0.0.1',
+      port: 3306,
+      user: username,
+      password: dbPassword,
+      connectTimeout: 5000,
+    });
+    await conn.query(`CREATE DATABASE ${schema}`);
+    await conn.changeUser({ database: schema });
+
+    Object.assign(process.env, {
+      DB_HOST: '127.0.0.1',
+      DB_PORT: '3306',
+      DB_USERNAME: username,
+      DB_PASSWORD: dbPassword,
+      DB_DATABASE: schema,
+      DB_CA: '',
+      DB_SSL: 'false',
+      TYPEORM_SYNC: 'false',
+      JWT_ACCESS_SECRET: randomUUID(),
+      JWT_REFRESH_SECRET: randomUUID(),
+      QR_TICKET_SECRET: randomUUID(),
+      PAYOS_CLIENT_ID: 'local-e2e',
+      PAYOS_API_KEY: 'local-e2e',
+      PAYOS_CHECKSUM_KEY: 'local-e2e',
+      UC02_FCM_ENABLED: 'false',
+      CLOUDINARY_CLOUD_NAME: 'local-e2e',
+      CLOUDINARY_API_KEY: 'local-e2e',
+      CLOUDINARY_API_SECRET: 'local-e2e',
+      NODEMAILER_USER: 'local-e2e',
+      NODEMAILER_PASS: 'local-e2e',
+    });
+
+    const ds = await new DataSource({
+      type: 'mysql',
+      host: '127.0.0.1',
+      port: 3306,
+      username,
+      password: dbPassword,
+      database: schema,
+      synchronize: false,
+      migrations: ['dist/migrations/*.js'],
+    }).initialize();
+    await ds.runMigrations();
+    await ds.destroy();
+
+    const hash = await bcrypt.hash(password, 10);
+    const seedUser = async (label: string, role: number) => {
+      const email = `e2e-review2-${label}-${tag}@example.test`;
+      const [p] = (await conn.execute(
+        'INSERT INTO tb_user_profile (fullName, phoneNumber) VALUES (?, ?)',
+        [`E2E ${label}`, '0912345678'],
+      )) as [{ insertId: number }, unknown];
+      const [u] = (await conn.execute(
+        'INSERT INTO tb_user_default (email, password, userRole, status, isEmailVerified, userProfileId) VALUES (?, ?, ?, 0, 1, ?)',
+        [email, hash, role, p.insertId],
+      )) as [{ insertId: number }, unknown];
+      return { id: u.insertId, email };
+    };
+
+    const owner = await seedUser('owner', 1);
+    const admin = await seedUser('admin', 0);
+    ownerId = owner.id;
+    const customer = await seedUser('customer', 2);
+    customerId = customer.id;
+
+    const [lt] = (await conn.execute(
+      "INSERT INTO tb_location_type (name, typeUnit, code) VALUES ('Villa', 'phòng', 'VILLA')",
+    )) as [{ insertId: number }, unknown];
+    locationTypeId = lt.insertId;
+    const [addr] = (await conn.execute(
+      `INSERT INTO tb_location_address (fullAddress, normalFullAddress, province, district, country, lat, lng)
+       VALUES ('10 Test St', '10 test st', 'Hà Nội', 'Tây Hồ', 'Việt Nam', 21.05, 105.82)`,
+    )) as [{ insertId: number }, unknown];
+    const [loc] = (await conn.execute(
+      `INSERT INTO tb_location (name, description, price, priceUnit, hourlyPrice, nightlyPrice, minHours, bufferMinutes, area, maxGuestCount, quantity, isActive, isLocked, ownerId, locationTypeId, locationAddressId)
+       VALUES ('Review2 Villa', 'Test', 1000000, 'đêm', 200000, 1000000, 2, 30, 60, 4, 3, 1, 0, ?, ?, ?)`,
+      [owner.id, lt.insertId, addr.insertId],
+    )) as [{ insertId: number }, unknown];
+    locationId = loc.insertId;
+
+    initializeTransactionalContext();
+    const { AppModule } =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require('@/app.module') as typeof import('@/app.module');
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    })
+      .overrideProvider(MailService)
+      .useValue({ sendMail: jest.fn().mockResolvedValue(undefined) })
+      .compile();
+    app = moduleRef.createNestApplication();
+    app.useGlobalPipes(
+      new ValidationPipe({ transform: true, whitelist: true }),
+    );
+    await app.init();
+
+    const signIn = async (email: string, audience = 'cms') => {
+      const res = await request(app.getHttpServer())
+        .post('/auth/sign-in')
+        .send({ email, password, audience })
+        .expect(200);
+      return (res.body as { accessToken: string }).accessToken;
+    };
+    ownerToken = await signIn(owner.email);
+    adminToken = await signIn(admin.email);
+    customerToken = await signIn(customer.email, 'client');
+  }, 60_000);
+
+  afterAll(async () => {
+    try {
+      await app?.close();
+    } finally {
+      try {
+        await conn?.query(`DROP DATABASE IF EXISTS ${schema}`);
+      } finally {
+        await conn?.end();
+      }
+    }
+  });
+
+  const http = () => request(app.getHttpServer());
+  const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
+  const rows = async <T = Record<string, unknown>>(
+    sql: string,
+    params: unknown[] = [],
+  ) => (await conn.query(sql, params))[0] as T[];
+  const insert = async (sql: string, params: unknown[] = []) =>
+    ((await conn.query(sql, params))[0] as { insertId: number }).insertId;
+  const seedLocation = (name: string) =>
+    insert(
+      `INSERT INTO tb_location (name, description, price, priceUnit, hourlyPrice, nightlyPrice, minHours, bufferMinutes, area, maxGuestCount, quantity, isActive, isLocked, ownerId, locationTypeId, locationAddressId)
+       SELECT ?, description, price, priceUnit, hourlyPrice, nightlyPrice, minHours, bufferMinutes, area, maxGuestCount, 5, 1, 0, ownerId, locationTypeId, locationAddressId
+       FROM tb_location WHERE id = ?`,
+      [name, locationId],
+    );
+  const seedCompletedBooking = (id: number) =>
+    insert(
+      `INSERT INTO tb_booking (userId, locationId, bookingCode, bookingType, startDate, endDate, roomNumber, status, totalAmount, quotedDepositAmount, currency)
+       VALUES (?, ?, ?, 'NIGHTLY', '2025-05-10', '2025-05-12', 1, ?, 2000000, 300000, 'vnd')`,
+      [
+        customerId,
+        id,
+        `R2${tag.slice(0, 8)}${codes++}`,
+        BookingStatus.COMPLETED,
+      ],
+    );
+  const review = (bookingId: number, rating: number) =>
+    http()
+      .post('/location-reviews')
+      .set(bearer(customerToken))
+      .send({ bookingId, rating });
+  const averageOf = async (id: number) =>
+    Number(
+      (
+        await rows<{ a: string }>(
+          'SELECT averageRating a FROM tb_location WHERE id = ?',
+          [id],
+        )
+      )[0].a,
+    );
+  const image = (name: string, displayOrder?: number) => ({
+    type: 'image',
+    url: `https://example.com/${name}.jpg`,
+    ...(displayOrder ? { displayOrder } : {}),
+  });
+  const createLocation = (media: object[], extra: object = {}) =>
+    http()
+      .post('/owner/location')
+      .set(bearer(ownerToken))
+      .send({
+        name: 'Review2 Created',
+        price: 1000,
+        priceUnit: 'đêm',
+        nightlyPrice: 1000,
+        area: 10,
+        maxGuestCount: 2,
+        quantity: 2,
+        locationTypeId,
+        media,
+        address: {
+          fullAddress: '1 Test',
+          province: 'Hà Nội',
+          district: 'Tây Hồ',
+          country: 'Việt Nam',
+          lat: 21,
+          lng: 105,
+        },
+        ...extra,
+      });
+  const patchLocation = (id: number, body: object) =>
+    http().patch(`/owner/location/${id}`).set(bearer(ownerToken)).send(body);
+
+  it('keeps the average rating right under concurrent reviews and hides', async () => {
+    for (let round = 0; round < 3; round++) {
+      const id = await seedLocation(`Race ${round}`);
+      const bookings: number[] = [];
+      for (let i = 0; i < 4; i++) bookings.push(await seedCompletedBooking(id));
+      const created = await Promise.all(
+        bookings.map((b, i) => review(b, i === 0 ? 1 : 5)),
+      );
+      expect(created.map((r) => r.status)).toEqual([201, 201, 201, 201]);
+      expect(await averageOf(id)).toBe(4);
+
+      const reviews = created.map((r) => (r.body as { id: number }).id);
+      const report = await insert(
+        "INSERT INTO tb_review_report (reviewId, reporterId, reason, status) VALUES (?, ?, 'x', 'PENDING')",
+        [reviews[1], ownerId],
+      );
+      const hidden = await Promise.all([
+        http()
+          .patch(`/location-reviews/${reviews[0]}/visibility`)
+          .set(bearer(adminToken))
+          .send({ isHidden: true }),
+        http()
+          .patch(`/admin/review-reports/${report}`)
+          .set(bearer(adminToken))
+          .send({ status: 'RESOLVED', hideReview: true }),
+      ]);
+      expect(hidden.map((r) => r.status)).toEqual([200, 200]);
+      expect(await averageOf(id)).toBe(5);
+    }
+  });
+
+  it('answers a double click with 409 instead of 500', async () => {
+    const id = await seedLocation('Double click');
+    const booking = await seedCompletedBooking(id);
+    const statuses = (list: { status: number }[]) =>
+      list.map((r) => r.status).sort();
+    expect(
+      statuses(await Promise.all([1, 2, 3].map(() => review(booking, 5)))),
+    ).toEqual([201, 409, 409]);
+    const [{ id: reviewId }] = await rows<{ id: number }>(
+      'SELECT id FROM tb_location_review WHERE bookingId = ?',
+      [booking],
+    );
+    expect(
+      statuses(
+        await Promise.all(
+          [1, 2, 3].map(() =>
+            http()
+              .post(`/location-reviews/${reviewId}/report`)
+              .set(bearer(ownerToken))
+              .send({ reason: 'spam' }),
+          ),
+        ),
+      ),
+    ).toEqual([201, 409, 409]);
+    const toggle = () =>
+      http()
+        .post(`/locations/${id}/toggle-favourite`)
+        .set(bearer(customerToken));
+    expect(statuses(await Promise.all([1, 2, 3].map(() => toggle())))).toEqual([
+      201, 201, 201,
+    ]);
+    const before = (await toggle()).body as { isFavourite: boolean };
+    const after = (await toggle()).body as { isFavourite: boolean };
+    expect(after.isFavourite).toBe(!before.isFavourite);
+  });
+
+  it('creates one account when the same email signs up twice at once', async () => {
+    const email = `e2e-review2-twice-${tag}@example.test`;
+    const signUp = () =>
+      http().post('/auth/sign-up').send({
+        email,
+        password: 'Password1',
+        fullName: 'E2E Twice',
+        phoneNumber: '0912345678',
+      });
+    const profiles = async () =>
+      (await rows('SELECT id FROM tb_user_profile')).length;
+    const before = await profiles();
+    const statuses = (await Promise.all([signUp(), signUp()])).map(
+      (r) => r.status,
+    );
+    expect(statuses).toContain(201);
+    expect(statuses).not.toContain(500);
+    expect(
+      await rows('SELECT id FROM tb_user_default WHERE email = ?', [email]),
+    ).toHaveLength(1);
+    expect(await profiles()).toBe(before + 1);
+  });
+
+  it('finds a place searched at its exact coordinates', async () => {
+    let point: [number, number] | undefined;
+    for (let i = 0; i < 5000 && !point; i++) {
+      const lat = 8.5 + (i % 1400) / 100;
+      const lng = 102.5 + (i % 650) / 100;
+      const [{ d }] = await rows<{ d: number | null }>(
+        'SELECT acos(cos(radians(?))*cos(radians(?))*cos(radians(?)-radians(?))+sin(radians(?))*sin(radians(?))) d',
+        [lat, lat, lng, lng, lat, lat],
+      );
+      if (d === null) point = [lat, lng];
+    }
+    expect(point).toBeDefined();
+    const [lat, lng] = point!;
+    const address = await insert(
+      "INSERT INTO tb_location_address (fullAddress, normalFullAddress, province, district, country, lat, lng) VALUES ('Exact', 'exact', 'A', 'B', 'C', ?, ?)",
+      [lat, lng],
+    );
+    const id = await seedLocation('Exact point');
+    await conn.query(
+      'UPDATE tb_location SET locationAddressId = ? WHERE id = ?',
+      [address, id],
+    );
+    const res = await http()
+      .get(`/locations?page=1&limit=100&lat=${lat}&lng=${lng}&radiusKm=1`)
+      .expect(200);
+    expect(
+      (res.body as { data: { id: number }[] }).data.map((l) => l.id),
+    ).toContain(id);
+  });
+
+  it('orders photos itself and always has one thumbnail', async () => {
+    const unordered = await createLocation([image('a'), image('b')]);
+    expect(unordered.status).toBe(201);
+    expect(
+      (
+        unordered.body as { media: { url: string; displayOrder: number }[] }
+      ).media.map((m) => [m.url, m.displayOrder]),
+    ).toEqual([
+      ['https://example.com/a.jpg', 1],
+      ['https://example.com/b.jpg', 2],
+    ]);
+    const { id } = unordered.body as { id: number };
+    await patchLocation(id, { media: [image('d', 5), image('c', 2)] }).expect(
+      200,
+    );
+    // Rows written before this fix may still have no photo number 1, or two.
+    await conn.query(
+      'UPDATE tb_location_media SET displayOrder = 3 WHERE locationId = ?',
+      [id],
+    );
+    const booking = await seedCompletedBooking(id);
+    const list = await http()
+      .get('/owner/location?page=1&limit=100')
+      .set(bearer(ownerToken))
+      .expect(200);
+    expect(
+      (
+        list.body as { data: { id: number; thumbnailMedia: { url: string } }[] }
+      ).data.find((l) => l.id === id)?.thumbnailMedia?.url,
+    ).toBe('https://example.com/c.jpg');
+    const mine = await http()
+      .get('/booking/me?page=1&limit=100')
+      .set(bearer(customerToken))
+      .expect(200);
+    expect(
+      (
+        mine.body as {
+          data: { id: number; location: { thumbnailUrl: string } }[];
+        }
+      ).data
+        .filter((b) => b.id === booking)
+        .map((b) => b.location.thumbnailUrl),
+    ).toEqual(['https://example.com/c.jpg']);
+  });
+
+  it('rejects bad location data with 400', async () => {
+    const serviceId = await insert(
+      "INSERT INTO tb_service (name) VALUES ('Review2 service')",
+    );
+    for (const body of [
+      { name: null },
+      { quantity: null },
+      { services: null },
+      { media: null },
+      { media: [] },
+      { price: 3_000_000_000 },
+      { services: [{ serviceId, isFree: false, price: -5 }] },
+      { services: [{ serviceId, isFree: false }] },
+    ]) {
+      const res = await patchLocation(locationId, body);
+      expect([body, res.status]).toEqual([body, 400]);
+    }
+    await createLocation([image('a')], { price: 3_000_000_000 }).expect(400);
+    await createLocation([image('a')], { address: undefined }).expect(400);
+    await createLocation([image('a')], { address: [] }).expect(400);
+    await patchLocation(locationId, {
+      hourlyPrice: null,
+      services: [{ serviceId, isFree: false, price: 50000, priceUnit: 'lần' }],
+    }).expect(200);
+    await patchLocation(locationId, {
+      hourlyPrice: 200000,
+      services: [{ serviceId, isFree: true, priceUnit: 'x'.repeat(100) }],
+    }).expect(200);
+  });
+
+  it('caps page sizes and pages through notifications', async () => {
+    for (const [path, token] of [
+      ['/booking/me?page=1&limit=101', customerToken],
+      ['/admin/users?limit=101', adminToken],
+      ['/admin/owners?limit=101', adminToken],
+      ['/admin/review-reports?limit=101', adminToken],
+      ['/admin/refunds?limit=101', adminToken],
+    ]) {
+      const res = await http()
+        .get(path)
+        .set(token ? bearer(token) : {});
+      expect([path, res.status]).toEqual([path, 400]);
+    }
+    // The web map asks for every match at once, so this one is cut, not refused.
+    const all = await http().get('/locations?page=1&limit=5000').expect(200);
+    expect((all.body as { meta: { limit: number } }).meta.limit).toBe(100);
+    await http().get('/locations?page=1&limit=abc').expect(400);
+    await http().get('/locations?page=1&limit=0').expect(400);
+
+    await conn.query('DELETE FROM tb_notification WHERE userId = ?', [
+      customerId,
+    ]);
+    await conn.query(
+      'INSERT INTO tb_notification (userId, title, message, type, isRead) VALUES ' +
+        Array.from({ length: 103 }, () => '(?, ?, ?, ?, 0)').join(','),
+      Array.from({ length: 103 }, (_, i) => [
+        customerId,
+        `N${i}`,
+        'x',
+        'GENERAL',
+      ]).flat(),
+    );
+    const page = async (n: number) =>
+      (
+        await http()
+          .get(`/notifications/me?includeUnreadCount=true&page=${n}`)
+          .set(bearer(customerToken))
+          .expect(200)
+      ).body as { items: { id: number }[]; unreadCount: number };
+    const [first, second] = [await page(1), await page(2)];
+    expect([first.items.length, first.unreadCount]).toEqual([100, 103]);
+    expect([second.items.length, second.unreadCount]).toEqual([3, 103]);
+    expect(
+      new Set([...first.items, ...second.items].map((i) => i.id)).size,
+    ).toBe(103);
+    for (const bad of ['0', '99999999999999999999'])
+      await http()
+        .get(`/notifications/me?page=${bad}`)
+        .set(bearer(customerToken))
+        .expect(400);
+  });
+
+  it('refuses an oversized upload while it is still arriving', async () => {
+    const res = await http()
+      .post('/upload/image')
+      .set(bearer(customerToken))
+      .attach('image', Buffer.alloc(11 * 1024 * 1024), {
+        filename: 'a.jpg',
+        contentType: 'image/jpeg',
+      });
+    expect(res.status).toBe(413);
+  });
+
+  it('stops push to a phone after logout, for that user only', async () => {
+    const signIn = async () =>
+      (
+        (
+          await http()
+            .post('/auth/sign-in')
+            .send({
+              email: `e2e-review2-customer-${tag}@example.test`,
+              password,
+              audience: 'client',
+            })
+            .expect(200)
+        ).body as { accessToken: string }
+      ).accessToken;
+    const active = async () =>
+      (
+        await rows(
+          "SELECT id FROM tb_user_device_token WHERE token = 'e2e-phone' AND deletedAt IS NULL",
+        )
+      ).length;
+    const token = await signIn();
+    await http()
+      .post('/notifications/device-token')
+      .set(bearer(token))
+      .send({ token: 'e2e-phone', platform: 'android', provider: 'fcm' })
+      .expect(201);
+    await http()
+      .post('/auth/logout')
+      .set(bearer(ownerToken + 'x'))
+      .send({ deviceToken: 'e2e-phone' })
+      .expect(200);
+    expect(await active()).toBe(1);
+    await http()
+      .post('/auth/logout')
+      .set(bearer(token))
+      .send({ deviceToken: 'e2e-phone' })
+      .expect(200);
+    expect(await active()).toBe(0);
+  });
+
+  it('hides places of a blocked owner and brings them back on unblock', async () => {
+    const id = await seedLocation('Blocked owner');
+    const other = await seedLocation('Blocked owner related');
+    await http()
+      .post(`/locations/${id}/toggle-favourite`)
+      .set(bearer(customerToken))
+      .expect(201);
+    const setStatus = (status: number) =>
+      http()
+        .patch(`/admin/users/${ownerId}/status`)
+        .set(bearer(adminToken))
+        .send({ status })
+        .expect(200);
+    const visible = async () => {
+      const stay = `locationId=${id}&bookingType=NIGHTLY&startDate=2030-07-01&endDate=2030-07-02`;
+      const list = await http().get('/locations?page=1&limit=100').expect(200);
+      const favourite = await http()
+        .get('/locations?page=1&limit=100&isFavourite=true')
+        .set(bearer(customerToken))
+        .expect(200);
+      return {
+        listed: (list.body as { data: { id: number }[] }).data.some(
+          (l) => l.id === id,
+        ),
+        favouriteActive: (
+          favourite.body as { data: { id: number; isActive: boolean }[] }
+        ).data.find((l) => l.id === id)?.isActive,
+        detail: (await http().get(`/locations/${id}`)).status,
+        related: (await http().get(`/locations/${id}/related`)).status,
+        rooms: (await http().get(`/booking/available-rooms?${stay}`)).status,
+        favouriteNew: (
+          await http()
+            .post(`/locations/${other}/toggle-favourite`)
+            .set(bearer(customerToken))
+        ).status,
+        booking: (
+          await http().post('/booking').set(bearer(customerToken)).send({
+            locationId: id,
+            roomNumber: 1,
+            bookingType: 'NIGHTLY',
+            startDate: '2030-07-01',
+            endDate: '2030-07-02',
+          })
+        ).status,
+      };
+    };
+    await setStatus(2);
+    expect(await visible()).toEqual({
+      listed: false,
+      favouriteActive: false,
+      detail: 404,
+      related: 404,
+      rooms: 404,
+      favouriteNew: 404,
+      booking: 404,
+    });
+    await setStatus(0);
+    expect(await visible()).toEqual({
+      listed: true,
+      favouriteActive: true,
+      detail: 200,
+      related: 200,
+      rooms: 200,
+      favouriteNew: 201,
+      booking: 201,
+    });
+  });
+
+  // Last on purpose: it takes the unique index away for a moment.
+  it('refuses to make email unique while accounts share one, and changes nothing', async () => {
+    const ds = await new DataSource({
+      type: 'mysql',
+      host: '127.0.0.1',
+      port: 3306,
+      username: process.env.DB_USERNAME,
+      password: process.env.DB_PASSWORD,
+      database: schema,
+      synchronize: false,
+      migrations: ['dist/migrations/*unique-user-email.js'],
+    }).initialize();
+    const indexes = async () =>
+      (
+        await rows(
+          "SELECT DISTINCT index_name FROM information_schema.statistics WHERE table_schema = ? AND index_name IN ('UQ_USER_EMAIL', 'IDX_LOCATION_MEDIA_LOCATION_ORDER')",
+          [schema],
+        )
+      ).length;
+    try {
+      expect(await indexes()).toBe(2);
+      await ds.undoLastMigration();
+      expect(await indexes()).toBe(0);
+      const twin = await insert(
+        'INSERT INTO tb_user_default (email, password, userRole, status, isEmailVerified, userProfileId) SELECT email, password, userRole, status, isEmailVerified, userProfileId FROM tb_user_default WHERE id = ?',
+        [customerId],
+      );
+      await expect(ds.runMigrations()).rejects.toThrow(
+        `[${customerId},${twin}]`,
+      );
+      expect(await indexes()).toBe(0);
+      await conn.query('DELETE FROM tb_user_default WHERE id = ?', [twin]);
+      await ds.runMigrations();
+      expect(await indexes()).toBe(2);
+    } finally {
+      await ds.destroy();
+    }
+  });
+});

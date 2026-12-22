@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  DefaultValuePipe,
   ForbiddenException,
   Get,
   MessageEvent,
@@ -13,6 +14,7 @@ import {
   Sse,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { MAX_INT } from '@/common/validators/validators';
 import {
   ApiCreatedResponse,
   ApiExtraModels,
@@ -63,6 +65,12 @@ export class NotificationController {
 
   @Get('me')
   @ApiQuery({ name: 'includeUnreadCount', required: false, type: Boolean })
+  @ApiQuery({
+    name: 'page',
+    required: false,
+    type: Number,
+    description: '100 newest per page',
+  })
   @ApiOkResponse({
     schema: {
       oneOf: [
@@ -77,6 +85,7 @@ export class NotificationController {
   public async getCurrentUserNotifications(
     @User('id') userId: number,
     @Query('includeUnreadCount') includeUnreadCount?: string,
+    @Query('page', new DefaultValuePipe(1), ParseIntPipe) page = 1,
   ): Promise<NotificationResponseDto[] | NotificationListResponseDto> {
     if (
       includeUnreadCount !== undefined &&
@@ -85,9 +94,12 @@ export class NotificationController {
     ) {
       throw new BadRequestException('includeUnreadCount must be true or false');
     }
+    if (page < 1 || page > MAX_INT)
+      throw new BadRequestException('page is out of range');
     return this.notificationService.getCurrentUserNotifications(
       userId,
       includeUnreadCount === 'true',
+      page,
     );
   }
 

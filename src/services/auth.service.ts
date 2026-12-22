@@ -41,6 +41,7 @@ import { randomUUID } from 'crypto';
 import { TokenAudience } from '@/common/decorators/audience.decorator';
 
 import { NotificationWriter } from '@/services/notification-writer.service';
+import { NotificationRepository } from '@/repositories/notification.repository';
 
 const DEFAULT_USER_ROLE = UserRole.USER;
 const ROUNDS = 10;
@@ -59,6 +60,7 @@ export class AuthService {
     @InjectRepository(TBTokenBlacklist)
     private readonly blacklistRepository: Repository<TBTokenBlacklist>,
     private readonly notificationWriter: NotificationWriter,
+    private readonly notificationRepository: NotificationRepository,
   ) {}
 
   public async signUp(payload: SignUpRequestDto): Promise<SignUpResponseDto> {
@@ -430,7 +432,9 @@ export class AuthService {
   public async logout(
     accessToken?: string,
     refreshToken?: string,
+    deviceToken?: string,
   ): Promise<void> {
+    let userId: number | undefined;
     if (accessToken?.trim()) {
       const accessSecret =
         this.configService.get<string>('JWT_ACCESS_SECRET') ?? '';
@@ -438,6 +442,7 @@ export class AuthService {
         accessToken.trim(),
         accessSecret,
       );
+      userId = accessPayload?.sub;
       if (accessPayload?.jti) {
         await this.insertBlacklistIdempotent(
           accessPayload.jti,
@@ -458,6 +463,7 @@ export class AuthService {
         refreshToken.trim(),
         refreshSecret,
       );
+      userId ??= refreshPayload?.sub;
       if (refreshPayload?.jti) {
         await this.insertBlacklistIdempotent(
           refreshPayload.jti,
@@ -468,6 +474,13 @@ export class AuthService {
           userId: refreshPayload.sub ?? 0,
         });
       }
+    }
+
+    if (deviceToken?.trim() && userId) {
+      await this.notificationRepository.removeDeviceToken(
+        userId,
+        deviceToken.trim(),
+      );
     }
   }
 

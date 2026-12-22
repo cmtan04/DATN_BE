@@ -26,8 +26,8 @@ export interface CreateUploadSignatureResponse {
   allowedMimeTypes: string[];
 }
 
-const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
-const MAX_VIDEO_SIZE = 50 * 1024 * 1024;
+export const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
+export const MAX_VIDEO_SIZE = 50 * 1024 * 1024;
 const ALLOWED_IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const ALLOWED_VIDEO_MIME_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
 
@@ -146,7 +146,7 @@ export class CloudinaryService {
     }
 
     // 2. Giới hạn 10MB
-    if (file.size > 10 * 1024 * 1024) {
+    if (file.size > MAX_IMAGE_SIZE) {
       throw new HttpException(
         'File size exceeds the limit of 10MB.',
         HttpStatus.BAD_REQUEST,
@@ -175,7 +175,7 @@ export class CloudinaryService {
     }
 
     // 2. Giới hạn 50MB
-    if (file.size > 50 * 1024 * 1024) {
+    if (file.size > MAX_VIDEO_SIZE) {
       throw new HttpException(
         'File size exceeds the limit of 50MB.',
         HttpStatus.BAD_REQUEST,

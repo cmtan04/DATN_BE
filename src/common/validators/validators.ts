@@ -3,6 +3,7 @@ import {
   registerDecorator,
   ValidationOptions,
   ValidationArguments,
+  ValidateIf,
 } from 'class-validator';
 
 export const PASSWORD_REGEX = /^(?=.*[A-Za-z])(?=.*\d).+$/;
@@ -10,6 +11,13 @@ export const PASSWORD_RULE_MESSAGE =
   'Password must be at least 6 characters and contain at least one letter and one number';
 export const PHONE_REGEX = /^(\+84|0)[0-9]{8,10}$/;
 export const PHONE_RULE_MESSAGE = 'Phone number format is invalid';
+
+/** Largest value a MySQL INT column holds. */
+export const MAX_INT = 2_147_483_647;
+
+/** May be left out, but unlike IsOptional an explicit null is validated. */
+export const OptionalNotNull = () =>
+  ValidateIf((_: object, value: unknown) => value !== undefined);
 
 export function Trim() {
   return Transform(({ value }: { value: unknown }): unknown =>

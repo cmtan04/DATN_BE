@@ -59,9 +59,18 @@ export class LocationReviewRepository {
     return await this.reviewRepo.save(review);
   }
 
+  /**
+   * Call inside a READ COMMITTED transaction, after writing the review: the lock
+   * makes concurrent changes take turns, and each one then sees the previous.
+   */
   public async recalculateLocationAverageRating(
     locationId: number,
   ): Promise<number> {
+    await this.locationRepo.findOne({
+      where: { id: locationId },
+      select: { id: true },
+      lock: { mode: 'pessimistic_write' },
+    });
     const raw = await this.reviewRepo
       .createQueryBuilder('r')
       .select('ROUND(COALESCE(AVG(r.rating), 0), 2)', 'avgRating')

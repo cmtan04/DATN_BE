@@ -32,6 +32,7 @@ import {
   ResolvedBookingWindow,
 } from '@/utils/date.util';
 import { FindOptionsWhere } from 'typeorm';
+import { isOwnerInactive } from '@/utils/owner.util';
 
 @Injectable()
 export class BookingRepository {
@@ -334,10 +335,11 @@ export class BookingRepository {
     | 'isActive'
     | 'isLocked'
   > | null> {
-    return await this.locationRepository.findOne({
+    const location = await this.locationRepository.findOne({
       where: { id: locationId },
       select: {
         id: true,
+        ownerId: true,
         quantity: true,
         price: true,
         hourlyPrice: true,
@@ -348,6 +350,13 @@ export class BookingRepository {
         isLocked: true,
       },
     });
+    return location &&
+      !(await isOwnerInactive(
+        this.locationRepository.manager,
+        location.ownerId,
+      ))
+      ? location
+      : null;
   }
 
   async getAvailableRooms(
@@ -481,7 +490,14 @@ export class BookingRepository {
       .leftJoin(
         'tb_location_media',
         'media',
-        'media.locationId = location.id AND media.displayOrder = 1',
+        `media.id = (
+          SELECT thumbnail.id
+          FROM tb_location_media thumbnail
+          WHERE thumbnail.locationId = location.id
+            AND thumbnail.deletedAt IS NULL
+          ORDER BY thumbnail.displayOrder ASC, thumbnail.id ASC
+          LIMIT 1
+        )`,
       );
   }
 

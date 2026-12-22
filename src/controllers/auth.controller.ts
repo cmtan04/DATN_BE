@@ -129,7 +129,11 @@ export class AuthController {
     @Body() body: LogoutRequestDto,
   ): Promise<{ message: string }> {
     const accessToken = (authorization ?? '').replace(/^Bearer\s+/i, '').trim();
-    await this.authService.logout(accessToken, body?.refreshToken);
+    await this.authService.logout(
+      accessToken,
+      body?.refreshToken,
+      body?.deviceToken,
+    );
     return { message: 'Logged out successfully' };
   }
 }

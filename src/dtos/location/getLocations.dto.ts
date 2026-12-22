@@ -62,8 +62,12 @@ export class GetLocationsQueryDto {
   @Min(1)
   page: number;
 
-  @ApiPropertyOptional({ description: 'Number of items per page', default: 10 })
-  @Type(() => Number)
+  // Cut to 100 instead of refused: the web map asks for every match at once.
+  @ApiPropertyOptional({
+    description: 'Number of items per page, at most 100',
+    default: 10,
+  })
+  @Transform(({ value }: { value: unknown }) => Math.min(Number(value), 100))
   @IsInt()
   @Min(1)
   limit: number;
