@@ -71,3 +71,15 @@ Decisions  : Q-01, Q-02, Q-03 resolved (A); Gate 2 and Blast Radius Gate approve
 Self-review: 0 blockers · Independent Spec Review: 0 blockers
 Spec       : specs/004-uc04-booking-payment/spec.md (this commit)
 ```
+
+
+## Vá bảo mật và thanh toán · 2026-12-22
+
+Nhánh `fix/auth-payment-hardening`, migration `1797897600000-auth-payment-hardening`.
+
+- **OTP**. Mỗi mã nhận tối đa 5 lần thử, kể cả khi đoán song song. Mỗi email và mục đích nhận tối đa 5 mã trong một giờ, sau đó trả `429`.
+- **Phiên đăng nhập**. Đổi hoặc đặt lại mật khẩu thu hồi mọi access token, refresh token và luồng SSE cũ, gồm cả phiên hiện tại.
+- **Đối soát PayOS**. Tiền đến muộn hoặc sai số tiền được lưu kèm `paymentId`, `amount` và báo cho mọi admin đang hoạt động. Trạng thái đơn giữ nguyên.
+- **Hoàn tiền**. Khóa dòng khi xử lý, lưu `adminNote`, `processedBy`, `processedAt`.
+- **Live test**. Suite UC-04 và UC-02 không chạy được từ khi thêm migration UC-05, nay đã sửa và đạt.
+- **Còn lại**. Chưa giới hạn tần suất theo IP, gồm cả đăng nhập. Chưa có API đối soát hoặc luồng hoàn tiền cho khoản tiền treo.

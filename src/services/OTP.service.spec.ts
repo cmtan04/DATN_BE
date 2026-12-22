@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  HttpStatus,
   NotFoundException,
 } from '@nestjs/common';
 import { OtpService } from './OTP.service';
@@ -27,11 +28,13 @@ describe('OtpService', () => {
     otpRepo = {
       deleteOldOtps: jest.fn(),
       invalidateActiveOtps: jest.fn(),
-      markOtpUsed: jest.fn(),
-      saveNewOtp: jest.fn(),
+      markOtpUsed: jest.fn().mockResolvedValue(true),
+      saveNewOtp: jest.fn().mockResolvedValue({ id: 1 }),
       saveNewToken: jest.fn(),
       findValidOtp: jest.fn(),
       getRecordFromToken: jest.fn(),
+      claimAttempt: jest.fn().mockResolvedValue(true),
+      countRecentOtps: jest.fn().mockResolvedValue(0),
     } as unknown as jest.Mocked<OtpRepository>;
 
     mailService = {
@@ -124,6 +127,63 @@ describe('OtpService', () => {
       success: true,
       message: 'Xác thực email thành công!',
     });
+  });
+
+  it.each(['verifyOtp', 'consumeVerificationForEmail'] as const)(
+    '%s rejects even the correct OTP once the attempts are used up',
+    async (method) => {
+      otpRepo.findValidOtp.mockResolvedValue({
+        id: 12,
+        otp: '654321',
+      } as TBOTP);
+      otpRepo.claimAttempt.mockResolvedValue(false);
+
+      await expect(
+        service[method]({
+          email: 'user@test.com',
+          otp: '654321',
+          purpose: OtpPurpose.OWN,
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(otpRepo.claimAttempt).toHaveBeenCalledWith(12);
+      expect(otpRepo.markOtpUsed).not.toHaveBeenCalled();
+    },
+  );
+
+  it('stops issuing OTPs after five in an hour for one email and purpose', async () => {
+    authRepo.findByEmail.mockResolvedValue({ id: 1 } as TBUserDefault);
+    otpRepo.countRecentOtps.mockResolvedValue(5);
+
+    await expect(
+      service.sendOtp('user@test.com', OtpPurpose.RESET),
+    ).rejects.toMatchObject({ status: HttpStatus.TOO_MANY_REQUESTS });
+    expect(otpRepo.invalidateActiveOtps).not.toHaveBeenCalled();
+    expect(mailService.sendMail).not.toHaveBeenCalled();
+  });
+
+  it('withdraws a code that parallel requests pushed over the limit', async () => {
+    authRepo.findByEmail.mockResolvedValue({ id: 1 } as TBUserDefault);
+    otpRepo.countRecentOtps.mockResolvedValueOnce(4).mockResolvedValueOnce(6);
+
+    await expect(
+      service.sendOtp('user@test.com', OtpPurpose.RESET),
+    ).rejects.toMatchObject({ status: HttpStatus.TOO_MANY_REQUESTS });
+    expect(otpRepo.markOtpUsed).toHaveBeenCalledWith(1);
+    expect(mailService.sendMail).not.toHaveBeenCalled();
+  });
+
+  it('rejects a correct OTP that a parallel request already used', async () => {
+    otpRepo.findValidOtp.mockResolvedValue({ id: 13, otp: '654321' } as TBOTP);
+    otpRepo.markOtpUsed.mockResolvedValue(false);
+
+    await expect(
+      service.verifyOtp({
+        email: 'user@test.com',
+        otp: '654321',
+        purpose: OtpPurpose.REG,
+      }),
+    ).rejects.toThrow(BadRequestException);
+    expect(authRepo.markEmailVerified).not.toHaveBeenCalled();
   });
 
   it('rejects wrong OTP on verifyOtp', async () => {

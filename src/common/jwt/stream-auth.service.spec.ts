@@ -52,6 +52,22 @@ describe('StreamAuthService', () => {
     );
   });
 
+  it('rejects a stream token issued before the password changed', async () => {
+    jwtService.verify.mockReturnValue({ sub: 5, jti: 'jti-ok' });
+    blacklistRepo.exists.mockResolvedValue(false);
+    userRepo.findOne.mockResolvedValue({
+      id: 5,
+      userRole: UserRole.USER,
+      status: UserStatus.ACTIVE,
+      isEmailVerified: true,
+      tokenVersion: 1,
+    } as TBUserDefault);
+
+    await expect(service.verifyStreamToken('tok')).rejects.toThrow(
+      UnauthorizedException,
+    );
+  });
+
   it('rejects audience mismatch with ForbiddenException', async () => {
     jwtService.verify.mockReturnValue({
       sub: 5,

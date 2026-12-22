@@ -29,6 +29,9 @@ export class TBOTP {
   @Column({ type: 'boolean', default: false })
   isUsed: boolean;
 
+  @Column({ type: 'int', default: 0, comment: 'So lan da thu ma OTP' })
+  attempts: number;
+
   @CreateDateColumn()
   createdAt: Date;
 

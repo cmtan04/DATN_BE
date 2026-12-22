@@ -96,6 +96,14 @@ describe('UC-01 Account Management E2E (HTTP + SSE)', () => {
     paymentOwners = new Map([[9001, 1]]);
   };
 
+  // Mirrors TypeORM's raw SQL values such as () => 'attempts + 1'.
+  const applyUpdate = (row: object, partial: object) => {
+    const target = row as Record<string, unknown>;
+    for (const [key, value] of Object.entries(partial))
+      target[key] =
+        typeof value === 'function' ? Number(target[key] ?? 0) + 1 : value;
+  };
+
   const matchCondition = (
     row: Record<string, unknown>,
     where: Record<string, unknown>,
@@ -115,6 +123,8 @@ describe('UC-01 Account Management E2E (HTTP + SSE)', () => {
           val.getTime() > v._value.getTime()
         );
       }
+      if (v && typeof v === 'object' && '_type' in v && v._type === 'lessThan')
+        return '_value' in v && Number(row[k] ?? 0) < Number(v._value);
       return row[k] === v;
     });
 
@@ -153,7 +163,7 @@ describe('UC-01 Account Management E2E (HTTP + SSE)', () => {
             typeof criteria === 'number' ? { id: criteria } : criteria;
           users.forEach((u) => {
             if (matchCondition(u as never, where)) {
-              Object.assign(u, partial, { updatedAt: new Date() });
+              applyUpdate(u, { ...partial, updatedAt: new Date() });
             }
           });
         },
@@ -221,17 +231,24 @@ describe('UC-01 Account Management E2E (HTTP + SSE)', () => {
       ),
       update: jest.fn(
         async (criteria: Record<string, unknown>, partial: Partial<TBOTP>) => {
-          otps.forEach((o) => {
-            if (matchCondition(o as never, criteria)) {
-              Object.assign(o, partial);
-            }
-          });
+          const matched = otps.filter((o) =>
+            matchCondition(o as never, criteria),
+          );
+          matched.forEach((o) => applyUpdate(o, partial));
+          return { affected: matched.length };
         },
       ),
       delete: jest.fn(async (criteria: Record<string, unknown>) => {
         otps = otps.filter((o) => !matchCondition(o as never, criteria));
       }),
     };
+
+    Object.assign(otpRepoFake, {
+      count: jest.fn(
+        async (opts: { where: Record<string, unknown> }) =>
+          otps.filter((o) => matchCondition(o as never, opts.where)).length,
+      ),
+    });
 
     const blacklistRepoFake = {
       exists: jest.fn(async (opts: { where: { jti: string } }) =>
@@ -703,9 +720,39 @@ describe('UC-01 Account Management E2E (HTTP + SSE)', () => {
       .expect(200);
 
     await request(app.getHttpServer())
+      .get('/users/me')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(401);
+
+    const relogin = await request(app.getHttpServer())
       .post('/auth/sign-in')
       .send({ email: 'prof@test.com', password: 'NewPassword1' })
       .expect(200);
+    await request(app.getHttpServer())
+      .get('/users/me')
+      .set('Authorization', `Bearer ${relogin.body.accessToken}`)
+      .expect(200);
+  });
+
+  it('UC-01.5: burns a RESET OTP after five wrong guesses and caps codes per hour', async () => {
+    await registerAndVerifyCustomer('guess@test.com');
+    sentMails = [];
+    const send = () =>
+      request(app.getHttpServer())
+        .post('/otp/send')
+        .send({ email: 'guess@test.com', purpose: OtpPurpose.RESET });
+    const verify = (otp: string) =>
+      request(app.getHttpServer())
+        .post('/otp/verify')
+        .send({ email: 'guess@test.com', otp, purpose: OtpPurpose.RESET });
+
+    await send().expect(200);
+    for (let i = 0; i < 5; i++) await verify('000000').expect(400);
+    await verify(sentMails[0].otp!).expect(400);
+
+    for (let i = 0; i < 4; i++) await send().expect(200);
+    await send().expect(429);
+    await verify(sentMails[4].otp!).expect(200);
   });
 
   it('UC-01.5: rejects unregistered email on RESET OTP without mail dispatch and resets password cleanly', async () => {

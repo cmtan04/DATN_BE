@@ -1,8 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { TBOTP } from '@/entities/otp.entity';
-import { MoreThan, Repository } from 'typeorm';
+import { LessThan, MoreThan, Repository } from 'typeorm';
 import { OtpPurpose } from '@/assets/enum/user.enum';
+
+const MAX_OTP_ATTEMPTS = 5;
 
 @Injectable()
 export class OtpRepository {
@@ -28,8 +30,32 @@ export class OtpRepository {
     );
   }
 
-  async markOtpUsed(id: number): Promise<void> {
-    await this.otpRepository.update({ id }, { isUsed: true });
+  // False when another request used it first.
+  async markOtpUsed(id: number): Promise<boolean> {
+    const result = await this.otpRepository.update(
+      { id, isUsed: false },
+      { isUsed: true },
+    );
+    return result.affected === 1;
+  }
+
+  // Conditional update, so parallel guesses cannot exceed the limit.
+  async claimAttempt(id: number): Promise<boolean> {
+    const result = await this.otpRepository.update(
+      { id, isUsed: false, attempts: LessThan(MAX_OTP_ATTEMPTS) },
+      { attempts: () => 'attempts + 1' },
+    );
+    return result.affected === 1;
+  }
+
+  async countRecentOtps(
+    email: string,
+    purpose: OtpPurpose,
+    expiresAfter: Date,
+  ): Promise<number> {
+    return await this.otpRepository.count({
+      where: { email, purpose, expiresAt: MoreThan(expiresAfter) },
+    });
   }
 
   async saveNewOtp(

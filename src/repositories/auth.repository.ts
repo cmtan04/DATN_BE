@@ -52,14 +52,11 @@ export class AuthRepository {
     userId: number,
     newPassword: string,
   ): Promise<void> => {
-    await this.user.update({ id: userId }, { password: newPassword });
-  };
-
-  public updatePassword = async (
-    userId: number,
-    newPassword: string,
-  ): Promise<void> => {
-    await this.user.update({ id: userId }, { password: newPassword });
+    // Bumping the version revokes every access and refresh token issued before.
+    await this.user.update(
+      { id: userId },
+      { password: newPassword, tokenVersion: () => 'tokenVersion + 1' },
+    );
   };
 
   public updateUnverifiedUser = async (

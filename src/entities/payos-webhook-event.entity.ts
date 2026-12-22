@@ -10,6 +10,12 @@ export class TBPayosWebhookEvent extends BaseEntity {
   @Column({ type: 'varchar', length: 255, nullable: false })
   type: string;
 
+  @Column({ type: 'int', nullable: true, comment: 'ID payment' })
+  paymentId?: number | null;
+
+  @Column({ type: 'int', nullable: true, comment: 'So tien PayOS bao da nhan' })
+  amount?: number | null;
+
   @CreateDateColumn({ type: 'timestamp', nullable: false })
   processedAt: Date;
 }

@@ -59,6 +59,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('User email is not verified');
     }
 
+    if ((payload.tokenVersion ?? 0) !== (user.tokenVersion ?? 0)) {
+      throw new UnauthorizedException('Token has been revoked');
+    }
+
     return {
       id: user.id,
       email: user.email,

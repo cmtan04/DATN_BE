@@ -153,7 +153,7 @@ describe('UC-02 booking transitions', () => {
   });
 
   it.each([BookingStatus.CANCELLED, BookingStatus.CONFIRMED])(
-    'records a verified late success for reconciliation without changing booking status %s',
+    'records a late success and alerts admins without changing booking status %s',
     async (status) => {
       bookings.lockBooking.mockResolvedValue({
         ...booking,
@@ -164,13 +164,68 @@ describe('UC-02 booking transitions', () => {
         '723_2026-12-17T12:05:00Z',
         'verified_late_payment_requires_reconciliation',
         expect.any(Object),
+        { paymentId: payment.id, amount: 15 },
       );
       expect(bookings.updateBookingStatus).not.toHaveBeenCalled();
       expect(payments.updatePaymentStatus).not.toHaveBeenCalled();
-      expect(writer.stage).not.toHaveBeenCalled();
+      expect(writer.stage).toHaveBeenCalledTimes(1);
+      expect(writer.stage).toHaveBeenCalledWith([
+        expect.objectContaining({
+          userId: 4,
+          eventKey: 'payment:7:reconcile:723_2026-12-17T12:05:00Z',
+          message: expect.stringContaining('TEST-BOOKING') as string,
+        }),
+      ]);
       expect(payments.emitPaymentEvent).not.toHaveBeenCalled();
     },
   );
+
+  it('alerts admins about a second transfer for a settled payment', async () => {
+    payments.findPayments.mockResolvedValue([
+      { ...payment, status: PaymentStatus.PAID },
+    ]);
+    bookings.lockBooking.mockResolvedValue({
+      ...booking,
+      status: BookingStatus.CONFIRMED,
+    });
+    await service.handleWebhook(webhook);
+    expect(payments.tryInsertWebhookEvent).toHaveBeenCalledWith(
+      '723_2026-12-17T12:05:00Z',
+      'verified_duplicate_payment_requires_reconciliation',
+      expect.any(Object),
+      { paymentId: payment.id, amount: 15 },
+    );
+    expect(writer.stage).toHaveBeenCalledWith([
+      expect.objectContaining({
+        message: expect.stringContaining('thanh toán trước đó') as string,
+      }),
+    ]);
+    expect(payments.updatePaymentStatus).not.toHaveBeenCalled();
+  });
+
+  it('alerts admins when the paid amount differs and leaves the hold untouched', async () => {
+    payos.verifyWebhook.mockResolvedValue({
+      orderCode: 723,
+      transactionDateTime: '2026-12-17T12:05:00Z',
+      code: '00',
+      amount: 9,
+    });
+    await service.handleWebhook(webhook);
+    expect(payments.tryInsertWebhookEvent).toHaveBeenCalledWith(
+      '723_2026-12-17T12:05:00Z',
+      'verified_amount_mismatch_requires_reconciliation',
+      expect.any(Object),
+      { paymentId: payment.id, amount: 9 },
+    );
+    expect(writer.stage).toHaveBeenCalledWith([
+      expect.objectContaining({
+        userId: 4,
+        message: expect.stringMatching(/9 VND.*15 VND/) as string,
+      }),
+    ]);
+    expect(bookings.updateBookingStatus).not.toHaveBeenCalled();
+    expect(payments.updatePaymentStatus).not.toHaveBeenCalled();
+  });
 
   it('persists the order code before PayOS can send the first webhook', async () => {
     bookings.findBooking.mockResolvedValue(booking);

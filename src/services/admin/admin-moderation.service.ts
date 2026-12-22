@@ -259,6 +259,9 @@ export class AdminModerationService {
         'rf.accountHolder AS accountHolder',
         'rf.reason AS reason',
         'rf.status AS status',
+        'rf.adminNote AS adminNote',
+        'rf.processedBy AS processedBy',
+        'rf.processedAt AS processedAt',
         'rf.createdAt AS createdAt',
         'rf.updatedAt AS updatedAt',
       ])
@@ -279,8 +282,15 @@ export class AdminModerationService {
   }
 
   @Transactional()
-  public async updateRefundStatus(refundId: number, dto: AdminUpdateRefundDto) {
-    const refund = await this.refundRepo.findOne({ where: { id: refundId } });
+  public async updateRefundStatus(
+    refundId: number,
+    dto: AdminUpdateRefundDto,
+    adminId: number,
+  ) {
+    const refund = await this.refundRepo.findOne({
+      where: { id: refundId },
+      lock: { mode: 'pessimistic_write' },
+    });
     if (!refund) {
       throw new NotFoundException('Khong tim thay yeu cau hoan tien');
     }
@@ -295,6 +305,9 @@ export class AdminModerationService {
         ? RefundStatus.COMPLETED
         : RefundStatus.REJECTED;
     refund.status = nextStatus;
+    refund.adminNote = dto.adminNote || null;
+    refund.processedBy = adminId;
+    refund.processedAt = new Date();
     const saved = await this.refundRepo.save(refund);
 
     if (nextStatus === RefundStatus.COMPLETED) {
@@ -323,9 +336,6 @@ export class AdminModerationService {
       refund.userId,
     );
 
-    return {
-      ...saved,
-      adminNote: dto.adminNote ?? null,
-    };
+    return saved;
   }
 }

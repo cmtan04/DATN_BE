@@ -24,6 +24,7 @@ export class OtpController {
   @ApiResponse({ status: 200, description: 'OTP dispatched successfully' })
   @ApiResponse({ status: 404, description: 'Email not found for RESET' })
   @ApiResponse({ status: 409, description: 'Conflict for REG/OWN purpose' })
+  @ApiResponse({ status: 429, description: 'Over 5 OTPs in one hour' })
   async sendOtp(
     @Body() payload: OtpRequestDto,
   ): Promise<{ success: boolean; message: string }> {

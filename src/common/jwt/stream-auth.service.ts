@@ -68,6 +68,10 @@ export class StreamAuthService {
       throw new UnauthorizedException('User email is not verified');
     }
 
+    if ((payload.tokenVersion ?? 0) !== (user.tokenVersion ?? 0)) {
+      throw new UnauthorizedException('Token has been revoked');
+    }
+
     const aud: TokenAudience = payload.aud ?? 'client';
     if (expectedAudience && aud !== expectedAudience) {
       throw new ForbiddenException('Stream token scope mismatch');

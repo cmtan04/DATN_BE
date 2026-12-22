@@ -26,6 +26,7 @@ describeLive('UC-10 live MySQL admin moderation & refunds', () => {
   let conn: Connection;
   let app: INestApplication;
   let adminToken = '';
+  let adminId = 0;
   let locationId = 0;
   let reviewId = 0;
   let reportId = 0;
@@ -93,6 +94,7 @@ describeLive('UC-10 live MySQL admin moderation & refunds', () => {
     };
 
     const admin = await seedUser('admin', 0);
+    adminId = admin.id;
     const owner = await seedUser('owner', 1);
     const customer = await seedUser('customer', 2);
 
@@ -124,7 +126,12 @@ describeLive('UC-10 live MySQL admin moderation & refunds', () => {
     const [pay] = (await conn.execute(
       `INSERT INTO tb_payment (userId, bookingId, payosOrderCode, amount, status)
        VALUES (?, ?, ?, 300000, ?)`,
-      [customer.id, bk.insertId, Math.floor(Math.random() * 1e9), PaymentStatus.PAID],
+      [
+        customer.id,
+        bk.insertId,
+        Math.floor(Math.random() * 1e9),
+        PaymentStatus.PAID,
+      ],
     )) as [{ insertId: number }, unknown];
     paymentId = pay.insertId;
 
@@ -231,11 +238,31 @@ describeLive('UC-10 live MySQL admin moderation & refunds', () => {
       .expect(200);
     expect((refundsRes.body as { data: unknown[] }).data).toHaveLength(1);
 
-    await request(app.getHttpServer())
-      .patch(`/admin/refunds/${refundId}`)
+    // Concurrent clicks: exactly one decision wins.
+    const decisions = await Promise.all(
+      Array.from({ length: 8 }, () =>
+        request(app.getHttpServer())
+          .patch(`/admin/refunds/${refundId}`)
+          .set('Authorization', `Bearer ${adminToken}`)
+          .send({ status: 'COMPLETED', adminNote: 'Transferred' }),
+      ),
+    );
+    expect(decisions.map(({ status }) => status).sort()).toEqual([
+      200, 409, 409, 409, 409, 409, 409, 409,
+    ]);
+    const processed = await request(app.getHttpServer())
+      .get('/admin/refunds?status=COMPLETED')
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ status: 'COMPLETED', adminNote: 'Transferred' })
       .expect(200);
+    expect(processed.body).toMatchObject({
+      data: [
+        {
+          adminNote: 'Transferred',
+          processedBy: adminId,
+          processedAt: expect.any(String) as string,
+        },
+      ],
+    });
 
     await request(app.getHttpServer())
       .patch(`/admin/refunds/${refundId}`)

@@ -74,6 +74,7 @@ All endpoints enforce JWT (`aud = "client"`) unless marked `@Public()`.
   - Pending payment + `code === '00'`: sets `TBPayment.status = PAID`, `TBPayment.paidAt = now`, `TBBooking.status = CONFIRMED`, releases the `HoldSlotCacheService` entry after commit (since Tier-2 DB Sweep-Line now counts the `CONFIRMED` booking, preventing Tier-1 double-counting), emits `payment.succeeded` after commit (async email + in-app + FCM push) and SSE `payment.${payment.id}` event.
   - Pending payment + failure code: sets `TBPayment.status = FAILED`, `TBBooking.status = CANCELLED`, restores availability, releases Tier-1 hold cache, emits SSE `payment.${payment.id}`.
   - Late success after booking already closed/expired -> persists reconciliation event (`verified_late_payment_requires_reconciliation`) without altering closed booking status.
+  - Late success, amount mismatch or a second transfer for a settled payment also stores `paymentId` and `amount` on the event and sends each active admin one `GENERAL` notification (`eventKey` `payment:<id>:reconcile:<payosEventKey>`). Refunding is a manual admin decision.
 
 ---
 

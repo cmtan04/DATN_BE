@@ -143,7 +143,6 @@ describeLive('UC-01 Live Full-Stack BE + MySQL E2E', () => {
     });
     expect(refreshRes.status).toBe(200);
     accessToken = refreshRes.data.accessToken;
-    refreshToken = refreshRes.data.refreshToken;
 
     // UC-01.4 PATCH /users/me
     const patchRes = await apiJson<{
@@ -170,6 +169,28 @@ describeLive('UC-01 Live Full-Stack BE + MySQL E2E', () => {
       }),
     });
     expect(changePwRes.status).toBe(200);
+
+    // Every session opened with the old password is gone, refresh token included
+    const meAfterChange = await apiJson('/users/me', { token: accessToken });
+    expect(meAfterChange.status).toBe(401);
+    const refreshAfterChange = await apiJson('/auth/refresh-token', {
+      method: 'POST',
+      body: JSON.stringify({ refreshToken }),
+    });
+    expect(refreshAfterChange.status).toBe(401);
+    const signInAgain = await apiJson<{
+      accessToken: string;
+      refreshToken: string;
+    }>('/auth/sign-in', {
+      method: 'POST',
+      body: JSON.stringify({
+        email: custEmail,
+        password: changedPass,
+        audience: 'client',
+      }),
+    });
+    expect(signInAgain.status).toBe(200);
+    ({ accessToken, refreshToken } = signInAgain.data);
 
     // UC-01.7 Path A Customer Owner Request (no OTP required for authenticated customer)
     const ownerReqRes = await apiJson<{ ownerRequestStatus: number }>(
@@ -235,6 +256,53 @@ describeLive('UC-01 Live Full-Stack BE + MySQL E2E', () => {
       }),
     });
     expect(loginAfterReset.status).toBe(200);
+
+    // Parallel guesses against owner-register, whose transaction rolls back on
+    // a wrong code, must still use up the attempts.
+    const guessEmail = `${prefix}guess@example.com`;
+    const sendGuess = await apiJson('/otp/send', {
+      method: 'POST',
+      body: JSON.stringify({ email: guessEmail, purpose: 'OWN' }),
+    });
+    expect(sendGuess.status).toBe(200);
+    const guessOtp = runDbHelper('get-otp', guessEmail, 'OWN');
+    const registerWith = (otp: string) =>
+      apiJson<{ message: string }>('/auth/owner-register', {
+        method: 'POST',
+        body: JSON.stringify({
+          fullName: 'Guess',
+          email: guessEmail,
+          phoneNumber: '0909888776',
+          password: initPass,
+          businessName: 'Guess Stay',
+          businessAddress: '1 Test',
+          otp,
+        }),
+      });
+    const guesses = await Promise.all(
+      Array.from({ length: 12 }, () => registerWith('000000')),
+    );
+    expect(
+      guesses.filter(({ data }) => data.message.includes('quá nhiều lần')),
+    ).toHaveLength(7);
+    expect((await registerWith(guessOtp)).status).toBe(400);
+
+    // Parallel sends cannot exceed five codes per hour.
+    const sends = await Promise.all(
+      Array.from({ length: 12 }, () =>
+        apiJson('/otp/send', {
+          method: 'POST',
+          body: JSON.stringify({
+            email: `${prefix}burst@example.com`,
+            purpose: 'OWN',
+          }),
+        }),
+      ),
+    );
+    expect(
+      sends.filter(({ status }) => status === 200).length,
+    ).toBeLessThanOrEqual(5);
+    expect(sends.some(({ status }) => status === 429)).toBe(true);
 
     // UC-01.7 Path B Guest Owner Register (OWN OTP)
     const sendOwnB = await apiJson('/otp/send', {

@@ -178,10 +178,12 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
     };
     migrations = await new DataSource(orm).initialize();
     const executed = await migrations.runMigrations();
-    expect(executed.at(-1)?.name).toBe(
-      'Uc04BookingHoldAndPayment1797638400000',
+    const uc04Index = executed.findIndex(
+      ({ name }) => name === 'Uc04BookingHoldAndPayment1797638400000',
     );
-    await migrations.undoLastMigration();
+    expect(uc04Index).toBeGreaterThan(-1);
+    for (let i = executed.length; i > uc04Index; i--)
+      await migrations.undoLastMigration();
     const runner = migrations.createQueryRunner();
     try {
       expect(await runner.hasColumn('tb_booking', 'holdExpiresAt')).toBe(false);
@@ -440,7 +442,23 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
       await db.getRepository(TBPayosWebhookEvent).findOneBy({
         payosEventKey: payment.orderCode + '_2030-01-01T00:00:00+07:00',
       }),
-    ).toMatchObject({ type: 'verified_late_payment_requires_reconciliation' });
+    ).toMatchObject({
+      type: 'verified_late_payment_requires_reconciliation',
+      paymentId: payment.paymentId,
+      amount: payment.depositAmount,
+    });
+    const alerts = () =>
+      db.query(
+        "SELECT u.userRole, n.message FROM tb_notification n JOIN tb_user_default u ON u.id = n.userId WHERE n.eventKey LIKE 'payment:%:reconcile:%'",
+      );
+    expect(await alerts()).toEqual([
+      {
+        userRole: UserRole.ADMIN,
+        message: expect.stringContaining(booking.bookingCode) as string,
+      },
+    ]);
+    await webhook(payment).expect(200);
+    expect(await alerts()).toHaveLength(1);
     await request(url)
       .post('/booking')
       .auth(token, { type: 'bearer' })

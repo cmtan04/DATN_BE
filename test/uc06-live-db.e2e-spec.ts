@@ -80,7 +80,10 @@ describeLive('UC-06 live MySQL migrations & HTTP flow', () => {
         (m) => m.name === 'Uc06ReviewReportAndRepliedAt1797811200000',
       ),
     ).toBe(true);
-    await ds.undoLastMigration();
+    const index = applied.findIndex(
+      (m) => m.name === 'Uc06ReviewReportAndRepliedAt1797811200000',
+    );
+    for (let i = applied.length; i > index; i--) await ds.undoLastMigration();
     await ds.runMigrations();
     await ds.destroy();
 

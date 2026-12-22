@@ -30,6 +30,7 @@
 ### `POST /auth/refresh-token` (`@Public()`, `UC-01.1`, `@HttpCode(200)`)
 - **Request**: `{ refreshToken }`
 - **Behavior**: Verifies `JWT_REFRESH_SECRET`, `type === 'refresh'`, `jti` not blacklisted, user `ACTIVE` & `isEmailVerified`, role valid for `decoded.aud`; issues new `accessToken` preserving `aud = decoded.aud ?? 'client'`.
+- **Revocation**: Rejects (`401`) a token whose `tokenVersion` differs from `tb_user_default.tokenVersion`.
 - **Response (`200 OK`)**: `{ message, accessToken }`
 
 ### `POST /auth/logout` (`@Public()`, `UC-01.2`, `@HttpCode(200)`)
@@ -40,6 +41,7 @@
 ### `POST /auth/reset-password` (`@Public()`, `UC-01.5`, `@HttpCode(200)`)
 - **Request**: `{ resetToken, password }` (`password`: min 6 chars, >= 1 letter & >= 1 digit)
 - **Behavior**: Resolves `email` from valid unused `RESET` `resetToken`, hashes password, updates `tb_user_default`, consumes/removes `RESET` OTP/token records.
+- **Revocation**: Increments `tokenVersion`, so every earlier access/refresh token returns `401` and open SSE streams close.
 - **Response (`200 OK`)**: `{ message: 'Password reset successfully' }`
 
 ### `POST /auth/owner-register` (`@Public()`, `UC-01.7`)
@@ -58,11 +60,13 @@
   - `REG`: `409` if verified account already exists.
   - `OWN`: `409` if account already `OWNER` or has `PENDING`/`APPROVED` application.
   - Marks prior unused OTPs for `(email, purpose)` as `isUsed = true`, generates 6-digit OTP (`100000`–`999999`, 5-min TTL), sends SMTP email asynchronously outside DB writes.
+  - At most 5 OTPs per `(email, purpose)` per hour, then `429 Too Many Requests`. Applies to the `REG` OTP of `POST /auth/sign-up` as well.
 - **Response (`200 OK`)**: `{ success: true, message }`
 
 ### `POST /otp/verify` (`@Public()`, `UC-01.5`, `UC-01.6`, `UC-01.7`, `@HttpCode(200)`)
 - **Request**: `{ email, otp, purpose?: 'REG' | 'RESET' | 'OWN' }` (defaults to `'RESET'`)
 - **Behavior**: Matches latest unused, unexpired OTP for `(email, purpose)`, marks `isUsed = true`.
+- **Attempts**: Each OTP accepts 5 attempts (also via `/auth/verify-email` and `/auth/owner-register`). After that even the correct code returns `400`; request a new one.
   - If `purpose === 'REG'`: activates `TBUserDefault.isEmailVerified = true` directly (returns `{ success: true, message }`, omitting `resetToken`).
   - If `purpose === 'RESET' | 'OWN'`: generates 5-min `resetToken` (usable as `resetToken` or `verificationToken`).
 - **Response (`200 OK`)**: `{ success: true, message, resetToken? }`
@@ -83,6 +87,7 @@
 ### `POST /users/me/change-password` (`UC-01.3`, `@HttpCode(200)`)
 - **Auth**: Bearer JWT (`client` or `cms`)
 - **Request**: `{ currentPassword, newPassword, confirmPassword? }` (`newPassword`: min 6 chars, >= 1 letter & >= 1 digit; if `confirmPassword` supplied, must match `newPassword`; verifies `currentPassword`)
+- **Revocation**: Same as reset-password. The current session is revoked too; the client must sign in again.
 - **Response (`200 OK`)**: `{ message: 'Password changed successfully' }`
 
 ### `POST /users/me/owner-request` (`UC-01.7`)

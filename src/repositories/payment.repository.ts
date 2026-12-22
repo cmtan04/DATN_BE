@@ -260,6 +260,7 @@ export class PaymentRepository {
     payosEventKey: string,
     type: string,
     manager?: EntityManager,
+    details: { paymentId?: number; amount?: number } = {},
   ): Promise<boolean> {
     const repo =
       manager?.getRepository(TBPayosWebhookEvent) ??
@@ -267,7 +268,7 @@ export class PaymentRepository {
     const result = await repo
       .createQueryBuilder()
       .insert()
-      .values({ payosEventKey, type })
+      .values({ payosEventKey, type, ...details })
       .orIgnore()
       .updateEntity(false)
       .execute();

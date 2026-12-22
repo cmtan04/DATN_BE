@@ -36,7 +36,6 @@ describe('AuthService', () => {
   let configService: jest.Mocked<ConfigService>;
   let otpService: jest.Mocked<OtpService>;
   let eventEmitter: EventEmitter2;
-  let userRepo: jest.Mocked<Repository<TBUserDefault>>;
   let blacklistRepo: jest.Mocked<Repository<TBTokenBlacklist>>;
   let orIgnoreMock: jest.Mock;
 
@@ -77,11 +76,6 @@ describe('AuthService', () => {
     eventEmitter = new EventEmitter2();
     jest.spyOn(eventEmitter, 'emit');
 
-    userRepo = {
-      findOne: jest.fn(),
-      update: jest.fn(),
-    } as unknown as jest.Mocked<Repository<TBUserDefault>>;
-
     orIgnoreMock = jest.fn().mockReturnValue({ execute: jest.fn() });
     const valuesMock = jest.fn().mockReturnValue({ orIgnore: orIgnoreMock });
     const intoMock = jest.fn().mockReturnValue({ values: valuesMock });
@@ -99,7 +93,6 @@ describe('AuthService', () => {
       configService,
       otpService,
       eventEmitter,
-      userRepo,
       blacklistRepo,
       { stageOwnerApplication: jest.fn() } as unknown as NotificationWriter,
     );
@@ -275,6 +268,41 @@ describe('AuthService', () => {
     );
     expect(res.success).toBe(true);
     expect(authRepo.changePassword).toHaveBeenCalled();
+    expect(eventEmitter.emit).toHaveBeenCalledWith('session.revoked', {
+      userId: 1,
+    });
+  });
+
+  it('resetPassword goes through the revoking password update and closes live sessions', async () => {
+    otpService.getEmailFromToken.mockResolvedValue('user@test.com');
+    authRepo.findByEmail.mockResolvedValue({ id: 6 } as TBUserDefault);
+
+    await service.resetPassword({ resetToken: 'tok', password: 'Password2' });
+
+    expect(authRepo.changePassword).toHaveBeenCalledWith(6, expect.any(String));
+    expect(eventEmitter.emit).toHaveBeenCalledWith('session.revoked', {
+      userId: 6,
+    });
+  });
+
+  it('refreshToken rejects a token issued before the password changed', async () => {
+    jwtService.verify.mockReturnValue({
+      sub: 3,
+      type: 'refresh',
+      tokenVersion: 0,
+    });
+    authRepo.findById.mockResolvedValue({
+      id: 3,
+      status: UserStatus.ACTIVE,
+      userRole: UserRole.USER,
+      isEmailVerified: true,
+      tokenVersion: 1,
+    } as TBUserDefault);
+
+    await expect(service.refreshToken('old')).rejects.toThrow(
+      UnauthorizedException,
+    );
+    expect(jwtService.sign).not.toHaveBeenCalled();
   });
 
   it('registerOwner consumes OWN OTP, creates pending application, and emits event', async () => {

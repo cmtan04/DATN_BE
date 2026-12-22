@@ -8,5 +8,6 @@ export interface JwtPayload {
   role: number; // UserRole
   isEmailVerified: boolean;
   aud?: TokenAudience;
+  tokenVersion?: number; // Phải khớp TBUserDefault.tokenVersion; đổi mật khẩu làm token cũ hết hiệu lực
   jti?: string; // JWT ID — dùng để blacklist khi logout
 }

@@ -107,11 +107,13 @@ export class PaymentService {
     payosEventKey: string,
     type: string,
     manager?: EntityManager,
+    details: { paymentId?: number; amount?: number } = {},
   ): Promise<boolean> {
     return this.paymentRepository.tryInsertWebhookEvent(
       payosEventKey,
       type,
       manager,
+      details,
     );
   }
 

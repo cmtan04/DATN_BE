@@ -13,6 +13,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { UserRole } from '@/assets/enum/user.enum';
 import { Role } from '@/common/decorators/role.decorator';
 import { Audience } from '@/common/decorators/audience.decorator';
+import { User } from '@/common/decorators/user.decorator';
 import { AdminModerationService } from '@/services/admin/admin-moderation.service';
 import {
   AdminLocationTypeDto,
@@ -83,7 +84,12 @@ export class AdminModerationController {
   public async updateRefundStatus(
     @Param('id', ParseIntPipe) refundId: number,
     @Body() payload: AdminUpdateRefundDto,
+    @User('id') adminId: number,
   ) {
-    return await this.moderationService.updateRefundStatus(refundId, payload);
+    return await this.moderationService.updateRefundStatus(
+      refundId,
+      payload,
+      adminId,
+    );
   }
 }

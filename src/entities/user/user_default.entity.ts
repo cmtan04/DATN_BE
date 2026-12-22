@@ -15,6 +15,14 @@ export class TBUserDefault extends BaseEntity {
   })
   password: string;
 
+  @Column({
+    type: 'int',
+    nullable: false,
+    default: 0,
+    comment: 'Tang khi doi mat khau de thu hoi token cu',
+  })
+  tokenVersion: number;
+
   @Column({ type: 'int', nullable: false, comment: 'Vai tro' })
   userRole: number;
 

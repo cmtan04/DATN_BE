@@ -77,7 +77,10 @@ describeLive('UC-05 live MySQL migrations & HTTP flow', () => {
       applied.some((m) => m.name === 'Uc05QrTicketAndCheckin1797724800000'),
     ).toBe(true);
     // Verify reversible down/re-up
-    await ds.undoLastMigration();
+    const index = applied.findIndex(
+      (m) => m.name === 'Uc05QrTicketAndCheckin1797724800000',
+    );
+    for (let i = applied.length; i > index; i--) await ds.undoLastMigration();
     await ds.runMigrations();
     await ds.destroy();
 

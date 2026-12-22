@@ -56,8 +56,6 @@ export class AuthService {
     private readonly configService: ConfigService,
     private readonly otpService: OtpService,
     private readonly eventEmitter: EventEmitter2,
-    @InjectRepository(TBUserDefault)
-    private readonly userRepository: Repository<TBUserDefault>,
     @InjectRepository(TBTokenBlacklist)
     private readonly blacklistRepository: Repository<TBTokenBlacklist>,
     private readonly notificationWriter: NotificationWriter,
@@ -123,6 +121,14 @@ export class AuthService {
       throw new ConflictException('Email already exists');
     }
 
+    // Outside the transaction: a rollback would give a wrong guess its attempt back.
+    await this.otpService.consumeVerificationForEmail({
+      email: payload.email,
+      purpose: OtpPurpose.OWN,
+      verificationToken: payload.verificationToken,
+      otp: payload.otp,
+    });
+
     const { user, application } = await this.persistOwnerRegistration(payload);
 
     this.eventEmitter.emit('owner-application.submitted', {
@@ -142,13 +148,6 @@ export class AuthService {
   private async persistOwnerRegistration(
     payload: OwnerRegisterDto,
   ): Promise<{ user: TBUserDefault; application: TBOwnerApplication }> {
-    await this.otpService.consumeVerificationForEmail({
-      email: payload.email,
-      purpose: OtpPurpose.OWN,
-      verificationToken: payload.verificationToken,
-      otp: payload.otp,
-    });
-
     const user = await this.authRepository.createUser(
       {
         email: payload.email,
@@ -206,6 +205,7 @@ export class AuthService {
       role: user.userRole,
       isEmailVerified: user.isEmailVerified,
       aud: audience,
+      tokenVersion: user.tokenVersion ?? 0,
     };
 
     try {
@@ -285,6 +285,9 @@ export class AuthService {
       if (!user.isEmailVerified) {
         throw new UnauthorizedException('Email is not verified');
       }
+      if ((decoded.tokenVersion ?? 0) !== (user.tokenVersion ?? 0)) {
+        throw new UnauthorizedException('Refresh token has been revoked');
+      }
 
       const audience: TokenAudience = decoded.aud ?? 'client';
       this.assertRoleAllowedForAudience(user.userRole, audience);
@@ -296,6 +299,7 @@ export class AuthService {
         role: user.userRole,
         isEmailVerified: user.isEmailVerified,
         aud: audience,
+        tokenVersion: user.tokenVersion ?? 0,
       };
 
       const accessToken = this.jwtService.sign(jwtPayload, {
@@ -327,20 +331,14 @@ export class AuthService {
       OtpPurpose.RESET,
     );
 
-    const user = await this.userRepository.findOne({
-      where: { email },
-    });
+    const user = await this.authRepository.findByEmail(email);
     if (!user) {
       throw new BadRequestException(
         'Không tìm thấy tài khoản liên kết với token này.',
       );
     }
 
-    user.password = await this.hashPassword(password);
-    await this.userRepository.update(
-      { id: user.id },
-      { password: user.password },
-    );
+    await this.updatePasswordAndRevoke(user.id, password);
 
     await this.otpService.deleteOldOtps(email, OtpPurpose.RESET);
 
@@ -374,13 +372,23 @@ export class AuthService {
       throw new BadRequestException('Current password is incorrect');
     }
 
-    const hashedNewPassword = await this.hashPassword(newPassword);
-    await this.authRepository.changePassword(userId, hashedNewPassword);
+    await this.updatePasswordAndRevoke(userId, newPassword);
 
     return {
       success: true,
       message: 'Your password has been changed successfully!',
     };
+  }
+
+  private async updatePasswordAndRevoke(
+    userId: number,
+    password: string,
+  ): Promise<void> {
+    await this.authRepository.changePassword(
+      userId,
+      await this.hashPassword(password),
+    );
+    this.eventEmitter.emit('session.revoked', { userId });
   }
 
   async pingDatabase(): Promise<void> {

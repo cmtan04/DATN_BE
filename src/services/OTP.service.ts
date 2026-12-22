@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   HttpException,
+  HttpStatus,
   Injectable,
   InternalServerErrorException,
   Logger,
@@ -15,11 +16,14 @@ import {
   UserRole,
 } from '@/assets/enum/user.enum';
 import { VerifyOtpDto, VerifyResetTokenDto } from '@/dtos/OTP.dto';
-import { TBOTP } from '@/entities/otp.entity';
 import { AuthRepository } from '@/repositories/auth.repository';
 import { OtpRepository } from '@/repositories/otp.repository';
 import { OwnerApplicationRepository } from '@/repositories/owner-application.repository';
 import { MailService } from '@/services/mail.service';
+
+const OTP_TTL_MS = 5 * 60 * 1000;
+const OTP_SEND_WINDOW_MS = 60 * 60 * 1000;
+const MAX_OTPS_PER_WINDOW = 5;
 
 @Injectable()
 export class OtpService {
@@ -43,25 +47,62 @@ export class OtpService {
     email: string,
     purpose: OtpPurpose,
   ): Promise<string> {
+    // Each new code brings fresh attempts, so the number of codes is capped too.
+    const countRecent = () =>
+      this.otpRepository.countRecentOtps(
+        email,
+        purpose,
+        new Date(Date.now() - OTP_SEND_WINDOW_MS + OTP_TTL_MS),
+      );
+    const tooMany = () =>
+      new HttpException(
+        'Bạn đã yêu cầu quá nhiều mã OTP. Vui lòng thử lại sau 1 giờ.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    if ((await countRecent()) >= MAX_OTPS_PER_WINDOW) throw tooMany();
     await this.otpRepository.invalidateActiveOtps(email, purpose);
     const otpCode = crypto.randomInt(100000, 1000000).toString();
-    const expiresAt = new Date();
-    expiresAt.setMinutes(expiresAt.getMinutes() + 5);
-    await this.otpRepository.saveNewOtp(email, otpCode, expiresAt, purpose);
+    const expiresAt = new Date(Date.now() + OTP_TTL_MS);
+    const saved = await this.otpRepository.saveNewOtp(
+      email,
+      otpCode,
+      expiresAt,
+      purpose,
+    );
+    // Parallel requests can all pass the first count, so count again with this row in.
+    if ((await countRecent()) > MAX_OTPS_PER_WINDOW) {
+      await this.otpRepository.markOtpUsed(saved.id);
+      throw tooMany();
+    }
     return otpCode;
   }
 
-  private async findValidOtp(
+  private async useOnce(id: number): Promise<void> {
+    if (!(await this.otpRepository.markOtpUsed(id))) {
+      throw new BadRequestException('Mã OTP đã được sử dụng!');
+    }
+  }
+
+  private async claimMatchingOtp(
     email: string,
     purpose: OtpPurpose,
-  ): Promise<TBOTP> {
+    otp: string,
+  ): Promise<void> {
     const validOtp = await this.otpRepository.findValidOtp(email, purpose);
     if (!validOtp || !validOtp.otp) {
       throw new NotFoundException(
         'Không tìm thấy OTP hợp lệ cho email này hoặc đã hết hạn!',
       );
     }
-    return validOtp;
+    if (!(await this.otpRepository.claimAttempt(validOtp.id))) {
+      throw new BadRequestException(
+        'Bạn đã nhập sai OTP quá nhiều lần. Vui lòng yêu cầu mã mới!',
+      );
+    }
+    if (validOtp.otp !== otp) {
+      throw new BadRequestException('Mã OTP không chính xác hoặc đã hết hạn!');
+    }
+    await this.useOnce(validOtp.id);
   }
 
   public async saveNewToken(
@@ -182,12 +223,7 @@ export class OtpService {
     message: string;
     resetToken?: string;
   }> {
-    const validOtp = await this.findValidOtp(email, purpose);
-    if (validOtp.otp !== otp) {
-      throw new BadRequestException('Mã OTP không chính xác hoặc đã hết hạn!');
-    }
-
-    await this.otpRepository.markOtpUsed(validOtp.id);
+    await this.claimMatchingOtp(email, purpose, otp);
 
     if (purpose === OtpPurpose.REG) {
       await this.authRepository.markEmailVerified(email);
@@ -224,19 +260,13 @@ export class OtpService {
           'Token xác thực OTP không hợp lệ hoặc đã hết hạn!',
         );
       }
-      await this.otpRepository.markOtpUsed(record.id);
+      await this.useOnce(record.id);
       await this.otpRepository.deleteOldOtps(email, purpose);
       return;
     }
 
     if (otp) {
-      const validOtp = await this.findValidOtp(email, purpose);
-      if (validOtp.otp !== otp) {
-        throw new BadRequestException(
-          'Mã OTP không chính xác hoặc đã hết hạn!',
-        );
-      }
-      await this.otpRepository.markOtpUsed(validOtp.id);
+      await this.claimMatchingOtp(email, purpose, otp);
       await this.otpRepository.deleteOldOtps(email, purpose);
       return;
     }

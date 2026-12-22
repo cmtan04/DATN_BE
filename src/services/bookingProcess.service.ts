@@ -445,6 +445,7 @@ export class BookingProcessService {
       PaymentStatus.REFUNDED,
     ].includes(payment.status);
     const lateSuccess = isSuccess && !isPending && !wasSettled;
+    const duplicateSuccess = isSuccess && wasSettled;
     const amountMismatch = isSuccess && amount !== Number(payment.amount);
     const inserted = await this.paymentService.tryInsertWebhookEvent(
       eventKey,
@@ -452,8 +453,11 @@ export class BookingProcessService {
         ? 'verified_late_payment_requires_reconciliation'
         : amountMismatch
           ? 'verified_amount_mismatch_requires_reconciliation'
-          : description,
+          : duplicateSuccess
+            ? 'verified_duplicate_payment_requires_reconciliation'
+            : description,
       this.dataSource.manager,
+      { paymentId: payment.id, amount },
     );
     if (!inserted) return 'duplicate';
     if (!isPending || amountMismatch) {
@@ -461,6 +465,26 @@ export class BookingProcessService {
         this.logger.warn(
           'Late PayOS success recorded for booking ' + booking.id,
         );
+      if (isSuccess) {
+        // The money is already in our account, so somebody has to act on it.
+        const admins = await this.notificationWriter.activeAdminIds();
+        await this.notificationWriter.stage(
+          admins.map((userId) => ({
+            userId,
+            type: NotificationType.GENERAL,
+            eventKey: 'payment:' + payment.id + ':reconcile:' + eventKey,
+            title: 'Thanh toán cần đối soát',
+            message:
+              `Đơn ${booking.bookingCode}: PayOS báo đã nhận ${amount} VND, ` +
+              `tiền cọc là ${Number(payment.amount)} VND. ` +
+              (lateSuccess
+                ? 'Tiền đến khi đơn không còn chờ thanh toán.'
+                : duplicateSuccess
+                  ? 'Đơn đã được thanh toán trước đó.'
+                  : 'Số tiền không khớp nên đơn chưa được xác nhận.'),
+          })),
+        );
+      }
       return null;
     }
 

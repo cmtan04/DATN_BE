@@ -93,6 +93,36 @@ describe('JwtStrategy', () => {
     ).rejects.toThrow(UnauthorizedException);
   });
 
+  it.each([
+    [undefined, 0, true],
+    [undefined, 1, false],
+    [1, 1, true],
+    [1, 2, false],
+  ])(
+    'token version %s against user version %s is accepted: %s',
+    async (tokenVersion, userVersion, accepted) => {
+      blacklistRepo.exists.mockResolvedValue(false);
+      userRepo.findOne.mockResolvedValue({
+        id: 10,
+        status: UserStatus.ACTIVE,
+        userRole: UserRole.USER,
+        isEmailVerified: true,
+        tokenVersion: userVersion,
+      } as TBUserDefault);
+
+      const result = strategy.validate({
+        sub: 10,
+        email: 'user@test.com',
+        status: UserStatus.ACTIVE,
+        role: UserRole.USER,
+        isEmailVerified: true,
+        tokenVersion,
+      });
+      if (accepted) await expect(result).resolves.toMatchObject({ id: 10 });
+      else await expect(result).rejects.toThrow(UnauthorizedException);
+    },
+  );
+
   it('throws UnauthorizedException if user is blocked or unverified', async () => {
     blacklistRepo.exists.mockResolvedValue(false);
     userRepo.findOne.mockResolvedValue({

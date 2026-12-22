@@ -79,7 +79,7 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
         'updatedAt timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP, deletedAt timestamp NULL, ' +
         'userId int NOT NULL, locationId int NOT NULL, bookingCode varchar(32) NOT NULL, ' +
         'bookingType varchar(16) NOT NULL, startDate date NOT NULL, endDate date NOT NULL, ' +
-        'startTime datetime NULL, endTime datetime NULL, holdExpiresAt datetime NULL, quotedDepositAmount int NULL, roomNumber int NOT NULL, note text NULL, ' +
+        'startTime datetime NULL, endTime datetime NULL, holdExpiresAt datetime NULL, qrTicketToken varchar(512) NULL, checkedInAt datetime NULL, checkedOutAt datetime NULL, quotedDepositAmount int NULL, roomNumber int NOT NULL, note text NULL, ' +
         'status int NOT NULL, totalAmount int NOT NULL, currency varchar(3) NOT NULL) ENGINE=InnoDB',
     );
   });
@@ -262,7 +262,7 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
       'CREATE TABLE tb_payment (id int PRIMARY KEY, bookingId int NOT NULL, userId int NOT NULL, method varchar(20), amount int, currency varchar(3), status int, payosOrderCode int, qrCode text, paidAt datetime NULL, checkoutDetails json NULL, checkoutClaimId varchar(36) NULL, linkClosedAt datetime NULL, createdAt timestamp DEFAULT CURRENT_TIMESTAMP, updatedAt timestamp DEFAULT CURRENT_TIMESTAMP, deletedAt timestamp NULL) ENGINE=InnoDB',
     );
     await runner.query(
-      'CREATE TABLE tb_payos_webhook_event (id int AUTO_INCREMENT PRIMARY KEY, payosEventKey varchar(255) NOT NULL UNIQUE, type varchar(255), processedAt timestamp DEFAULT CURRENT_TIMESTAMP, createdAt timestamp DEFAULT CURRENT_TIMESTAMP, updatedAt timestamp DEFAULT CURRENT_TIMESTAMP, deletedAt timestamp NULL) ENGINE=InnoDB',
+      'CREATE TABLE tb_payos_webhook_event (id int AUTO_INCREMENT PRIMARY KEY, payosEventKey varchar(255) NOT NULL UNIQUE, type varchar(255), paymentId int NULL, amount int NULL, processedAt timestamp DEFAULT CURRENT_TIMESTAMP, createdAt timestamp DEFAULT CURRENT_TIMESTAMP, updatedAt timestamp DEFAULT CURRENT_TIMESTAMP, deletedAt timestamp NULL) ENGINE=InnoDB',
     );
     await runner.query(
       "INSERT INTO tb_booking (id,userId,locationId,bookingCode,bookingType,startDate,endDate,roomNumber,status,totalAmount,currency,createdAt) VALUES (91,42,1,'UC02-RACE','NIGHTLY','2026-12-17','2026-12-18',1,1,100,'vnd','2026-11-01 00:00:00')",
@@ -295,6 +295,7 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
           message: 'Fixture',
         },
       ]);
+    jest.spyOn(writer, 'activeAdminIds').mockResolvedValue([]);
     const release = jest.fn();
     const service = new BookingProcessService(
       db,
