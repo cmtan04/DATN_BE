@@ -322,6 +322,7 @@ export interface RawBookingData {
   paidAt: Date | null;
   refundStatus: RefundStatus | null;
   refundAmount: number | null;
+  refundAdminNote: string | null;
   id: number;
   bookingCode: string;
   bookingType: BookingType;
@@ -380,6 +381,18 @@ export class UserBookingItemDto {
   refundStatus: RefundStatus | null;
   @ApiProperty({ nullable: true, type: Number })
   refundAmount: number | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description: 'Only set when refundStatus is REJECTED',
+  })
+  refundRejectReason: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description: 'Admin contact, only set when refundStatus is REJECTED',
+  })
+  supportZalo: string | null;
   @ApiProperty()
   id: number;
   @ApiProperty()

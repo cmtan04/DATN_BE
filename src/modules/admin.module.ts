@@ -1,10 +1,12 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { OwnerController } from '@/controllers/admin/owner.controller';
+import { AdminPayoutController } from '@/controllers/admin/admin-payout.controller';
 import { AdminReportController } from '@/controllers/admin/admin-report.controller';
 import { AdminUserController } from '@/controllers/admin/admin-user.controller';
 import { AdminModerationController } from '@/controllers/admin/admin-moderation.controller';
 import { OwnerService } from '@/services/admin/owner.service';
+import { PayoutService } from '@/services/payout.service';
 import { ReportService } from '@/services/report.service';
 import { AdminUserService } from '@/services/admin/admin-user.service';
 import { AdminModerationService } from '@/services/admin/admin-moderation.service';
@@ -50,6 +52,7 @@ import { LocationService } from '@/services/admin/location.service';
     AdminReportController,
     AdminUserController,
     AdminModerationController,
+    AdminPayoutController,
   ],
   providers: [
     OwnerService,
@@ -57,6 +60,7 @@ import { LocationService } from '@/services/admin/location.service';
     ReportService,
     AdminUserService,
     AdminModerationService,
+    PayoutService,
   ],
 })
 export class AdminModule {}

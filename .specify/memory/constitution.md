@@ -16,7 +16,7 @@ Authentication MUST issue Dual-Token JWTs carrying unique `jti` and RFC 7519 `au
 
 ### IV. Schema Discipline & API Contract Consistency
 
-Persistent data MUST conform to the 3NF 21-table MySQL 8.0 (`hosting_db`) design. Schema changes MUST be delivered through versioned TypeORM migrations—destructive `synchronize` MUST NEVER run in production. Core business entities MUST preserve audit and soft-delete columns (`createdAt`, `updatedAt`, `deletedAt`). REST and SSE endpoints MUST maintain accurate OpenAPI/Swagger 3.0 documentation at `/api` and return consistent HTTP semantics (`200`/`201`/`400`/`401`/`403`/`404`).
+Persistent data MUST conform to the 3NF 23-table MySQL 8.0 (`hosting_db`) design, which includes `tb_owner_bank_account` and `tb_owner_payout` for sharing cancellation fees with owners. Schema changes MUST be delivered through versioned TypeORM migrations—destructive `synchronize` MUST NEVER run in production. Core business entities MUST preserve audit and soft-delete columns (`createdAt`, `updatedAt`, `deletedAt`). REST and SSE endpoints MUST maintain accurate OpenAPI/Swagger 3.0 documentation at `/api` and return consistent HTTP semantics (`200`/`201`/`400`/`401`/`403`/`404`).
 
 ### V. Pragmatic Verification & Simplicity
 
@@ -38,4 +38,4 @@ Changes MUST follow YAGNI and reuse existing NestJS guards, decorators, reposito
 
 This constitution supersedes ad-hoc practices within `be-datn`. Amendments require updating `.specify/memory/constitution.md` with semantic versioning (`MAJOR` for incompatible principle removals/redefinitions, `MINOR` for new principles/sections, `PATCH` for clarifications), updating the `Last Amended` date, and reviewing affected Spec Kit plans/tasks for compliance.
 
-**Version**: 1.0.0 | **Ratified**: 2026-12-16 | **Last Amended**: 2026-12-16
+**Version**: 1.1.0 | **Ratified**: 2026-12-16 | **Last Amended**: 2026-12-22

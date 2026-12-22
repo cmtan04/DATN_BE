@@ -1,5 +1,6 @@
 jest.mock('nanoid', () => ({
-  customAlphabet: () => () => 'UC07LIVE01',
+  customAlphabet: () => () =>
+    'U7' + Math.random().toString(36).slice(2, 10).toUpperCase(),
 }));
 
 import { randomUUID } from 'node:crypto';
@@ -23,6 +24,8 @@ describeLive('UC-07 live MySQL owner management, bookings & calendar', () => {
   let app: INestApplication;
   let ownerToken = '';
   let otherOwnerToken = '';
+  let customerToken = '';
+  let customerId = 0;
   let locationId = 0;
   let lockedLocationId = 0;
   let bookingCode = '';
@@ -90,6 +93,7 @@ describeLive('UC-07 live MySQL owner management, bookings & calendar', () => {
     const owner = await seedUser('owner', 1);
     const otherOwner = await seedUser('other', 1);
     const customer = await seedUser('customer', 2);
+    customerId = customer.id;
 
     const [lt] = (await conn.execute(
       "INSERT INTO tb_location_type (name, typeUnit, code) VALUES ('Villa', 'phòng', 'VILLA')",
@@ -132,15 +136,16 @@ describeLive('UC-07 live MySQL owner management, bookings & calendar', () => {
     );
     await app.init();
 
-    const signIn = async (email: string) => {
+    const signIn = async (email: string, audience = 'cms') => {
       const res = await request(app.getHttpServer())
         .post('/auth/sign-in')
-        .send({ email, password, audience: 'cms' })
+        .send({ email, password, audience })
         .expect(200);
       return (res.body as { accessToken: string }).accessToken;
     };
     ownerToken = await signIn(owner.email);
     otherOwnerToken = await signIn(otherOwner.email);
+    customerToken = await signIn(customer.email, 'client');
   }, 60_000);
 
   afterAll(async () => {
@@ -219,5 +224,166 @@ describeLive('UC-07 live MySQL owner management, bookings & calendar', () => {
     expect(
       (calRes.body as { bookings: Array<{ bookingCode: string }> }).bookings,
     ).toHaveLength(1);
+  });
+
+  const patch = (id: number, body: object, token = ownerToken) =>
+    request(app.getHttpServer())
+      .patch(`/owner/location/${id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send(body);
+  const seedLocation = async (name: string, quantity: number) => {
+    // Reuses the address row of the first location on purpose.
+    const [row] = (await conn.execute(
+      `INSERT INTO tb_location (name, description, price, priceUnit, hourlyPrice, nightlyPrice, minHours, bufferMinutes, area, maxGuestCount, quantity, isActive, isLocked, ownerId, locationTypeId, locationAddressId)
+       SELECT ?, description, price, priceUnit, hourlyPrice, nightlyPrice, minHours, bufferMinutes, area, maxGuestCount, ?, 1, 0, ownerId, locationTypeId, locationAddressId
+       FROM tb_location WHERE id = ?`,
+      [name, quantity, locationId],
+    )) as [{ insertId: number }, unknown];
+    return row.insertId;
+  };
+  const seedStay = (id: number, from: string, to: string) =>
+    conn.execute(
+      `INSERT INTO tb_booking (userId, locationId, bookingCode, bookingType, startDate, endDate, roomNumber, status, totalAmount, quotedDepositAmount, currency)
+       VALUES (?, ?, ?, 'NIGHTLY', ?, ?, 1, ?, 1000000, 150000, 'vnd')`,
+      [
+        customerId,
+        id,
+        `BK07-${id}-${from}-${to}`.slice(0, 32),
+        from,
+        to,
+        BookingStatus.CONFIRMED,
+      ],
+    );
+  type ListRow = {
+    id: number;
+    name: string;
+    quantity: number;
+    hourlyPrice: number;
+    nightlyPrice: number;
+    minHours: number;
+    bufferMinutes: number;
+    address: Record<string, string>;
+  };
+  const listed = async (id: number) => {
+    const res = await request(app.getHttpServer())
+      .get('/owner/location?page=1&limit=50')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .expect(200);
+    return (res.body as { data: ListRow[] }).data.find((l) => l.id === id)!;
+  };
+
+  it('round-trips the list into an edit without losing fields', async () => {
+    const id = await seedLocation('UC07 Round trip', 5);
+    const row = await listed(id);
+    expect(row).toMatchObject({
+      quantity: 5,
+      hourlyPrice: 200000,
+      nightlyPrice: 1000000,
+      minHours: 2,
+      bufferMinutes: 30,
+      address: { province: 'Hà Nội', district: 'Tây Hồ', country: 'Việt Nam' },
+    });
+    const { address, quantity, hourlyPrice, nightlyPrice, ...rest } = row;
+    const edit = {
+      name: rest.name,
+      price: 1200000,
+      quantity,
+      hourlyPrice,
+      nightlyPrice,
+      minHours: rest.minHours,
+      bufferMinutes: rest.bufferMinutes,
+    };
+    await patch(id, { ...edit, address }).expect(200);
+    // A CMS tab opened before the upgrade sends these three as "".
+    await patch(id, {
+      ...edit,
+      address: { ...address, province: '', district: '', country: '' },
+    }).expect(200);
+    // The shared address row was split, so only its id may differ.
+    expect(await listed(id)).toMatchObject({
+      ...edit,
+      address: { ...address, id: expect.any(Number) as number },
+    });
+  });
+
+  it('moves the address atomically and search follows', async () => {
+    const id = await seedLocation('UC07 Moving', 2);
+    const address = {
+      fullAddress: '99 Đường Biển Xanh, Đà Nẵng',
+      province: 'Đà Nẵng',
+      district: 'Sơn Trà',
+      country: 'Việt Nam',
+      lat: 16.07,
+      lng: 108.24,
+    };
+    await patch(id, { address: { ...address, province: '' } }).expect(400);
+    await patch(id, { address: { ...address, lat: 123 } }).expect(400);
+    await patch(id, { address }, otherOwnerToken).expect(403);
+    await patch(id, {
+      name: 'UC07 Half saved',
+      address,
+      services: [{ serviceId: 99999, isFree: true }],
+    }).expect(400);
+    expect(await listed(id)).toMatchObject({
+      name: 'UC07 Moving',
+      address: { fullAddress: '10 Test St' },
+    });
+
+    await patch(id, { address }).expect(200);
+    const search = async (query: string) => {
+      const res = await request(app.getHttpServer())
+        .get(`/locations?page=1&limit=50&${query}`)
+        .expect(200);
+      return (res.body as { data: { id: number }[] }).data.map((l) => l.id);
+    };
+    expect(await search('keyword=duong%20bien%20xanh')).toEqual([id]);
+    expect(await search('lat=16.07&lng=108.24&radiusKm=2')).toEqual([id]);
+    // Locations sharing the old address row did not move with it.
+    expect((await listed(locationId)).address.fullAddress).toBe('10 Test St');
+  });
+
+  it('limits the room count by simultaneous stays only', async () => {
+    const apart = await seedLocation('UC07 Apart', 2);
+    await seedStay(apart, '2030-07-01', '2030-07-02');
+    await seedStay(apart, '2030-07-05', '2030-07-06');
+    await patch(apart, { quantity: 1 }).expect(200);
+
+    const overlap = await seedLocation('UC07 Overlap', 3);
+    await seedStay(overlap, '2030-07-01', '2030-07-04');
+    await seedStay(overlap, '2030-07-03', '2030-07-06');
+    const refused = await patch(overlap, { quantity: 1 }).expect(409);
+    expect((refused.body as { message: string }).message).toContain('dưới 2');
+    await patch(overlap, { quantity: 2 }).expect(200);
+  });
+
+  it('never ends with fewer rooms than a booking made at the same time', async () => {
+    const id = await seedLocation('UC07 Race', 2);
+    for (let round = 1; round <= 8; round++) {
+      await conn.execute('UPDATE tb_location SET quantity = 2 WHERE id = ?', [
+        id,
+      ]);
+      const [shrink, book] = await Promise.all([
+        patch(id, { quantity: 1 }),
+        request(app.getHttpServer())
+          .post('/booking')
+          .set('Authorization', `Bearer ${customerToken}`)
+          .send({
+            locationId: id,
+            bookingType: 'NIGHTLY',
+            startDate: `2031-0${round}-10`,
+            endDate: `2031-0${round}-12`,
+            roomNumber: 2,
+          }),
+      ]);
+      // Whoever takes the location lock first wins; the other is refused.
+      expect([
+        [200, 400],
+        [409, 201],
+      ]).toContainEqual([shrink.status, book.status]);
+      await conn.execute(
+        'UPDATE tb_booking SET status = ? WHERE locationId = ?',
+        [BookingStatus.CANCELLED, id],
+      );
+    }
   });
 });

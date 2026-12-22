@@ -14,6 +14,11 @@ const pushTypes = new Set([
   NotificationType.HOLD_EXPIRED,
   NotificationType.BOOKING_CANCELLED,
   NotificationType.OWNER_APPLICATION_DECIDED,
+  NotificationType.BOOKING_CHECKED_IN,
+  NotificationType.BOOKING_COMPLETED,
+  NotificationType.REFUND_DECIDED,
+  NotificationType.OWNER_PAYOUT,
+  NotificationType.BANK_ACCOUNT_CHANGED,
 ]);
 
 @Injectable()

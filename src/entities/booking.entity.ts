@@ -88,4 +88,7 @@ export class TBBooking extends BaseEntity {
 
   @Column({ type: 'datetime', nullable: true })
   checkedOutAt: Date | null;
+
+  @Column({ type: 'datetime', nullable: true })
+  cancelledAt: Date | null;
 }

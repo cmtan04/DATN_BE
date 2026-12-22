@@ -1,5 +1,8 @@
 import { CreateLocationRepositoryDto } from '@/dtos/location/createLocation.dto';
-import { UpdateLocationRequestDto } from '@/dtos/location/updateLocation.dto';
+import {
+  UpdateLocationAddressRequestDto,
+  UpdateLocationRequestDto,
+} from '@/dtos/location/updateLocation.dto';
 import { AdminLocationListResponseDto } from '@/dtos/admin/location.dto';
 import {
   LocationDto,
@@ -28,7 +31,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, Repository, Brackets } from 'typeorm';
+import { DataSource, In, Not, Repository, Brackets } from 'typeorm';
+import { addMinutes, peakRooms, resolveBookingWindow } from '@/utils/date.util';
 import { TBLocationFavourite } from '@/entities/location/location_favourite.entity';
 
 type RawLocationRow = Omit<
@@ -42,6 +46,9 @@ type RawLocationRow = Omit<
 > & {
   addressId: number;
   fullAddress: string;
+  province?: string;
+  district?: string;
+  country?: string;
   lat: number;
   lng: number;
   typeId: number;
@@ -388,12 +395,20 @@ export class LocationRepository {
         'location.averageRating as averageRating',
         'location.isActive as isActive',
         'location.isLocked as isLocked',
+        'location.quantity as quantity',
+        'location.hourlyPrice as hourlyPrice',
+        'location.nightlyPrice as nightlyPrice',
+        'location.minHours as minHours',
+        'location.bufferMinutes as bufferMinutes',
         'type.id as typeId',
         'type.name as typeName',
         'type.code as typeCode',
         'type.typeUnit as typeUnit',
         'address.id as addressId',
         'address.fullAddress as fullAddress',
+        'address.province as province',
+        'address.district as district',
+        'address.country as country',
         'address.lat as lat',
         'address.lng as lng',
         userId !== undefined
@@ -447,12 +462,22 @@ export class LocationRepository {
         area: location.area,
         maxGuestCount: location.maxGuestCount,
         averageRating: location.averageRating,
+        quantity: Number(location.quantity),
+        hourlyPrice:
+          location.hourlyPrice == null ? null : Number(location.hourlyPrice),
+        nightlyPrice:
+          location.nightlyPrice == null ? null : Number(location.nightlyPrice),
+        minHours: Number(location.minHours),
+        bufferMinutes: Number(location.bufferMinutes),
         isFavourite: Boolean(Number(location.isFavourite)),
         isActive: Boolean(Number(location.isActive)),
         isLocked: Boolean(Number(location.isLocked)),
         address: {
           id: location.addressId,
           fullAddress: location.fullAddress,
+          province: location.province,
+          district: location.district,
+          country: location.country,
           lat: location.lat,
           lng: location.lng,
         },
@@ -1022,8 +1047,10 @@ export class LocationRepository {
     ownerId: number,
     payload: UpdateLocationRequestDto,
   ): Promise<TBLocation> {
+    // First query on purpose: createBooking takes the same lock.
     const location = await this.location.findOne({
       where: { id: locationId },
+      lock: { mode: 'pessimistic_write' },
     });
 
     if (!location) {
@@ -1051,29 +1078,18 @@ export class LocationRepository {
       payload.quantity !== undefined &&
       payload.quantity < location.quantity
     ) {
-      const raw = await this.dataSource
-        .getRepository(TBBooking)
-        .createQueryBuilder('b')
-        .select('COALESCE(SUM(b.roomNumber), 0)', 'activeRooms')
-        .where('b.locationId = :locationId', { locationId })
-        .andWhere('b.status IN (:...statuses)', {
-          statuses: [
-            BookingStatus.CREATED,
-            BookingStatus.PENDING_PAYMENT,
-            BookingStatus.CONFIRMED,
-            BookingStatus.CHECKED_IN,
-          ],
-        })
-        .andWhere('b.endDate >= CURDATE()')
-        .andWhere('b.deletedAt IS NULL')
-        .getRawOne<{ activeRooms: string | number | null }>();
-      const activeRooms = Number(raw?.activeRooms ?? 0);
-      if (activeRooms > payload.quantity) {
+      const minimum = await this.getMinimumQuantity(
+        locationId,
+        payload.bufferMinutes ?? Number(location.bufferMinutes ?? 0),
+      );
+      if (payload.quantity < minimum) {
         throw new ConflictException(
-          'Khong the giam so phong thap hon so phong dang co don hoat dong',
+          `Không thể giảm số phòng xuống dưới ${minimum} vì đang có ${minimum} phòng được đặt cùng lúc`,
         );
       }
     }
+
+    if (payload.address) await this.updateAddress(location, payload.address);
 
     const updatableFields: (keyof UpdateLocationRequestDto)[] = [
       'name',
@@ -1144,5 +1160,91 @@ export class LocationRepository {
     }
 
     return saved;
+  }
+
+  /** Most rooms held at the same moment from now on, at least 1. */
+  private async getMinimumQuantity(
+    locationId: number,
+    bufferMinutes: number,
+  ): Promise<number> {
+    const now = Date.now();
+    const bookings = await this.dataSource
+      .getRepository(TBBooking)
+      .createQueryBuilder('b')
+      .where({
+        locationId,
+        status: In([
+          BookingStatus.CREATED,
+          BookingStatus.PENDING_PAYMENT,
+          BookingStatus.CONFIRMED,
+          BookingStatus.CHECKED_IN,
+        ]),
+      })
+      .andWhere(
+        "COALESCE(b.endTime, TIMESTAMP(b.endDate, '05:00:00')) > :cut",
+        {
+          cut: addMinutes(new Date(now), -bufferMinutes),
+        },
+      )
+      .getMany();
+    const held = bookings.map((booking) => {
+      const nightly = () =>
+        resolveBookingWindow({
+          startDate: booking.startDate,
+          endDate: booking.endDate,
+        });
+      return {
+        start: Math.max(
+          now,
+          (booking.startTime ?? nightly().startTime).getTime(),
+        ),
+        end: addMinutes(
+          booking.endTime ?? nightly().endTime,
+          bufferMinutes,
+        ).getTime(),
+        rooms: Number(booking.roomNumber),
+      };
+    });
+    return Math.max(1, peakRooms(held));
+  }
+
+  private async updateAddress(
+    location: TBLocation,
+    next: UpdateLocationAddressRequestDto,
+  ): Promise<void> {
+    const current = await this.locationAddress.findOne({
+      where: { id: location.locationAddressId },
+    });
+    const { province, district, country } = next;
+    if (!province || !district || !country) {
+      // Older CMS screens resend the address without these three fields.
+      const unmoved =
+        current?.fullAddress === next.fullAddress &&
+        Math.abs(Number(current.lat) - next.lat) < 1e-7 &&
+        Math.abs(Number(current.lng) - next.lng) < 1e-7;
+      if (unmoved) return;
+      throw new BadRequestException(
+        'Vui lòng nhập đủ tỉnh/thành, quận/huyện và quốc gia khi đổi địa chỉ',
+      );
+    }
+    // Never move another location that happens to share the address row.
+    const shared = await this.location.exists({
+      where: {
+        id: Not(location.id),
+        locationAddressId: location.locationAddressId,
+      },
+      withDeleted: true,
+    });
+    const saved = await this.locationAddress.save({
+      ...(current && !shared ? { id: current.id } : {}),
+      fullAddress: next.fullAddress,
+      normalFullAddress: this.buildCleanedVietNameseString(next.fullAddress),
+      province,
+      district,
+      country,
+      lat: next.lat,
+      lng: next.lng,
+    });
+    location.locationAddressId = saved.id;
   }
 }

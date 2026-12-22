@@ -303,6 +303,9 @@ CLOUDINARY_API_SECRET=your_cloudinary_api_secret
 # Nodemailer / SMTP Email (Gmail SMTP or equivalent)
 NODEMAILER_USER=your_email@gmail.com
 NODEMAILER_PASS=your_email_app_password
+
+# Admin contact shown to guests whose refund was rejected (optional)
+SUPPORT_ZALO=
 ```
 
 #### Environment Variables Reference
@@ -327,6 +330,7 @@ NODEMAILER_PASS=your_email_app_password
 | `CLOUDINARY_API_SECRET`| String | Yes | Cloudinary API Secret. |
 | `NODEMAILER_USER` | String | Yes | SMTP email username for sending OTP and confirmation emails. |
 | `NODEMAILER_PASS` | String | Yes | SMTP password or App Password (for Gmail). |
+| `SUPPORT_ZALO` | String | No | Admin Zalo number or link, shown in the app and by email when a refund is rejected. Left out when empty. |
 
 ---
 

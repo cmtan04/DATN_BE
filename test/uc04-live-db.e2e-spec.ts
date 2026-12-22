@@ -65,6 +65,8 @@ import { TBPayment } from '@/entities/payment.entity';
 import { TBPayosWebhookEvent } from '@/entities/payos-webhook-event.entity';
 import { TBRefundRequest } from '@/entities/refund_request.entity';
 import { TBService } from '@/entities/service.entity';
+import { TBOwnerBankAccount } from '@/entities/owner_bank_account.entity';
+import { TBOwnerPayout } from '@/entities/owner_payout.entity';
 import { TBTokenBlacklist } from '@/entities/token_blacklist.entity';
 import { TBOwnerApplication } from '@/entities/user/owner_application.entity';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
@@ -92,6 +94,8 @@ const ENTITIES = [
   TBLocationFavourite,
   TBRefundRequest,
   TBTokenBlacklist,
+  TBOwnerBankAccount,
+  TBOwnerPayout,
 ];
 
 const describeLive = process.env.LIVE_E2E === '1' ? describe : describe.skip;

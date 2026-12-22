@@ -1,5 +1,7 @@
 # API Contract — UC-07 (`007-uc07-owner-management`)
 
+> Thay đổi ngày 2026-12-22, [contract 011](../../011-srs-alignment/contracts/srs-alignment-api.md) thắng khi khác nội dung dưới đây: sửa `address`, quy tắc giảm `quantity` và các trường mới của `GET /owner/location`.
+
 ## Endpoints (`@Role(UserRole.OWNER) @Audience('cms')`)
 
 ### 1. `POST /owner/location` (`UC-07.1`, `UC-07.2`)

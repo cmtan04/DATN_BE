@@ -1,5 +1,7 @@
 # API Contract — UC-08 (`008-uc08-reports-and-dashboard`)
 
+> Thay đổi ngày 2026-12-22, [contract 011](../../011-srs-alignment/contracts/srs-alignment-api.md) thắng khi khác nội dung dưới đây: công thức doanh thu, tỷ lệ lấp đầy, kỳ báo cáo và `series`.
+
 ## Owner Endpoints (`@Role(UserRole.OWNER) @Audience('cms')`)
 - `GET /owner/dashboard` — returns `{ totalLocations, activeLocations, totalRooms, totalBookings, completedBookings, cancelledBookings, totalRevenue, occupancyRate }`.
 - `GET /owner/reports/revenue` — returns `{ items: [{ locationId, locationName, bookingCount, totalRevenue }], totalBookings, totalRevenue }`.

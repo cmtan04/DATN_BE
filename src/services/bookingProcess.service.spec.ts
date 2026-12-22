@@ -74,9 +74,15 @@ describe('UC-02 booking transitions', () => {
     bookingNotifications: jest.fn(),
     activeAdminIds: jest.fn(),
   };
+  const manager = {
+    update: jest.fn(),
+    findOneOrFail: jest.fn(),
+    save: jest.fn(),
+    exists: jest.fn(),
+  };
   const events = new EventEmitter2();
   const service = new BookingProcessService(
-    { manager: { update: jest.fn() } } as unknown as DataSource,
+    { manager } as unknown as DataSource,
     bookings as unknown as BookingService,
     payments as unknown as PaymentService,
     payos,
@@ -423,12 +429,14 @@ describe('UC-02 booking transitions', () => {
     expect(writer.stage).not.toHaveBeenCalled();
   });
   it.each([
-    [73, 100, 15],
-    [48, 50, 8],
-    [23, 0, 0],
+    [73, 100, 15, 0],
+    [48, 50, 8, 3],
+    [23, 0, 0, 7],
   ])(
     'refunds the paid deposit at %s hours',
-    async (hours, percentage, amount) => {
+    async (hours, percentage, amount, ownerShare) => {
+      manager.findOneOrFail.mockResolvedValue({ ownerId: 21, name: 'Villa' });
+      manager.save.mockResolvedValue({ id: 31 });
       bookings.findBooking.mockResolvedValue(booking);
       bookings.lockBooking.mockResolvedValue({
         ...booking,
@@ -458,6 +466,15 @@ describe('UC-02 booking transitions', () => {
           ? PaymentStatus.REFUND_PENDING
           : PaymentStatus.PAID,
       });
+      if (ownerShare) {
+        expect(manager.save).toHaveBeenCalledTimes(1);
+        expect(manager.save).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ ownerId: 21, amount: ownerShare }),
+        );
+      } else {
+        expect(manager.save).not.toHaveBeenCalled();
+      }
       if (percentage) {
         expect(payments.createAndSaveRefundRequest).toHaveBeenCalledWith(
           expect.objectContaining({ totalAmount: 15, refundAmount: amount }),

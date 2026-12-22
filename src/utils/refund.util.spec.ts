@@ -1,4 +1,4 @@
-import { calculateRefundPercentage } from './refund.util';
+import { calculateRefundPercentage, splitCancellationFee } from './refund.util';
 
 describe('refund policy', () => {
   afterEach(() => jest.useRealTimers());
@@ -15,5 +15,16 @@ describe('refund policy', () => {
     expect(calculateRefundPercentage(day, hourly)).toBe(expected);
     jest.setSystemTime(nightly.getTime() - Math.round(hours * 3600000));
     expect(calculateRefundPercentage(day)).toBe(expected);
+  });
+});
+
+describe('splitCancellationFee', () => {
+  it.each([
+    [0, 0, 0],
+    [1, 0, 1],
+    [75000, 37500, 37500],
+    [75001, 37500, 37501],
+  ])('splits %s without losing a dong', (fee, ownerShare, platformShare) => {
+    expect(splitCancellationFee(fee)).toEqual({ ownerShare, platformShare });
   });
 });

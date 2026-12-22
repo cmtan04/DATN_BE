@@ -1,5 +1,7 @@
 # API Contract — UC-05 (`005-uc05-qr-checkin-checkout`)
 
+> Thay đổi ngày 2026-12-22, [contract 011](../../011-srs-alignment/contracts/srs-alignment-api.md) thắng khi khác nội dung dưới đây: khung giờ nhận phòng, `processedAt` trong lỗi `409` và thông báo cho khách.
+
 ## Schema & Enum Additions
 - `BookingStatus.CHECKED_IN = 5` (`src/assets/enum/payment.enum.ts`)
 - Migration `1797724800000-uc05-qr-ticket-and-checkin.ts` adds nullable columns to `tb_booking`:

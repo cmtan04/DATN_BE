@@ -20,6 +20,8 @@
 
 Bản vá bảo mật và thanh toán ngày 2026-12-22 cho UC-01, UC-04 và UC-10: xem [bàn giao](task.md#vá-bảo-mật-và-thanh-toán--2026-12-22).
 
+Khớp SRS và chi trả phí hủy ngày 2026-12-22 cho UC-04.3, 05.2, 05.3, 07.3, 08 và 10.4: xem [bàn giao](task.md#khớp-srs-và-chi-trả-phí-hủy--2026-12-22).
+
 ---
 
 ## UC-01: Quản lý tài khoản cá nhân
@@ -171,6 +173,7 @@ Bản vá bảo mật và thanh toán ngày 2026-12-22 cho UC-01, UC-04 và UC-1
 
 - **Status**: `[PASS]`
 - Kiểm tra chủ đơn và trạng thái cho phép hủy. Backend trả phòng trong giao dịch DB, phát thông báo và thử đóng lại link PayOS khi gateway tạm thời thất bại.
+- Hủy muộn: nửa phí hủy thành khoản phải trả cho Chủ cơ sở (`tb_owner_payout`) trong cùng giao dịch. SRS chưa có luồng này.
 
 ### `UC-04.4`: Tạo yêu cầu hoàn tiền theo chính sách hủy
 
@@ -201,13 +204,13 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 ### `UC-05.2`: Quét mã QR nhận phòng (Check-in Scanner)
 - **Status**: `[PASS]`
 - **Main Flow**: `BookingStatus.CHECKED_IN = 5`, `TBBooking.checkedInAt`, `POST /booking/check-in` (`@HttpCode(200) @Role(UserRole.OWNER) @Audience('cms')`) with `pessimistic_write` row lock inside transaction.
-- **Alt/Exception Flows**: non-owner `403`, invalid/tampered/mismatched QR `400`, wrong status `400`, duplicate check-in `409` — **PASS**.
+- **Alt/Exception Flows**: non-owner `403`, invalid/tampered/mismatched QR `400`, outside the window (00:00 Vietnam time of the arrival day until the rental ends) `400`, already processed `409` with `processedAt` — **PASS**. The guest gets one in-app and push notification.
 - **Test Evidence**: `test/uc05-live-db.e2e-spec.ts`.
 
 ### `UC-05.3`: Xác nhận trả phòng (Check-out hoàn tất đơn)
 - **Status**: `[PASS]`
 - **Main Flow**: `TBBooking.checkedOutAt`, `POST /booking/complete` (`@HttpCode(200) @Role(UserRole.OWNER) @Audience('cms')`) transitioning `CHECKED_IN -> COMPLETED` with `pessimistic_write` lock.
-- **Alt/Exception Flows**: non-owner `403`, wrong status `400`, duplicate complete `409` — **PASS**.
+- **Alt/Exception Flows**: non-owner `403`, wrong status `400`, duplicate complete `409` — **PASS**. The guest gets one completion notice with a review invitation.
 - **Test Evidence**: `test/uc05-live-db.e2e-spec.ts`.
 
 ---
@@ -264,11 +267,11 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 
 ### `UC-08.1`: Xem thống kê doanh thu & tỷ lệ lấp đầy cơ sở
 - **Status**: `[PASS]`
-- **Main Flow**: `GET /owner/dashboard` and `GET /owner/reports/revenue` (`@Role(UserRole.OWNER) @Audience('cms')`).
+- **Main Flow**: `GET /owner/dashboard` and `GET /owner/reports/revenue` (`@Role(UserRole.OWNER) @Audience('cms')`). Revenue = total minus deposit at check-out, plus the owner's share of cancellation fees; occupancy by room-day; gapless `series`.
 
 ### `UC-08.2`: Xem bảng điều khiển thống kê toàn hệ thống (Admin Dashboard)
 - **Status**: `[PASS]`
-- **Main Flow**: `GET /admin/dashboard` (with `pendingQueues`) and `GET /admin/reports/overview` (`@Role(UserRole.ADMIN) @Audience('cms')`).
+- **Main Flow**: Revenue = deposits received minus refunds sent minus owner shares. `GET /admin/dashboard` (with `pendingQueues`) and `GET /admin/reports/overview` (`@Role(UserRole.ADMIN) @Audience('cms')`).
 
 ### `UC-08.3`: Xuất báo cáo doanh thu & đối soát (Excel / CSV)
 - **Status**: `[PASS]`

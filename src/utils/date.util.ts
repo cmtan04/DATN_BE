@@ -171,3 +171,55 @@ export function getTouchedDateStrings(
   }
   return dates;
 }
+
+/** Calendar day (YYYY-MM-DD) in Vietnam, whatever the server time zone is. */
+export function toVnDateString(date: Date): string {
+  return addMinutes(date, 7 * 60)
+    .toISOString()
+    .slice(0, 10);
+}
+
+export function vnMidnight(day: string): Date {
+  return new Date(`${day}T00:00:00+07:00`);
+}
+
+/** Check-in is allowed all day from 00:00 on arrival until the rental ends. */
+export function getCheckInWindow(booking: {
+  bookingType: BookingType;
+  startDate: Date | string;
+  endDate: Date | string;
+  startTime?: Date | null;
+  endTime?: Date | null;
+}): { opensAt: Date; closesAt: Date } {
+  const arrival =
+    booking.bookingType === BookingType.HOURLY && booking.startTime
+      ? toVnDateString(booking.startTime)
+      : formatDateString(booking.startDate);
+  return {
+    opensAt: vnMidnight(arrival),
+    closesAt:
+      booking.endTime ??
+      new Date(
+        `${formatDateString(booking.endDate)}T${DEFAULT_NIGHTLY_CHECKOUT_HOUR}:00:00+07:00`,
+      ),
+  };
+}
+
+/** Most rooms held at the same moment; intervals are half-open [start, end). */
+export function peakRooms(
+  intervals: { start: number; end: number; rooms: number }[],
+): number {
+  const events = intervals
+    .flatMap(({ start, end, rooms }) => [
+      { time: start, delta: rooms },
+      { time: end, delta: -rooms },
+    ])
+    .sort((a, b) => a.time - b.time || a.delta - b.delta);
+  let current = 0;
+  let peak = 0;
+  for (const { delta } of events) {
+    current += delta;
+    peak = Math.max(peak, current);
+  }
+  return peak;
+}

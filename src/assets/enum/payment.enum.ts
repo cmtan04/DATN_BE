@@ -29,6 +29,12 @@ export enum RefundStatus {
   CANCELLED = 'CANCELLED',
 }
 
+export enum PayoutStatus {
+  PENDING = 'PENDING',
+  PROCESSING = 'PROCESSING',
+  PAID = 'PAID',
+}
+
 export enum PaymentMethod {
   COD = 'cod',
   MOMO = 'momo',
