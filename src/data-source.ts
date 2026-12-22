@@ -22,6 +22,7 @@ import { TBLocationFavourite } from './entities/location/location_favourite.enti
 import { TBRefundRequest } from './entities/refund_request.entity';
 import { TBOwnerBankAccount } from './entities/owner_bank_account.entity';
 import { TBOwnerPayout } from './entities/owner_payout.entity';
+import { TBBankTransfer } from './entities/bank_transfer.entity';
 import { TBTokenBlacklist } from './entities/token_blacklist.entity';
 
 dotenv.config();
@@ -69,6 +70,7 @@ const baseDataSourceOptions: DataSourceOptions = {
     TBTokenBlacklist,
     TBOwnerBankAccount,
     TBOwnerPayout,
+    TBBankTransfer,
   ],
 };
 
