@@ -1,3 +1,5 @@
+import { MAX_BUFFER_MINUTES } from '@/common/validators/validators';
+import { ANY_CASE } from '@/utils/search.util';
 import { TBPayment } from '@/entities/payment.entity';
 import { TBRefundRequest } from '@/entities/refund_request.entity';
 import {
@@ -290,16 +292,12 @@ export class BookingRepository {
     }
   }
 
-  public async lockBooking(
-    id: number,
-    skipLocked: boolean,
-  ): Promise<TBBooking | null> {
-    const query = this.bookingRepository
+  public async lockBooking(id: number): Promise<TBBooking | null> {
+    return this.bookingRepository
       .createQueryBuilder('booking')
       .where('booking.id = :id', { id })
-      .setLock('pessimistic_write');
-    if (skipLocked) query.setOnLocked('skip_locked');
-    return query.getOne();
+      .setLock('pessimistic_write')
+      .getOne();
   }
 
   async findExpiredBookings(
@@ -381,7 +379,10 @@ export class BookingRepository {
     }
 
     const maxQuantity = location.quantity ?? 0;
-    const bufferMinutes = Number(location.bufferMinutes ?? 0);
+    const bufferMinutes = Math.min(
+      Number(location.bufferMinutes ?? 0),
+      MAX_BUFFER_MINUTES,
+    );
 
     const dateStrings = getTouchedDateStrings(
       window.startTime,
@@ -515,7 +516,7 @@ export class BookingRepository {
 
     if (queryDto.search) {
       query.andWhere(
-        '(location.name LIKE :search OR booking.bookingCode LIKE :search)',
+        `(location.name LIKE :search ${ANY_CASE} OR booking.bookingCode LIKE :search ${ANY_CASE})`,
         { search: `%${queryDto.search}%` },
       );
     }

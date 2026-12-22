@@ -115,9 +115,9 @@ export class NotificationRepository {
   ): Promise<DeviceTokenResponseDto> {
     return this.deviceToken.manager.transaction(async (manager) => {
       await manager.query(
-        'INSERT INTO tb_user_device_token (userId, token, platform, provider) VALUES (?, ?, ?, ?) AS incoming ' +
-          'ON DUPLICATE KEY UPDATE userId = incoming.userId, platform = incoming.platform, ' +
-          'provider = incoming.provider, deletedAt = NULL, ' +
+        'INSERT INTO tb_user_device_token (userId, token, platform, provider) VALUES (?, ?, ?, ?) ' +
+          'ON DUPLICATE KEY UPDATE userId = VALUES(userId), platform = VALUES(platform), ' +
+          'provider = VALUES(provider), deletedAt = NULL, ' +
           'registrationVersion = tb_user_device_token.registrationVersion + 1',
         [data.userId, data.token, data.platform, data.provider],
       );

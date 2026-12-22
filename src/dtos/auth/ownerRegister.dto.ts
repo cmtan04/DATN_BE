@@ -15,6 +15,7 @@ import {
   PASSWORD_RULE_MESSAGE,
   PHONE_REGEX,
   PHONE_RULE_MESSAGE,
+  NormalizeEmail,
   Trim,
 } from '@/common/validators/validators';
 
@@ -27,7 +28,7 @@ export class OwnerRegisterDto {
   fullName: string;
 
   @ApiProperty({ example: 'owner-new@example.com' })
-  @Trim()
+  @NormalizeEmail()
   @IsEmail()
   @MaxLength(255)
   email: string;

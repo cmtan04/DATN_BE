@@ -409,6 +409,7 @@ describeLive('Backend review round 2 live MySQL regressions', () => {
       { media: null },
       { media: [] },
       { price: 3_000_000_000 },
+      { bufferMinutes: 1441 },
       { services: [{ serviceId, isFree: false, price: -5 }] },
       { services: [{ serviceId, isFree: false }] },
     ]) {
@@ -599,6 +600,86 @@ describeLive('Backend review round 2 live MySQL regressions', () => {
     });
   });
 
+  it('refuses stays longer than a year before doing any work', async () => {
+    await http()
+      .get(
+        `/booking/available-rooms?locationId=${locationId}&bookingType=NIGHTLY&startDate=2031-01-01&endDate=9999-12-31`,
+      )
+      .expect(400);
+    await http()
+      .post('/booking')
+      .set(bearer(customerToken))
+      .send({
+        locationId,
+        roomNumber: 1,
+        bookingType: 'NIGHTLY',
+        startDate: '2031-01-01',
+        endDate: '9999-12-31',
+      })
+      .expect(400);
+  });
+
+  // TiDB creates text columns as utf8mb4_bin, which tells "A" from "a".
+  it('ignores letter case on a database with case-sensitive columns', async () => {
+    const lowercase = await new DataSource({
+      type: 'mysql',
+      host: '127.0.0.1',
+      port: 3306,
+      username: process.env.DB_USERNAME,
+      password: process.env.DB_PASSWORD,
+      database: schema,
+      synchronize: false,
+      migrations: ['dist/migrations/*lowercase-user-email.js'],
+    }).initialize();
+    try {
+      await lowercase.undoLastMigration();
+      await conn.query(
+        'ALTER TABLE tb_user_default MODIFY email varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL',
+      );
+      await conn.query(
+        'ALTER TABLE tb_location MODIFY name varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL',
+      );
+      const email = `e2e-review2-case-${tag}@example.test`;
+      const mixed = email.replace('e2e', 'E2E');
+      const copy = (address: string) =>
+        insert(
+          'INSERT INTO tb_user_default (email, password, userRole, status, isEmailVerified, userProfileId) SELECT ?, password, userRole, status, isEmailVerified, userProfileId FROM tb_user_default WHERE id = ?',
+          [address, customerId],
+        );
+      const id = await copy(mixed);
+      const twin = await copy(email);
+      await expect(lowercase.runMigrations()).rejects.toThrow(
+        `[${id},${twin}]`,
+      );
+      await conn.query('DELETE FROM tb_user_default WHERE id = ?', [twin]);
+      await lowercase.runMigrations();
+      expect(
+        await rows('SELECT email FROM tb_user_default WHERE id = ?', [id]),
+      ).toEqual([{ email }]);
+
+      await http()
+        .post('/auth/sign-in')
+        .send({ email: mixed, password, audience: 'client' })
+        .expect(200);
+      const users = await http()
+        .get(`/admin/users?search=${encodeURIComponent(mixed)}`)
+        .set(bearer(adminToken))
+        .expect(200);
+      expect(JSON.stringify(users.body)).toContain(email);
+      const place = await seedLocation('Căn Hộ Review Hoa Sữa');
+      const found = await http()
+        .get(
+          `/locations?page=1&limit=100&keyword=${encodeURIComponent('hoa sua')}`,
+        )
+        .expect(200);
+      expect(
+        (found.body as { data: { id: number }[] }).data.map((l) => l.id),
+      ).toContain(place);
+    } finally {
+      await lowercase.destroy();
+    }
+  });
+
   // Last on purpose: it takes the unique index away for a moment.
   it('refuses to make email unique while accounts share one, and changes nothing', async () => {
     const ds = await new DataSource({
@@ -613,6 +694,7 @@ describeLive('Backend review round 2 live MySQL regressions', () => {
       migrations: [
         'dist/migrations/*unique-user-email.js',
         'dist/migrations/*bank-transfer.js',
+        'dist/migrations/*lowercase-user-email.js',
       ],
     }).initialize();
     const indexes = async () =>
@@ -624,6 +706,7 @@ describeLive('Backend review round 2 live MySQL regressions', () => {
       ).length;
     try {
       expect(await indexes()).toBe(2);
+      await ds.undoLastMigration(); // lowercase-user-email
       await ds.undoLastMigration(); // bank-transfer
       await ds.undoLastMigration();
       expect(await indexes()).toBe(0);

@@ -1,11 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsEmail, IsEnum, IsOptional, IsString } from 'class-validator';
 import { OtpPurpose } from '@/assets/enum/user.enum';
-import { Trim } from '@/common/validators/validators';
+import { NormalizeEmail, Trim } from '@/common/validators/validators';
 
 export class OtpRequestDto {
   @ApiProperty({ example: 'caotancaotan2206@gmail.com' })
-  @Trim()
+  @NormalizeEmail()
   @IsEmail({}, { message: 'Vui lòng cung cấp email hợp lệ!' })
   email: string;
 

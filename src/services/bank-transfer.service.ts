@@ -791,7 +791,7 @@ export class BankTransferService {
     const accounts = await this.dataSource.manager.find(TBOwnerBankAccount, {
       where: { ownerId: In(payouts.map(({ ownerId }) => ownerId)) },
       order: { id: 'ASC' },
-      ...(lock ? { lock: { mode: 'pessimistic_read' as const } } : {}),
+      ...(lock ? { lock: { mode: 'pessimistic_write' as const } } : {}),
     });
     return payouts.flatMap(({ id, amount, ownerId }) => {
       const account = accounts.find((row) => row.ownerId === ownerId);

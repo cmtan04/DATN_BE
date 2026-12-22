@@ -1,3 +1,4 @@
+import { ANY_CASE } from '@/utils/search.util';
 import {
   AdminOwnerListQueryDto,
   AdminOwnerListResponseDto,
@@ -111,7 +112,7 @@ export class UserRepository {
 
     if (keyword) {
       qb.andWhere(
-        '(user.email LIKE :keyword OR profile.fullName LIKE :keyword OR profile.phoneNumber LIKE :keyword)',
+        `(user.email LIKE :keyword ${ANY_CASE} OR profile.fullName LIKE :keyword ${ANY_CASE} OR profile.phoneNumber LIKE :keyword)`,
         { keyword: `%${keyword}%` },
       );
     }

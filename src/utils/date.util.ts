@@ -142,6 +142,23 @@ export function resolveBookingWindow(input: {
   };
 }
 
+const MAX_STAY_DAYS = 365;
+
+/** For windows typed by a client: an endless stay would block the server. */
+export function resolveRequestedWindow(
+  input: Parameters<typeof resolveBookingWindow>[0],
+): ResolvedBookingWindow {
+  const window = resolveBookingWindow(input);
+  if (
+    calculateDurationHours(window.startTime, window.endTime) >
+    MAX_STAY_DAYS * 24
+  )
+    throw new BadRequestException(
+      `Mỗi lần chỉ đặt được tối đa ${MAX_STAY_DAYS} ngày`,
+    );
+  return window;
+}
+
 /**
  * Lấy danh sách ngày (YYYY-MM-DD) mà khoảng [startTime, endTime + buffer) đi qua.
  */

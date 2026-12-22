@@ -1,3 +1,4 @@
+import { ANY_CASE } from '@/utils/search.util';
 import {
   ForbiddenException,
   Injectable,
@@ -128,7 +129,7 @@ export class OwnerBookingService {
     if (query.search?.trim()) {
       const kw = `%${query.search.trim()}%`;
       qb.andWhere(
-        '(b.bookingCode LIKE :kw OR l.name LIKE :kw OR up.fullName LIKE :kw OR u.email LIKE :kw)',
+        `(b.bookingCode LIKE :kw ${ANY_CASE} OR l.name LIKE :kw ${ANY_CASE} OR up.fullName LIKE :kw ${ANY_CASE} OR u.email LIKE :kw ${ANY_CASE})`,
         { kw },
       );
     }
@@ -205,7 +206,7 @@ export class OwnerBookingService {
 
   public async getOwnerBookingDetail(ownerId: number, bookingCode: string) {
     const booking = await this.bookingRepo.findOne({
-      where: { bookingCode },
+      where: { bookingCode: bookingCode.trim().toUpperCase() },
     });
     if (!booking) {
       throw new NotFoundException('Khong tim thay don dat phong');

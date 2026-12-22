@@ -12,12 +12,13 @@ import {
   PASSWORD_RULE_MESSAGE,
   PHONE_REGEX,
   PHONE_RULE_MESSAGE,
+  NormalizeEmail,
   Trim,
 } from '@/common/validators/validators';
 
 export class SignUpRequestDto {
   @ApiProperty({ example: 'user@example.com' })
-  @Trim()
+  @NormalizeEmail()
   @IsEmail()
   @MaxLength(255)
   email: string;

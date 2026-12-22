@@ -187,7 +187,58 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
     expect(await repo.listFcmRecipients(6)).toHaveLength(1);
   });
 
-  it('lets the expiry worker skip a row owned by a competing transaction', async () => {
+  it('can be rerun after an interruption at any step, in both directions', async () => {
+    const query = runner.query.bind(runner);
+    const interruptAt = async (step: number, run: () => Promise<void>) => {
+      let altered = 0;
+      const spy = jest
+        .spyOn(runner, 'query')
+        .mockImplementation(async (sql: string, params?: unknown[]) => {
+          if (/^ALTER TABLE/.test(sql) && altered++ === step)
+            throw new Error('Simulated interruption');
+          return query(sql, params);
+        });
+      try {
+        await run();
+        return false;
+      } catch (error) {
+        expect((error as Error).message).toBe('Simulated interruption');
+        return true;
+      } finally {
+        spy.mockRestore();
+      }
+    };
+    const shape = async () =>
+      JSON.stringify([
+        await query('SHOW CREATE TABLE tb_notification'),
+        await query('SHOW CREATE TABLE tb_user_device_token'),
+      ]).replace(/ AUTO_INCREMENT=\d+/g, '');
+    await migration.up(runner);
+    const upgraded = await shape();
+    await migration.down(runner);
+    const legacy = await shape();
+
+    let steps = 0;
+    while (await interruptAt(steps, () => migration.up(runner))) {
+      await migration.up(runner);
+      expect(await shape()).toBe(upgraded);
+      await migration.down(runner);
+      expect(await shape()).toBe(legacy);
+      steps++;
+    }
+    expect(steps).toBe(8);
+    steps = 0;
+    while (await interruptAt(steps, () => migration.down(runner))) {
+      await migration.down(runner);
+      expect(await shape()).toBe(legacy);
+      await migration.up(runner);
+      steps++;
+    }
+    expect(steps).toBe(8);
+    await migration.up(runner);
+  }, 60_000);
+
+  it('makes the expiry worker wait for a competing transaction and read its result', async () => {
     await runner.query(
       "INSERT INTO tb_booking (id,userId,locationId,bookingCode,bookingType,startDate,endDate,roomNumber,status,totalAmount,currency) VALUES (3,5,1,'TEST-ROW','NIGHTLY','2026-12-17','2026-12-18',1,1,100,'vnd')",
     );
@@ -203,14 +254,18 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
     await owner.startTransaction();
     await worker.startTransaction();
     try {
-      expect(await bookingRepo(owner).lockBooking(3, false)).toMatchObject({
+      expect(await bookingRepo(owner).lockBooking(3)).toMatchObject({
         id: 3,
       });
-      expect(await bookingRepo(worker).lockBooking(3, true)).toBeNull();
+      await owner.query('UPDATE tb_booking SET status = 5 WHERE id = 3');
+      const waiting = bookingRepo(worker).lockBooking(3);
+      const first = await Promise.race([
+        waiting,
+        new Promise((resolve) => setTimeout(resolve, 300, 'still waiting')),
+      ]);
+      expect(first).toBe('still waiting');
       await owner.commitTransaction();
-      expect(await bookingRepo(worker).lockBooking(3, true)).toMatchObject({
-        id: 3,
-      });
+      expect(await waiting).toMatchObject({ id: 3, status: 5 });
       await worker.commitTransaction();
     } finally {
       if (owner.isTransactionActive) await owner.rollbackTransaction();
@@ -300,8 +355,7 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
     const service = new BookingProcessService(
       db,
       {
-        lockBooking: (id: number, skip = false) =>
-          bookingLocks.lockBooking(id, skip),
+        lockBooking: (id: number) => bookingLocks.lockBooking(id),
         findExpiredBookings: () =>
           booking.findBy({ id: 91, status: BookingStatus.PENDING_PAYMENT }),
         updateBookingStatus: (id: number, status: BookingStatus) =>

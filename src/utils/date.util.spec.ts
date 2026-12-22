@@ -1,5 +1,38 @@
 import { BookingType } from '@/assets/enum/payment.enum';
-import { getCheckInWindow, peakRooms, toVnDateString } from './date.util';
+import {
+  getCheckInWindow,
+  peakRooms,
+  resolveRequestedWindow,
+  toVnDateString,
+} from './date.util';
+
+describe('resolveRequestedWindow', () => {
+  const nightly = (startDate: string, endDate: string) =>
+    resolveRequestedWindow({ startDate, endDate });
+  const hourly = (startTime: string, endTime: string) =>
+    resolveRequestedWindow({
+      bookingType: BookingType.HOURLY,
+      startTime,
+      endTime,
+    });
+
+  it('accepts up to 365 nights and refuses anything longer', () => {
+    expect(nightly('2031-01-01', '2032-01-01').startDate.getFullYear()).toBe(
+      2031,
+    );
+    expect(() => nightly('2031-01-01', '2032-01-02')).toThrow('365');
+    expect(() => nightly('2031-01-01', '9999-12-31')).toThrow('365');
+  });
+
+  it('applies the same limit to hourly stays', () => {
+    expect(
+      hourly('2031-01-01T00:00:00Z', '2031-01-01T05:00:00Z'),
+    ).toBeDefined();
+    expect(() =>
+      hourly('2031-01-01T00:00:00Z', '9999-01-01T00:00:00Z'),
+    ).toThrow('365');
+  });
+});
 
 describe('getCheckInWindow', () => {
   const day = (value: string) => value as unknown as Date;
