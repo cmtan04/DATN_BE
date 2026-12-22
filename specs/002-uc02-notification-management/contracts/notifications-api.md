@@ -7,7 +7,7 @@ Phạm vi là hợp đồng backend sau triển khai. Giữ toàn bộ đường
 - Phiên hợp lệ. Dữ liệu lấy theo tài khoản đăng nhập, không nhận userId từ client.
 - Bỏ includeUnreadCount hoặc gửi false trả mảng thông báo với mã 200. Gửi true trả đối tượng có items là cùng danh sách và unreadCount là số nguyên không âm. 400 nếu tham số không phải true/false hợp lệ. 401 khi phiên thiếu hoặc không hợp lệ.
 - Thông báo gồm id, userId, title, message, isRead, createdAt, updatedAt như hiện hành, thêm type. Không trả eventKey hoặc dữ liệu nội bộ.
-- Danh sách mới trước theo createdAt DESC, id DESC. Kết quả rỗng trả [] ở chế độ cũ, hoặc { "items": [], "unreadCount": 0 } ở chế độ mới. Số chưa đọc được tính từ cùng dữ liệu trả về.
+- Danh sách mới trước theo createdAt DESC, id DESC. Kết quả rỗng trả [] ở chế độ cũ, hoặc { "items": [], "unreadCount": 0 } ở chế độ mới. Mỗi trang 100 mục, chọn trang bằng `page` (từ 1, sai trả 400). Số chưa đọc là của toàn bộ thông báo, không chỉ trang đang xem.
 
 ## PATCH /notifications/:id/read
 

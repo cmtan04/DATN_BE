@@ -95,7 +95,7 @@ Khớp SRS và chi trả phí hủy ngày 2026-12-22 cho UC-04.3, 05.2, 05.3, 07
 
 ### `UC-02.1`: Xem danh sách thông báo cá nhân
 - **Status**: `[PASS]`
-- `GET /notifications/me` giữ phản hồi mảng cho client cũ và trả `{ items, unreadCount }` khi yêu cầu `includeUnreadCount=true`. Lịch sử có `type` và được giới hạn theo tài khoản.
+- `GET /notifications/me` trả 100 thông báo mỗi trang (`page`), giữ phản hồi mảng cho client cũ và trả `{ items, unreadCount }` khi yêu cầu `includeUnreadCount=true`. Lịch sử có `type` và được giới hạn theo tài khoản.
 
 ### `UC-02.2`: Đánh dấu thông báo đã đọc
 - **Status**: `[PASS]`

@@ -1,7 +1,7 @@
 # Session Handoff Task Checklist — `be-datn`
 
 - **Updated**: `2026-12-22`
-- **Branch**: `011-srs-alignment`
+- **Branch**: `fix/backend-review-round-2`
 - **Audit Doc**: [usecase-audit.md](usecase-audit.md) (`46 PASS / 0 PARTIAL / 0 MISMATCH / 0 MISSING` — **100% Backend Complete!**)
 - **Gap Doc**: [gap-analysis.md](gap-analysis.md)
 - **Constitution**: [constitution.md](../.specify/memory/constitution.md) (`v1.1.0`)
@@ -125,3 +125,26 @@ Spec       : specs/011-srs-alignment/spec.md
 
 - Hoàn tiền cho khách chưa có bước nhận xử lý như chi trả, nên hai quản trị viên vẫn có thể cùng chuyển một khoản.
 - Khách không đến mà không hủy: cọc nằm ở nền tảng, Chủ cơ sở không được chia.
+
+## Review backend vòng 2 · 2026-12-22
+
+Nhánh `fix/backend-review-round-2`, migration `1798070400000-unique-user-email`. Test hồi quy: `test/backend-review-live-db.e2e-spec.ts`.
+
+- **Điểm đánh giá**. Khóa địa điểm khi tính lại, nên nhiều đánh giá cùng lúc không làm sai điểm.
+- **Upload**. File quá cỡ bị từ chối ngay khi đang nhận, mã 413.
+- **Chủ cơ sở bị khóa**. Địa điểm ẩn khỏi tìm kiếm và không nhận đơn mới, mở khóa thì hiện lại. Đơn đã đặt giữ nguyên, admin tự xử lý.
+- **Email**. Duy nhất ở tầng cơ sở dữ liệu. Migration dừng và nêu id tài khoản nếu đã có email trùng.
+- **Ảnh**. Backend tự đánh số từ 1, danh sách luôn lấy ảnh đầu tiên.
+- **Đăng xuất**. `POST /auth/logout` nhận thêm `deviceToken` để ngừng push tới máy đó.
+- **Danh sách**. `limit` tối đa 100: `/locations` tự cắt về 100, các danh sách khác trả 400. `GET /notifications/me` trả 100 thông báo mới nhất, xem tiếp bằng `page`.
+- **Dữ liệu địa điểm**. Giá trị `null`, tràn số, giá âm hoặc xóa hết ảnh trả 400.
+
+### Việc cho mobile
+
+- Gửi `deviceToken` khi gọi `/auth/logout`. Chưa sửa thì người dùng cũ vẫn nhận push trên máy đó.
+
+### Việc cho web và mobile
+
+- Bản đồ web xin mọi kết quả trong một lần (`useLocationMapLocations.ts`), nên từ nay hiện tối đa 100 điểm. Muốn đủ thì tải theo trang.
+- Danh sách thông báo cần nút xem thêm. Thông báo chưa đọc nằm ngoài 100 mục mới nhất vẫn được đếm nhưng chưa mở được trên giao diện.
+- Kiểm chứng: 160 unit, 35 mocked E2E, 54 live MySQL E2E. PayOS, email, FCM dùng stub. Review độc lập: 0 blocker, 2 major và 4 minor. Đã sửa ở backend, trừ phần giao diện nêu trên; bản sửa sau review chưa được review lại.
