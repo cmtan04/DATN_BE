@@ -1,6 +1,11 @@
 import { CreateLocationRepositoryDto } from '@/dtos/location/createLocation.dto';
+import {
+  UpdateLocationAddressRequestDto,
+  UpdateLocationRequestDto,
+} from '@/dtos/location/updateLocation.dto';
 import { AdminLocationListResponseDto } from '@/dtos/admin/location.dto';
 import {
+  LocationDto,
   GetLocationsQueryDto,
   GetLocationsResponseDto,
   GetLocationAddressResponseDto,
@@ -15,11 +20,53 @@ import { TBLocationService } from '@/entities/location/location_service.entity';
 import { TBLocationAddress } from '@/entities/location/location-address.entity';
 import { TBLocationType } from '@/entities/location/location_type.entity';
 import { TBLocation } from '@/entities/location/location.entity';
-import { TBLocationAvailability } from '@/entities/location_availability.entity';
-import { Injectable } from '@nestjs/common';
+import { TBService } from '@/entities/service.entity';
+import { TBBooking } from '@/entities/booking.entity';
+import { BookingStatus } from '@/assets/enum/payment.enum';
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, Repository, Brackets } from 'typeorm';
+import { DataSource, In, Not, Repository, Brackets } from 'typeorm';
+import { addMinutes, peakRooms, resolveBookingWindow } from '@/utils/date.util';
 import { TBLocationFavourite } from '@/entities/location/location_favourite.entity';
+
+type RawLocationRow = Omit<
+  LocationDto,
+  | 'address'
+  | 'type'
+  | 'isFavourite'
+  | 'thumbnailMedia'
+  | 'isActive'
+  | 'isLocked'
+> & {
+  addressId: number;
+  fullAddress: string;
+  province?: string;
+  district?: string;
+  country?: string;
+  lat: number;
+  lng: number;
+  typeId: number;
+  typeName: string;
+  typeCode: string;
+  typeUnit?: string;
+  isFavourite: number | string;
+  isActive: number | string | boolean;
+  isLocked: number | string | boolean;
+};
+
+type RawAdminLocationRow = Omit<RawLocationRow, 'isFavourite'> & {
+  ownerId: number | null;
+  ownerFullName: string | null;
+  ownerPhoneNumber: string | null;
+  ownerEmail: string | null;
+  ownerAvatarUrl: string | null;
+};
 
 @Injectable()
 export class LocationRepository {
@@ -51,6 +98,21 @@ export class LocationRepository {
 
   public async locationExists(locationId: number): Promise<boolean> {
     return await this.location.exists({ where: { id: locationId } });
+  }
+
+  public async isPublicLocationAvailable(locationId: number): Promise<boolean> {
+    return await this.location.exists({
+      where: { id: locationId, isActive: true, isLocked: false },
+    });
+  }
+
+  public async isLocationFavourited(
+    userId: number,
+    locationId: number,
+  ): Promise<boolean> {
+    return await this.locationFavourite.exists({
+      where: { userId, locationId },
+    });
   }
 
   private buildEmptyLocationsResponse(
@@ -158,18 +220,21 @@ export class LocationRepository {
         'user.id as id',
         'profile.phoneNumber as phoneNumber',
         'profile.fullName as fullName',
+        'profile.avatarUrl as avatarUrl',
       ])
       .where('user.id = :ownerId', { ownerId: id })
-      .getRawOne();
+      .getRawOne<GetLocationOwnerResponseDto>();
 
     if (!owner) return null;
     return {
-      fullName: owner.fullName,
-      phoneNumber: owner.phoneNumber,
+      id: Number(owner.id),
+      fullName: owner.fullName ?? null,
+      phoneNumber: owner.phoneNumber ?? null,
+      avatarUrl: owner.avatarUrl ?? null,
     };
   }
 
-  private async baseQueryBuilder(
+  private baseQueryBuilder(
     filter: GetLocationsQueryDto,
     ownerId?: number,
     userId?: number,
@@ -184,6 +249,10 @@ export class LocationRepository {
       );
     if (ownerId !== undefined) {
       query.andWhere('location.ownerId = :ownerId', { ownerId });
+    } else if (filter.isFavourite !== true) {
+      query
+        .andWhere('location.isActive = :isActive', { isActive: true })
+        .andWhere('location.isLocked = :isLocked', { isLocked: false });
     }
 
     if (userId !== undefined) {
@@ -208,6 +277,26 @@ export class LocationRepository {
       query.andWhere('type.id = :locationTypeId', {
         locationTypeId: filter.locationTypeId,
       });
+    }
+
+    const serviceIds = filter.serviceIds
+      ? Array.from(new Set(filter.serviceIds))
+      : [];
+    if (serviceIds.length > 0) {
+      query.andWhere(
+        `location.id IN (
+          SELECT ls.locationId
+          FROM tb_location_service ls
+          WHERE ls.serviceId IN (:...serviceIds)
+            AND ls.isActive = 1
+          GROUP BY ls.locationId
+          HAVING COUNT(DISTINCT ls.serviceId) = :serviceIdsCount
+        )`,
+        {
+          serviceIds,
+          serviceIdsCount: serviceIds.length,
+        },
+      );
     }
 
     if (filter.guestCount !== undefined) {
@@ -238,9 +327,22 @@ export class LocationRepository {
 
     if (filter.keyword) {
       const cleanedKeyword = this.buildCleanedVietNameseString(filter.keyword);
-      query.andWhere('address.normalFullAddress LIKE :keyword', {
-        keyword: `%${cleanedKeyword}%`,
-      });
+      query.andWhere(
+        new Brackets((qb) => {
+          qb.where('address.normalFullAddress LIKE :cleanedKeyword', {
+            cleanedKeyword: `%${cleanedKeyword}%`,
+          })
+            .orWhere('location.name LIKE :rawKeyword', {
+              rawKeyword: `%${filter.keyword}%`,
+            })
+            .orWhere(
+              "REPLACE(LOWER(location.name), 'đ', 'd') LIKE :cleanedKeyword",
+              {
+                cleanedKeyword: `%${cleanedKeyword}%`,
+              },
+            );
+        }),
+      );
     }
 
     if (
@@ -273,7 +375,7 @@ export class LocationRepository {
     userId?: number,
     ownerId?: number,
   ): Promise<GetLocationsResponseDto> {
-    const query = await this.baseQueryBuilder(filter, ownerId, userId);
+    const query = this.baseQueryBuilder(filter, ownerId, userId);
     const total = await query.getCount();
 
     if (total === 0)
@@ -291,12 +393,22 @@ export class LocationRepository {
         'location.createdAt as createdAt',
         'location.maxGuestCount as maxGuestCount',
         'location.averageRating as averageRating',
+        'location.isActive as isActive',
+        'location.isLocked as isLocked',
+        'location.quantity as quantity',
+        'location.hourlyPrice as hourlyPrice',
+        'location.nightlyPrice as nightlyPrice',
+        'location.minHours as minHours',
+        'location.bufferMinutes as bufferMinutes',
         'type.id as typeId',
         'type.name as typeName',
         'type.code as typeCode',
         'type.typeUnit as typeUnit',
         'address.id as addressId',
         'address.fullAddress as fullAddress',
+        'address.province as province',
+        'address.district as district',
+        'address.country as country',
         'address.lat as lat',
         'address.lng as lng',
         userId !== undefined
@@ -309,9 +421,20 @@ export class LocationRepository {
       )
       .offset((filter.page - 1) * filter.limit) // Phân trang
       .limit(filter.limit)
-      .getRawMany();
+      .getRawMany<RawLocationRow>();
 
     const locationIds = baseLocation.map((item) => item.id);
+    if (locationIds.length === 0) {
+      return {
+        data: [],
+        meta: {
+          page: filter.page,
+          limit: filter.limit,
+          total,
+          totalPages: Math.ceil(total / filter.limit),
+        },
+      };
+    }
 
     const thumbnail = await this.locationMedia.find({
       where: { locationId: In(locationIds), displayOrder: 1 },
@@ -339,10 +462,22 @@ export class LocationRepository {
         area: location.area,
         maxGuestCount: location.maxGuestCount,
         averageRating: location.averageRating,
+        quantity: Number(location.quantity),
+        hourlyPrice:
+          location.hourlyPrice == null ? null : Number(location.hourlyPrice),
+        nightlyPrice:
+          location.nightlyPrice == null ? null : Number(location.nightlyPrice),
+        minHours: Number(location.minHours),
+        bufferMinutes: Number(location.bufferMinutes),
         isFavourite: Boolean(Number(location.isFavourite)),
+        isActive: Boolean(Number(location.isActive)),
+        isLocked: Boolean(Number(location.isLocked)),
         address: {
           id: location.addressId,
           fullAddress: location.fullAddress,
+          province: location.province,
+          district: location.district,
+          country: location.country,
           lat: location.lat,
           lng: location.lng,
         },
@@ -370,36 +505,54 @@ export class LocationRepository {
     const baseLocation = await this.location.findOne({
       where: { id },
     });
-    if (!baseLocation) {
+    if (!baseLocation || !baseLocation.isActive || baseLocation.isLocked) {
       return null;
     }
 
-    const [isFavourite, address, type, media, services] = await Promise.all([
-      userId !== undefined
-        ? this.locationFavourite
-            .findOne({ where: { locationId: id, userId } })
-            .then((fav) => fav !== null)
-        : Promise.resolve(false),
-      baseLocation.locationAddressId
-        ? this.getLocationAddress(baseLocation.locationAddressId)
-        : Promise.resolve(null),
-      baseLocation.locationTypeId
-        ? this.getLocationType(baseLocation.locationTypeId)
-        : Promise.resolve(null),
-      this.getLocationMedia(baseLocation.id),
-      this.getLocationServices(baseLocation.id),
-    ]);
+    const [isFavourite, owner, address, type, media, services] =
+      await Promise.all([
+        userId !== undefined
+          ? this.locationFavourite
+              .findOne({ where: { locationId: id, userId } })
+              .then((fav) => fav !== null)
+          : Promise.resolve(false),
+        baseLocation.ownerId
+          ? this.getLocationOwner(baseLocation.ownerId)
+          : Promise.resolve(null),
+        baseLocation.locationAddressId
+          ? this.getLocationAddress(baseLocation.locationAddressId)
+          : Promise.resolve(null),
+        baseLocation.locationTypeId
+          ? this.getLocationType(baseLocation.locationTypeId)
+          : Promise.resolve(null),
+        this.getLocationMedia(baseLocation.id),
+        this.getLocationServices(baseLocation.id),
+      ]);
     return {
       id: baseLocation.id,
       name: baseLocation.name,
       description: baseLocation.description,
       price: baseLocation.price,
+      hourlyPrice:
+        baseLocation.hourlyPrice != null
+          ? Number(baseLocation.hourlyPrice)
+          : null,
+      nightlyPrice:
+        baseLocation.nightlyPrice != null
+          ? Number(baseLocation.nightlyPrice)
+          : null,
+      minHours: Number(baseLocation.minHours),
+      bufferMinutes: Number(baseLocation.bufferMinutes),
+      quantity: Number(baseLocation.quantity),
       priceUnit: baseLocation.priceUnit,
       area: baseLocation.area,
       maxGuestCount: baseLocation.maxGuestCount,
       averageRating: baseLocation.averageRating,
       isFavourite: isFavourite,
+      isActive: Boolean(baseLocation.isActive),
+      isLocked: Boolean(baseLocation.isLocked),
       createdAt: baseLocation.createdAt,
+      owner: owner || null,
       address: address || null,
       type: type || null,
       media: media || [],
@@ -410,6 +563,21 @@ export class LocationRepository {
   public async createLocation(
     payload: CreateLocationRepositoryDto,
   ): Promise<GetLocationDetailResponseDto> {
+    const typeExists = await this.locationTypeExists(payload.locationTypeId);
+    if (!typeExists) {
+      throw new BadRequestException('Loai hinh dia diem khong ton tai');
+    }
+
+    if (payload.services && payload.services.length > 0) {
+      const requestedIds = payload.services.map((s) => s.serviceId);
+      const existingCount = await this.dataSource
+        .getRepository(TBService)
+        .count({ where: { id: In(requestedIds) } });
+      if (existingCount !== requestedIds.length) {
+        throw new BadRequestException('Mot hoac nhieu tien ich khong ton tai');
+      }
+    }
+
     const address = await this.locationAddress.save(
       this.locationAddress.create({
         ...payload.address,
@@ -425,6 +593,10 @@ export class LocationRepository {
         ownerId: payload.ownerId,
         price: payload.price,
         priceUnit: payload.priceUnit,
+        hourlyPrice: payload.hourlyPrice ?? null,
+        nightlyPrice: payload.nightlyPrice ?? null,
+        minHours: payload.minHours ?? 1,
+        bufferMinutes: payload.bufferMinutes ?? 0,
         area: payload.area,
         maxGuestCount: payload.maxGuestCount,
         quantity: payload.quantity,
@@ -510,7 +682,7 @@ export class LocationRepository {
   public async findRelatedLocations(
     locationId: number,
     userId?: number,
-  ): Promise<GetLocationsResponseDto> {
+  ): Promise<GetLocationsResponseDto | null> {
     const sourceLocation = await this.location
       .createQueryBuilder('location')
       .innerJoin(
@@ -524,10 +696,16 @@ export class LocationRepository {
         'address.district AS district',
       ])
       .where('location.id = :locationId', { locationId })
-      .getRawOne();
+      .andWhere('location.isActive = :isActive', { isActive: true })
+      .andWhere('location.isLocked = :isLocked', { isLocked: false })
+      .getRawOne<{
+        locationTypeId: number;
+        province: string | null;
+        district: string | null;
+      }>();
 
     if (!sourceLocation) {
-      return this.buildEmptyLocationsResponse(1, 10); // Trả về response rỗng nếu không tìm thấy location nguồn
+      return null;
     }
 
     const relatedLocations = await this.location
@@ -567,9 +745,12 @@ export class LocationRepository {
         'location.createdAt as createdAt',
         'location.maxGuestCount as maxGuestCount',
         'location.averageRating as averageRating',
+        'location.isActive as isActive',
+        'location.isLocked as isLocked',
         'type.id as typeId',
         'type.name as typeName',
         'type.code as typeCode',
+        'type.typeUnit as typeUnit',
         'address.id as addressId',
         'address.fullAddress as fullAddress',
         'address.lat as lat',
@@ -579,6 +760,8 @@ export class LocationRepository {
           : '0 as isFavourite',
       ])
       .where('location.id != :locationId', { locationId })
+      .andWhere('location.isActive = :isActive', { isActive: true })
+      .andWhere('location.isLocked = :isLocked', { isLocked: false })
       .andWhere('location.locationTypeId = :sourceLocationTypeId', {
         sourceLocationTypeId: sourceLocation.locationTypeId,
       })
@@ -595,7 +778,7 @@ export class LocationRepository {
       .addOrderBy('location.createdAt', 'DESC')
       .addOrderBy('location.id', 'ASC')
       .limit(3)
-      .getRawMany();
+      .getRawMany<RawLocationRow>();
 
     const locationIds = relatedLocations.map((item) => item.id);
     if (locationIds.length === 0) {
@@ -629,6 +812,8 @@ export class LocationRepository {
         maxGuestCount: location.maxGuestCount,
         averageRating: location.averageRating,
         isFavourite: Boolean(Number(location.isFavourite)),
+        isActive: Boolean(Number(location.isActive)),
+        isLocked: Boolean(Number(location.isLocked)),
         address: {
           id: location.addressId,
           fullAddress: location.fullAddress,
@@ -639,14 +824,15 @@ export class LocationRepository {
           id: location.typeId,
           name: location.typeName,
           code: location.typeCode,
+          typeUnit: location.typeUnit,
         },
         thumbnailMedia: thumbnailMap.get(location.id) || null,
       })),
       meta: {
         page: 1,
-        limit: 4,
+        limit: 3,
         total: relatedLocations.length,
-        totalPages: Math.ceil(relatedLocations.length / 4),
+        totalPages: Math.ceil(relatedLocations.length / 3),
       },
     };
   }
@@ -769,6 +955,8 @@ export class LocationRepository {
         'location.createdAt as createdAt',
         'location.maxGuestCount as maxGuestCount',
         'location.averageRating as averageRating',
+        'location.isActive as isActive',
+        'location.isLocked as isLocked',
         'type.id as typeId',
         'type.name as typeName',
         'type.code as typeCode',
@@ -789,7 +977,7 @@ export class LocationRepository {
       )
       .offset((filter.page - 1) * filter.limit)
       .limit(filter.limit)
-      .getRawMany();
+      .getRawMany<RawAdminLocationRow>();
 
     const locationIds = rawLocations.map((item) => item.id);
 
@@ -820,6 +1008,8 @@ export class LocationRepository {
         maxGuestCount: location.maxGuestCount,
         averageRating: location.averageRating,
         isFavourite: false,
+        isActive: Boolean(Number(location.isActive)),
+        isLocked: Boolean(Number(location.isLocked)),
         owner: location.ownerId
           ? {
               id: location.ownerId,
@@ -850,5 +1040,211 @@ export class LocationRepository {
         totalPages: Math.ceil(total / filter.limit),
       },
     };
+  }
+
+  public async updateOwnerLocation(
+    locationId: number,
+    ownerId: number,
+    payload: UpdateLocationRequestDto,
+  ): Promise<TBLocation> {
+    // First query on purpose: createBooking takes the same lock.
+    const location = await this.location.findOne({
+      where: { id: locationId },
+      lock: { mode: 'pessimistic_write' },
+    });
+
+    if (!location) {
+      throw new NotFoundException('Khong tim thay dia diem');
+    }
+
+    if (location.ownerId !== ownerId) {
+      throw new ForbiddenException('Ban khong co quyen chinh sua dia diem nay');
+    }
+
+    if (payload.isActive === true && location.isLocked) {
+      throw new ForbiddenException(
+        'Dia diem dang bi Admin khoa, khong the bat hoat dong',
+      );
+    }
+
+    if (payload.locationTypeId !== undefined) {
+      const typeExists = await this.locationTypeExists(payload.locationTypeId);
+      if (!typeExists) {
+        throw new BadRequestException('Loai hinh dia diem khong ton tai');
+      }
+    }
+
+    if (
+      payload.quantity !== undefined &&
+      payload.quantity < location.quantity
+    ) {
+      const minimum = await this.getMinimumQuantity(
+        locationId,
+        payload.bufferMinutes ?? Number(location.bufferMinutes ?? 0),
+      );
+      if (payload.quantity < minimum) {
+        throw new ConflictException(
+          `Không thể giảm số phòng xuống dưới ${minimum} vì đang có ${minimum} phòng được đặt cùng lúc`,
+        );
+      }
+    }
+
+    if (payload.address) await this.updateAddress(location, payload.address);
+
+    const updatableFields: (keyof UpdateLocationRequestDto)[] = [
+      'name',
+      'description',
+      'price',
+      'priceUnit',
+      'hourlyPrice',
+      'nightlyPrice',
+      'minHours',
+      'bufferMinutes',
+      'area',
+      'quantity',
+      'maxGuestCount',
+      'locationTypeId',
+      'isActive',
+    ];
+
+    for (const field of updatableFields) {
+      if (payload[field] !== undefined) {
+        (location as unknown as Record<string, unknown>)[field] =
+          payload[field];
+      }
+    }
+
+    const saved = await this.location.save(location);
+
+    if (payload.services !== undefined) {
+      if (payload.services.length > 0) {
+        const requestedIds = payload.services.map((s) => s.serviceId);
+        const existingCount = await this.dataSource
+          .getRepository(TBService)
+          .count({ where: { id: In(requestedIds) } });
+        if (existingCount !== requestedIds.length) {
+          throw new BadRequestException(
+            'Mot hoac nhieu tien ich khong ton tai',
+          );
+        }
+      }
+      await this.locationService.delete({ locationId });
+      if (payload.services.length > 0) {
+        await this.locationService.save(
+          payload.services.map((service) =>
+            this.locationService.create({
+              locationId,
+              serviceId: service.serviceId,
+              price: service.isFree ? undefined : service.price,
+              priceUnit: service.priceUnit,
+              isFree: service.isFree,
+              isActive: service.isActive ?? true,
+            }),
+          ),
+        );
+      }
+    }
+
+    if (payload.media !== undefined) {
+      await this.locationMedia.delete({ locationId });
+      if (payload.media.length > 0) {
+        await this.locationMedia.save(
+          payload.media.map((media) =>
+            this.locationMedia.create({
+              ...media,
+              locationId,
+            }),
+          ),
+        );
+      }
+    }
+
+    return saved;
+  }
+
+  /** Most rooms held at the same moment from now on, at least 1. */
+  private async getMinimumQuantity(
+    locationId: number,
+    bufferMinutes: number,
+  ): Promise<number> {
+    const now = Date.now();
+    const bookings = await this.dataSource
+      .getRepository(TBBooking)
+      .createQueryBuilder('b')
+      .where({
+        locationId,
+        status: In([
+          BookingStatus.CREATED,
+          BookingStatus.PENDING_PAYMENT,
+          BookingStatus.CONFIRMED,
+          BookingStatus.CHECKED_IN,
+        ]),
+      })
+      .andWhere(
+        "COALESCE(b.endTime, TIMESTAMP(b.endDate, '05:00:00')) > :cut",
+        {
+          cut: addMinutes(new Date(now), -bufferMinutes),
+        },
+      )
+      .getMany();
+    const held = bookings.map((booking) => {
+      const nightly = () =>
+        resolveBookingWindow({
+          startDate: booking.startDate,
+          endDate: booking.endDate,
+        });
+      return {
+        start: Math.max(
+          now,
+          (booking.startTime ?? nightly().startTime).getTime(),
+        ),
+        end: addMinutes(
+          booking.endTime ?? nightly().endTime,
+          bufferMinutes,
+        ).getTime(),
+        rooms: Number(booking.roomNumber),
+      };
+    });
+    return Math.max(1, peakRooms(held));
+  }
+
+  private async updateAddress(
+    location: TBLocation,
+    next: UpdateLocationAddressRequestDto,
+  ): Promise<void> {
+    const current = await this.locationAddress.findOne({
+      where: { id: location.locationAddressId },
+    });
+    const { province, district, country } = next;
+    if (!province || !district || !country) {
+      // Older CMS screens resend the address without these three fields.
+      const unmoved =
+        current?.fullAddress === next.fullAddress &&
+        Math.abs(Number(current.lat) - next.lat) < 1e-7 &&
+        Math.abs(Number(current.lng) - next.lng) < 1e-7;
+      if (unmoved) return;
+      throw new BadRequestException(
+        'Vui lòng nhập đủ tỉnh/thành, quận/huyện và quốc gia khi đổi địa chỉ',
+      );
+    }
+    // Never move another location that happens to share the address row.
+    const shared = await this.location.exists({
+      where: {
+        id: Not(location.id),
+        locationAddressId: location.locationAddressId,
+      },
+      withDeleted: true,
+    });
+    const saved = await this.locationAddress.save({
+      ...(current && !shared ? { id: current.id } : {}),
+      fullAddress: next.fullAddress,
+      normalFullAddress: this.buildCleanedVietNameseString(next.fullAddress),
+      province,
+      district,
+      country,
+      lat: next.lat,
+      lng: next.lng,
+    });
+    location.locationAddressId = saved.id;
   }
 }

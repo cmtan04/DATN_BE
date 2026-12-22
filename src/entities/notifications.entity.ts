@@ -1,9 +1,11 @@
+import { NotificationType } from '@/assets/enum/notification.enum';
 import { Column, Entity, Index } from 'typeorm';
 import { BaseEntity } from './base.entity';
 
 @Entity('tb_notification')
 @Index('IDX_NOTIFICATION_USER_READ', ['userId', 'isRead'])
 @Index('IDX_NOTIFICATION_USER_CREATED', ['userId', 'createdAt'])
+@Index('UQ_NOTIFICATION_USER_EVENT', ['userId', 'eventKey'], { unique: true })
 export class TBNotification extends BaseEntity {
   @Column({
     type: 'varchar',
@@ -21,4 +23,10 @@ export class TBNotification extends BaseEntity {
 
   @Column({ type: 'boolean', default: false })
   isRead: boolean;
+
+  @Column({ type: 'varchar', length: 50, default: NotificationType.GENERAL })
+  type: NotificationType;
+
+  @Column({ type: 'varchar', length: 128, nullable: true })
+  eventKey: string | null;
 }

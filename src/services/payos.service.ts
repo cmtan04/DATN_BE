@@ -1,4 +1,8 @@
 import {
+  PAYMENT_GATEWAY_TIMEOUT_MS,
+  type IPaymentGateway,
+} from '@/common/interfaces/payment-gateway.interface';
+import {
   ConfirmWebhookResponse,
   CreatePayosPaymentLinkInput,
   CreatePayosPaymentLinkResponse,
@@ -36,7 +40,7 @@ import {
 } from '@payos/node';
 
 @Injectable()
-export class PayOSService {
+export class PayOSService implements IPaymentGateway {
   private readonly logger = new Logger(PayOSService.name);
   private readonly payos: PayOS;
 
@@ -66,6 +70,8 @@ export class PayOSService {
       clientId,
       apiKey,
       checksumKey,
+      timeout: PAYMENT_GATEWAY_TIMEOUT_MS,
+      maxRetries: 0,
     });
   }
 
@@ -83,6 +89,7 @@ export class PayOSService {
         returnUrl: input.returnUrl,
         cancelUrl: input.cancelUrl,
         items: input.items,
+        expiredAt: input.expiredAt,
       });
       return {
         orderCode: payment.orderCode,

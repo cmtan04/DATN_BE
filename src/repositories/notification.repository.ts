@@ -1,62 +1,179 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { NotificationResponseDto } from '@/dtos/notification.dto';
+import { EntityManager, IsNull, QueryFailedError, Repository } from 'typeorm';
+import { NotificationType } from '@/assets/enum/notification.enum';
+import {
+  DeviceTokenResponseDto,
+  NotificationResponseDto,
+} from '@/dtos/notification.dto';
 import { TBNotification } from '@/entities/notifications.entity';
+import {
+  DevicePlatform,
+  DevicePushProvider,
+  TBUserDeviceToken,
+} from '@/entities/user_device_token.entity';
 
 export interface CreateNotificationData {
   userId: number;
   title: string;
   message: string;
+  type: NotificationType;
+  eventKey: string;
 }
+
+export interface UpsertDeviceTokenData {
+  userId: number;
+  token: string;
+  platform: DevicePlatform;
+  provider: DevicePushProvider;
+}
+
+export type DeviceRegistration = Pick<
+  TBUserDeviceToken,
+  'id' | 'userId' | 'registrationVersion'
+>;
 
 @Injectable()
 export class NotificationRepository {
-  @InjectRepository(TBNotification)
-  private readonly notification: Repository<TBNotification>;
+  constructor(
+    @InjectRepository(TBNotification)
+    private readonly notification: Repository<TBNotification>,
+    @InjectRepository(TBUserDeviceToken)
+    private readonly deviceToken: Repository<TBUserDeviceToken>,
+  ) {}
 
   public async createMany(
+    manager: EntityManager,
     items: CreateNotificationData[],
   ): Promise<NotificationResponseDto[]> {
-    if (!items.length) {
-      return [];
+    const repository = manager.getRepository(TBNotification);
+    const created: NotificationResponseDto[] = [];
+    for (const item of items) {
+      try {
+        await repository.insert({ ...item });
+      } catch (error) {
+        if (this.isDuplicateEvent(error)) continue;
+        throw error;
+      }
+      const row = await repository.findOneByOrFail({
+        userId: item.userId,
+        eventKey: item.eventKey,
+      });
+      created.push(this.mapResponse(row));
     }
+    return created;
+  }
 
-    const notifications = await this.notification.save(
-      items.map((item) => this.notification.create(item)),
+  private isDuplicateEvent(error: unknown): boolean {
+    if (!(error instanceof QueryFailedError)) return false;
+    const details: unknown = error.driverError;
+    return (
+      typeof details === 'object' &&
+      details !== null &&
+      'code' in details &&
+      details.code === 'ER_DUP_ENTRY' &&
+      'sqlMessage' in details &&
+      typeof details.sqlMessage === 'string' &&
+      /for key ['`](?:[^'`]+\.)?UQ_NOTIFICATION_USER_EVENT['`]/i.test(
+        details.sqlMessage,
+      )
     );
-
-    return notifications.map((notification) => this.mapResponse(notification));
   }
 
   public async findByUserId(
     userId: number,
   ): Promise<NotificationResponseDto[]> {
-    const notifications = await this.notification.find({
+    const rows = await this.notification.find({
       where: { userId },
-      order: { createdAt: 'DESC' },
+      order: { createdAt: 'DESC', id: 'DESC' },
     });
-
-    return notifications.map((notification) => this.mapResponse(notification));
+    return rows.map((row) => this.mapResponse(row));
   }
 
   public async findById(id: number): Promise<TBNotification | null> {
-    return await this.notification.findOne({ where: { id } });
+    return this.notification.findOne({ where: { id } });
   }
 
-  public async markRead(id: number): Promise<void> {
-    await this.notification.update(id, { isRead: true });
+  public async markRead(id: number, userId: number): Promise<void> {
+    await this.notification.update(
+      { id, userId, isRead: false, deletedAt: IsNull() },
+      { isRead: true },
+    );
   }
 
-  public mapResponse(notification: TBNotification): NotificationResponseDto {
+  public async upsertDeviceToken(
+    data: UpsertDeviceTokenData,
+  ): Promise<DeviceTokenResponseDto> {
+    return this.deviceToken.manager.transaction(async (manager) => {
+      await manager.query(
+        'INSERT INTO tb_user_device_token (userId, token, platform, provider) VALUES (?, ?, ?, ?) AS incoming ' +
+          'ON DUPLICATE KEY UPDATE userId = incoming.userId, platform = incoming.platform, ' +
+          'provider = incoming.provider, deletedAt = NULL, ' +
+          'registrationVersion = tb_user_device_token.registrationVersion + 1',
+        [data.userId, data.token, data.platform, data.provider],
+      );
+      const row = await manager
+        .getRepository(TBUserDeviceToken)
+        .findOneByOrFail({ token: data.token });
+      const response = {
+        id: row.id,
+        userId: row.userId,
+        platform: row.platform,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      };
+      return row.provider === 'fcm'
+        ? { ...response, provider: 'fcm' }
+        : { ...response, token: row.token };
+    });
+  }
+
+  public async listFcmRecipients(userId: number): Promise<TBUserDeviceToken[]> {
+    return this.deviceToken.find({
+      where: [
+        { userId, provider: 'fcm', platform: 'android' },
+        { userId, provider: 'fcm', platform: 'ios' },
+      ],
+    });
+  }
+
+  public async findActiveFcmRegistration(
+    registration: DeviceRegistration,
+  ): Promise<TBUserDeviceToken | null> {
+    return this.deviceToken.findOneBy({
+      id: registration.id,
+      userId: registration.userId,
+      registrationVersion: registration.registrationVersion,
+      provider: 'fcm',
+      deletedAt: IsNull(),
+    });
+  }
+
+  public async disableFcmRegistration(
+    registration: DeviceRegistration,
+  ): Promise<void> {
+    await this.deviceToken.update(
+      {
+        id: registration.id,
+        userId: registration.userId,
+        registrationVersion: registration.registrationVersion,
+        provider: 'fcm',
+        deletedAt: IsNull(),
+      },
+      { deletedAt: new Date() },
+    );
+  }
+
+  public mapResponse(row: TBNotification): NotificationResponseDto {
     return {
-      id: notification.id,
-      title: notification.title,
-      message: notification.message,
-      userId: notification.userId,
-      isRead: notification.isRead,
-      createdAt: notification.createdAt,
-      updatedAt: notification.updatedAt,
+      id: row.id,
+      title: row.title,
+      message: row.message,
+      userId: row.userId,
+      isRead: row.isRead,
+      type: row.type ?? NotificationType.GENERAL,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
     };
   }
 }

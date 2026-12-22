@@ -8,7 +8,9 @@ import {
   CreateLocationRequestDto,
   CreateLocationResponseDto,
 } from '@/dtos/location/createLocation.dto';
-import { Transactional } from 'typeorm-transactional';
+import { UpdateLocationRequestDto } from '@/dtos/location/updateLocation.dto';
+import { TBLocation } from '@/entities/location/location.entity';
+import { IsolationLevel, Transactional } from 'typeorm-transactional';
 
 @Injectable()
 export class LocationService {
@@ -34,5 +36,19 @@ export class LocationService {
       ...payload,
       ownerId,
     });
+  }
+
+  // READ COMMITTED: after waiting for the lock it must see the newest bookings.
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
+  public async updateLocation(
+    ownerId: number,
+    locationId: number,
+    payload: UpdateLocationRequestDto,
+  ): Promise<TBLocation> {
+    return await this.locationRepository.updateOwnerLocation(
+      locationId,
+      ownerId,
+      payload,
+    );
   }
 }

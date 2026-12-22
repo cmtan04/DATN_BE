@@ -1,30 +1,52 @@
-import { Transform } from 'class-transformer';
-import { IsEmail, IsNotEmpty, IsString, MaxLength } from 'class-validator';
+import { ApiProperty } from '@nestjs/swagger';
+import {
+  IsEmail,
+  IsNotEmpty,
+  IsString,
+  Matches,
+  MaxLength,
+  MinLength,
+} from 'class-validator';
+import {
+  PASSWORD_REGEX,
+  PASSWORD_RULE_MESSAGE,
+  PHONE_REGEX,
+  PHONE_RULE_MESSAGE,
+  Trim,
+} from '@/common/validators/validators';
 
 export class SignUpRequestDto {
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @ApiProperty({ example: 'user@example.com' })
+  @Trim()
   @IsEmail()
   @MaxLength(255)
   email: string;
 
+  @ApiProperty({ example: 'Password123', minLength: 6 })
   @IsString()
   @IsNotEmpty()
+  @MinLength(6, { message: PASSWORD_RULE_MESSAGE })
   @MaxLength(255)
+  @Matches(PASSWORD_REGEX, { message: PASSWORD_RULE_MESSAGE })
   password: string;
 
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @ApiProperty({ example: 'Nguyen Van A' })
+  @Trim()
   @IsString()
   @IsNotEmpty()
   @MaxLength(255)
   fullName: string;
 
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @ApiProperty({ example: '0912345678' })
+  @Trim()
   @IsString()
   @IsNotEmpty()
   @MaxLength(50)
+  @Matches(PHONE_REGEX, { message: PHONE_RULE_MESSAGE })
   phoneNumber: string;
 }
 
 export class SignUpResponseDto {
+  @ApiProperty({ example: 'Sign up successfully' })
   message: string;
 }

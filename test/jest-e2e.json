@@ -1,0 +1,17 @@
+{
+  "moduleFileExtensions": ["js", "json", "ts"],
+  "rootDir": ".",
+  "testEnvironment": "node",
+  "testRegex": ".e2e-spec.ts$",
+  "moduleNameMapper": {
+    "^@/(.*)$": "<rootDir>/../src/$1",
+    "^@assets/(.*)$": "<rootDir>/../src/assets/$1",
+    "^@common/(.*)$": "<rootDir>/../src/common/$1",
+    "^@migrations/(.*)$": "<rootDir>/../src/migrations/$1",
+    "^@modules/(.*)$": "<rootDir>/../src/modules/$1",
+    "^@dtos/(.*)$": "<rootDir>/../src/dtos/$1"
+  },
+  "transform": {
+    "^.+\\.(t|j)s$": "ts-jest"
+  }
+}

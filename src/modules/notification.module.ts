@@ -1,25 +1,22 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule, ConfigService } from '@nestjs/config';
-import { JwtModule } from '@nestjs/jwt';
-import { TypeOrmModule } from '@nestjs/typeorm';
+import { ConfigModule } from '@nestjs/config';
+import {
+  FcmNotificationGateway,
+  NotificationPushService,
+} from '@/services/notification-push.service';
 import { NotificationController } from '@/controllers/notification.controller';
-import { TBNotification } from '@/entities/notifications.entity';
-import { NotificationRepository } from '@/repositories/notification.repository';
 import { NotificationService } from '@/services/notification.service';
+import { AuthModule } from './auth.module';
+import { NotificationDataModule } from './notification-data.module';
 
 @Module({
-  imports: [
-    JwtModule.registerAsync({
-      imports: [ConfigModule],
-      inject: [ConfigService],
-      useFactory: (configService: ConfigService) => ({
-        secret: configService.getOrThrow<string>('JWT_ACCESS_SECRET'),
-      }),
-    }),
-    TypeOrmModule.forFeature([TBNotification]),
-  ],
+  imports: [AuthModule, ConfigModule, NotificationDataModule],
   controllers: [NotificationController],
-  providers: [NotificationService, NotificationRepository],
+  providers: [
+    NotificationService,
+    FcmNotificationGateway,
+    NotificationPushService,
+  ],
   exports: [NotificationService],
 })
 export class NotificationModule {}

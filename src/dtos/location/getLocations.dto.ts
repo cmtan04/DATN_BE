@@ -1,8 +1,8 @@
 import { Trim } from '@/common/validators/validators';
-import { ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
-  Matches,
+  IsArray,
   IsIn,
   IsInt,
   IsOptional,
@@ -10,7 +10,6 @@ import {
   Min,
   Max,
   IsNumber,
-  IsDateString,
   IsDate,
   IsBoolean,
 } from 'class-validator';
@@ -24,6 +23,34 @@ export const LOCATION_SORT_BY_VALUES: string[] = [
   'createdAt',
 ];
 export const LOCATION_SORT_ORDER_VALUES: string[] = ['ASC', 'DESC'];
+
+function parseServiceIdsTransform(value: unknown): unknown {
+  if (value === undefined || value === null || value === '') {
+    return undefined;
+  }
+
+  const rawItems: unknown[] = Array.isArray(value)
+    ? value.flatMap((entry: unknown): unknown[] =>
+        typeof entry === 'string' ? entry.split(',') : [entry],
+      )
+    : typeof value === 'string'
+      ? value.split(',')
+      : [value];
+
+  const trimmedItems: unknown[] = rawItems
+    .map((item: unknown): unknown =>
+      typeof item === 'string' ? item.trim() : item,
+    )
+    .filter((item) => item !== '' && item !== undefined && item !== null);
+
+  if (trimmedItems.length === 0) {
+    return undefined;
+  }
+
+  const numericItems = trimmedItems.map((item) => Number(item));
+  const hasInvalidNumber = numericItems.some((num) => Number.isNaN(num));
+  return hasInvalidNumber ? numericItems : Array.from(new Set(numericItems));
+}
 
 export class GetLocationsQueryDto {
   @ApiPropertyOptional({
@@ -53,7 +80,7 @@ export class GetLocationsQueryDto {
     example: false,
   })
   @IsOptional()
-  @Transform(({ value }) => {
+  @Transform(({ value }: { value: unknown }) => {
     if (value === undefined) return undefined;
     if (value === 'true' || value === true) return true;
     if (value === 'false' || value === false) return false;
@@ -63,7 +90,8 @@ export class GetLocationsQueryDto {
   isFavourite?: boolean;
 
   @ApiPropertyOptional({
-    description: 'Start date for availability filter (ISO string)',
+    description:
+      'Retained for compatibility; list search does not filter room availability by date',
     example: '2024-01-01',
   })
   @IsOptional()
@@ -72,7 +100,8 @@ export class GetLocationsQueryDto {
   startDate?: Date;
 
   @ApiPropertyOptional({
-    description: 'End date for availability filter (ISO string)',
+    description:
+      'Retained for compatibility; list search does not filter room availability by date',
     example: '2024-01-31',
   })
   @IsOptional()
@@ -116,7 +145,21 @@ export class GetLocationsQueryDto {
   locationTypeId?: number;
 
   @ApiPropertyOptional({
-    description: 'Search by address keyword, accent-insensitive',
+    description:
+      'Amenity service IDs (location must include ALL specified IDs)',
+    type: [Number],
+    example: [1, 2],
+  })
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => parseServiceIdsTransform(value))
+  @IsArray()
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  serviceIds?: number[];
+
+  @ApiPropertyOptional({
+    description:
+      'Search by location name or address keyword, accent-insensitive',
     example: 'Ha Noi',
   })
   @IsOptional()
@@ -162,7 +205,8 @@ export class GetLocationsQueryDto {
 
   @ApiPropertyOptional({
     example: 3,
-    description: 'Search radius in kilometers.',
+    description:
+      'Search radius in kilometers (defaults to 10 km when lat and lng are supplied).',
   })
   @IsOptional()
   @Type(() => Number)
@@ -172,105 +216,239 @@ export class GetLocationsQueryDto {
   radiusKm?: number;
 }
 
-export interface GetLocationAddressResponseDto {
+export class GetLocationAddressResponseDto {
+  @ApiProperty()
   id: number;
+
+  @ApiProperty()
   fullAddress: string;
+
+  @ApiPropertyOptional()
   province?: string;
+
+  @ApiPropertyOptional()
   district?: string;
+
+  @ApiPropertyOptional()
   country?: string;
+
+  @ApiPropertyOptional()
   region?: string;
+
+  @ApiProperty()
   lat: number;
+
+  @ApiProperty()
   lng: number;
 }
 
-export interface GetLocationOwnerResponseDto {
+export class GetLocationOwnerResponseDto {
+  @ApiProperty()
+  id: number;
+
+  @ApiProperty({ type: String, nullable: true })
   fullName: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
   phoneNumber: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  avatarUrl: string | null;
 }
 
-export interface GetLocationServiceResponseDto {
+export class GetLocationServiceResponseDto {
+  @ApiProperty()
   name: string;
+
+  @ApiProperty()
   isFree: boolean;
+
+  @ApiPropertyOptional()
   price?: number;
+
+  @ApiPropertyOptional()
   priceUnit?: string;
+
+  @ApiProperty()
   isActive: boolean;
 }
 
-export interface GetLocationTypeResponseDto {
+export class GetLocationTypeResponseDto {
+  @ApiProperty()
   id: number;
+
+  @ApiProperty()
   name: string;
+
+  @ApiProperty()
   code: string;
+
+  @ApiPropertyOptional()
   typeUnit?: string;
+
+  @ApiPropertyOptional()
   canHaveMultiRoom?: boolean;
 }
 
-export interface GetLocationMediaResponseDto {
+export class GetLocationMediaResponseDto {
+  @ApiProperty()
   id: number;
+
+  @ApiProperty()
   type: string;
+
+  @ApiProperty()
   url: string;
+
+  @ApiPropertyOptional()
   displayOrder?: number;
 }
 
-export interface LocationDto {
+export class LocationDto {
+  @ApiProperty()
   id: number;
+
+  @ApiProperty()
   name: string;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
   description?: string | null;
+
+  @ApiProperty()
   price: number;
+
+  @ApiProperty()
   priceUnit: string;
+
+  @ApiProperty()
   area: number;
+
+  @ApiProperty()
   maxGuestCount: number;
+
+  @ApiProperty()
   averageRating: number;
+
+  @ApiPropertyOptional()
+  quantity?: number;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  hourlyPrice?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  nightlyPrice?: number | null;
+
+  @ApiPropertyOptional()
+  minHours?: number;
+
+  @ApiPropertyOptional()
+  bufferMinutes?: number;
+
+  @ApiProperty()
   isFavourite: boolean;
+
+  @ApiProperty()
+  isActive: boolean;
+
+  @ApiProperty()
+  isLocked: boolean;
+
+  @ApiProperty({ type: () => GetLocationAddressResponseDto, nullable: true })
   address: GetLocationAddressResponseDto | null;
+
+  @ApiProperty({ type: () => GetLocationTypeResponseDto, nullable: true })
   type: GetLocationTypeResponseDto | null;
+
+  @ApiProperty({ type: () => GetLocationMediaResponseDto, nullable: true })
   thumbnailMedia: GetLocationMediaResponseDto | null;
 }
 
-export interface GetLocationDetailResponseDto {
+export class GetLocationDetailResponseDto {
+  @ApiProperty()
   id: number;
+
+  @ApiProperty()
   name: string;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
   description?: string | null;
+
+  @ApiProperty()
   price: number;
+
+  @ApiProperty({ type: Number, nullable: true })
+  hourlyPrice: number | null;
+
+  @ApiProperty({ type: Number, nullable: true })
+  nightlyPrice: number | null;
+
+  @ApiProperty()
+  minHours: number;
+
+  @ApiProperty()
+  bufferMinutes: number;
+
+  @ApiProperty()
+  quantity: number;
+
+  @ApiProperty()
   priceUnit: string;
+
+  @ApiProperty()
   area: number;
+
+  @ApiProperty()
   maxGuestCount: number;
+
+  @ApiProperty()
   averageRating: number;
+
+  @ApiProperty()
   isFavourite: boolean;
+
+  @ApiProperty()
+  isActive: boolean;
+
+  @ApiProperty()
+  isLocked: boolean;
+
+  @ApiProperty()
   createdAt: Date;
+
+  @ApiProperty({ type: () => GetLocationOwnerResponseDto, nullable: true })
+  owner: GetLocationOwnerResponseDto | null;
+
+  @ApiProperty({ type: () => GetLocationAddressResponseDto, nullable: true })
   address: GetLocationAddressResponseDto | null;
+
+  @ApiProperty({ type: () => GetLocationTypeResponseDto, nullable: true })
   type: GetLocationTypeResponseDto | null;
+
+  @ApiProperty({ type: () => [GetLocationMediaResponseDto] })
   media: GetLocationMediaResponseDto[];
+
+  @ApiProperty({ type: () => [GetLocationServiceResponseDto] })
   services: GetLocationServiceResponseDto[];
 }
 
-export interface GetLocationsResponseDto {
-  data: LocationDto[];
-  meta: {
-    page: number;
-    limit: number;
-    total: number;
-    totalPages: number;
-  };
+export class LocationPaginationMetaDto {
+  @ApiProperty()
+  page: number;
+
+  @ApiProperty()
+  limit: number;
+
+  @ApiProperty()
+  total: number;
+
+  @ApiProperty()
+  totalPages: number;
 }
 
-// export interface GetLocationsFilter {
-//   page: number;
-//   limit: number;
-//   guestCount?: number;
-//   quantity?: number;
-//   startDate?: string;
-//   endDate?: string;
-//   minPrice?: number;
-//   maxPrice?: number;
-//   minArea?: number;
-//   maxArea?: number;
-//   locationTypeId?: number;
-//   addressRegion?: string;
-//   keyword?: string;
-//   ownerId?: number;
-//   sortBy: string;
-//   sortOrder: string;
-//   lat?: number;
-//   lng?: number;
-//   radiusKm?: number;
-// }
+export class GetLocationsResponseDto {
+  @ApiProperty({ type: () => [LocationDto] })
+  data: LocationDto[];
+
+  @ApiProperty({ type: () => LocationPaginationMetaDto })
+  meta: LocationPaginationMetaDto;
+}

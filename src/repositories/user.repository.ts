@@ -56,6 +56,15 @@ export class UserRepository {
     await this.userProfile.update(profileId, data);
   }
 
+  public async lockOwnerRequestUser(
+    userId: number,
+  ): Promise<TBUserDefault | null> {
+    return this.user.findOne({
+      where: { id: userId },
+      lock: { mode: 'pessimistic_write' },
+    });
+  }
+
   public async updateOwnerRequest(
     userId: number,
     data: UpdateOwnerRequestData,

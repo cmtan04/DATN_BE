@@ -1,0 +1,457 @@
+jest.mock('nanoid', () => ({
+  customAlphabet: () => () => 'UC08LIVE01',
+}));
+
+import { randomUUID } from 'node:crypto';
+import * as bcrypt from 'bcrypt';
+import * as dotenv from 'dotenv';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { createConnection, type Connection } from 'mysql2/promise';
+import request from 'supertest';
+import { DataSource } from 'typeorm';
+import { initializeTransactionalContext } from 'typeorm-transactional';
+import { BookingStatus, PaymentStatus } from '@/assets/enum/payment.enum';
+
+const describeLive = process.env.LIVE_E2E === '1' ? describe : describe.skip;
+
+describeLive('UC-08 live MySQL reports, dashboards & CSV export', () => {
+  const tag = randomUUID().replaceAll('-', '');
+  const schema = `uc08_be_e2e_${tag}`;
+  const password = `E2e-${randomUUID()}`;
+  let conn: Connection;
+  let app: INestApplication;
+  let ownerToken = '';
+  let adminToken = '';
+  let villaId = 0;
+
+  beforeAll(async () => {
+    dotenv.config({ quiet: true });
+    const username = process.env.DB_USERNAME || 'root';
+    const dbPassword = process.env.DB_PASSWORD ?? '';
+
+    conn = await createConnection({
+      host: '127.0.0.1',
+      port: 3306,
+      user: username,
+      password: dbPassword,
+      connectTimeout: 5000,
+    });
+    await conn.query(`CREATE DATABASE ${schema}`);
+    await conn.changeUser({ database: schema });
+
+    Object.assign(process.env, {
+      DB_HOST: '127.0.0.1',
+      DB_PORT: '3306',
+      DB_USERNAME: username,
+      DB_PASSWORD: dbPassword,
+      DB_DATABASE: schema,
+      DB_CA: '',
+      DB_SSL: 'false',
+      TYPEORM_SYNC: 'false',
+      JWT_ACCESS_SECRET: randomUUID(),
+      JWT_REFRESH_SECRET: randomUUID(),
+      QR_TICKET_SECRET: randomUUID(),
+      PAYOS_CLIENT_ID: 'local-e2e',
+      PAYOS_API_KEY: 'local-e2e',
+      PAYOS_CHECKSUM_KEY: 'local-e2e',
+      UC02_FCM_ENABLED: 'false',
+    });
+
+    const ds = await new DataSource({
+      type: 'mysql',
+      host: '127.0.0.1',
+      port: 3306,
+      username,
+      password: dbPassword,
+      database: schema,
+      synchronize: false,
+      migrations: ['dist/migrations/*.js'],
+    }).initialize();
+    await ds.runMigrations();
+    await ds.destroy();
+
+    const hash = await bcrypt.hash(password, 10);
+    const seedUser = async (label: string, role: number) => {
+      const email = `e2e-uc08-${label}-${tag}@example.test`;
+      const [p] = (await conn.execute(
+        'INSERT INTO tb_user_profile (fullName, phoneNumber) VALUES (?, ?)',
+        [`E2E ${label}`, '0912345678'],
+      )) as [{ insertId: number }, unknown];
+      const [u] = (await conn.execute(
+        'INSERT INTO tb_user_default (email, password, userRole, status, isEmailVerified, userProfileId) VALUES (?, ?, ?, 0, 1, ?)',
+        [email, hash, role, p.insertId],
+      )) as [{ insertId: number }, unknown];
+      return { id: u.insertId, email };
+    };
+
+    const admin = await seedUser('admin', 0);
+    const owner = await seedUser('owner', 1);
+    const customer = await seedUser('customer', 2);
+
+    const [lt] = (await conn.execute(
+      "INSERT INTO tb_location_type (name, typeUnit, code) VALUES ('Villa', 'phòng', 'VILLA')",
+    )) as [{ insertId: number }, unknown];
+    const [addr] = (await conn.execute(
+      `INSERT INTO tb_location_address (fullAddress, normalFullAddress, province, district, country, lat, lng)
+       VALUES ('10 Test St', '10 test st', 'Hà Nội', 'Tây Hồ', 'Việt Nam', 21.05, 105.82)`,
+    )) as [{ insertId: number }, unknown];
+    const [loc] = (await conn.execute(
+      `INSERT INTO tb_location (name, description, price, priceUnit, hourlyPrice, nightlyPrice, minHours, bufferMinutes, area, maxGuestCount, quantity, isActive, isLocked, ownerId, locationTypeId, locationAddressId)
+       VALUES ('UC08 Villa', 'Test', 1000000, 'đêm', 200000, 1000000, 2, 30, 60, 4, 2, 1, 0, ?, ?, ?)`,
+      [owner.id, lt.insertId, addr.insertId],
+    )) as [{ insertId: number }, unknown];
+
+    const [cancelledOnly] = (await conn.execute(
+      `INSERT INTO tb_location (name, price, priceUnit, area, maxGuestCount, quantity, ownerId, locationTypeId, locationAddressId)
+       VALUES ('UC08 Cancelled only', 1, 'đêm', 1, 1, 1, ?, 1, 1)`,
+      [owner.id],
+    )) as [{ insertId: number }, unknown];
+    const otherOwner = await seedUser('other', 1);
+    const [foreign] = (await conn.execute(
+      `INSERT INTO tb_location (name, price, priceUnit, area, maxGuestCount, quantity, ownerId, locationTypeId, locationAddressId)
+       VALUES ('UC08 Foreign', 1, 'đêm', 1, 1, 1, ?, 1, 1)`,
+      [otherOwner.id],
+    )) as [{ insertId: number }, unknown];
+    villaId = loc.insertId;
+
+    let sequence = 0;
+    const book = async (input: {
+      at: number;
+      from: string;
+      to: string;
+      status: BookingStatus;
+      total: number;
+      out?: string | null;
+      rooms?: number;
+      start?: string;
+      deposit?: number | null;
+      paid?: [amount: number, status: PaymentStatus, paidAt: string | null];
+    }) => {
+      const [row] = (await conn.execute(
+        `INSERT INTO tb_booking (userId, locationId, bookingCode, bookingType, startDate, endDate, startTime, roomNumber, status, totalAmount, quotedDepositAmount, currency, createdAt, checkedOutAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'vnd', '2026-06-01 05:00:00', ?)`,
+        [
+          customer.id,
+          input.at,
+          `BK08-${++sequence}`,
+          input.start ? 'HOURLY' : 'NIGHTLY',
+          input.from,
+          input.to,
+          input.start ?? null,
+          input.rooms ?? 1,
+          input.status,
+          input.total,
+          input.deposit ?? null,
+          input.out ?? null,
+        ],
+      )) as [{ insertId: number }, unknown];
+      const id = row.insertId;
+      if (input.paid) {
+        await conn.execute(
+          `INSERT INTO tb_payment (userId, bookingId, payosOrderCode, amount, status, paidAt, createdAt)
+           VALUES (?, ?, ?, ?, ?, ?, '2026-06-08 05:00:00')`,
+          [customer.id, id, sequence, ...input.paid],
+        );
+      }
+      return id;
+    };
+    const { COMPLETED, CANCELLED, PENDING_PAYMENT } = BookingStatus;
+    const { PAID, UNPAID, EXPIRED, REFUNDED } = PaymentStatus;
+    const refund = (id: number, amount: number, status: string) =>
+      conn.execute(
+        `INSERT INTO tb_refund_request (userId, bookingId, paymentId, totalAmount, refundAmount, cancellationFee, refundPercentage, bankName, accountNumber, accountHolder, status, processedAt)
+         VALUES (1, ?, 1, 150000, ?, 0, 50, 'VCB', '1', 'A', ?, '2026-06-07 05:00:00')`,
+        [id, amount, status],
+      );
+    // 1.000.000 - 150.000, three nights.
+    await book({
+      at: villaId,
+      from: '2026-06-03',
+      to: '2026-06-06',
+      status: COMPLETED,
+      total: 1000000,
+      out: '2026-06-06 05:00:00',
+      paid: [150000, PAID, '2026-06-01 16:30:00'],
+    });
+    // Checked out 00:30 on 11 June in Vietnam; paid at 00:00 on 1 June.
+    await book({
+      at: villaId,
+      from: '2026-06-10',
+      to: '2026-06-11',
+      start: '2026-06-10 10:00:00',
+      status: COMPLETED,
+      total: 400000,
+      out: '2026-06-10 17:30:00',
+      paid: [60000, PAID, '2026-05-31 17:00:00'],
+    });
+    // Half refunded, a quarter to the owner, a quarter stays.
+    const split = await book({
+      at: cancelledOnly.insertId,
+      from: '2026-06-20',
+      to: '2026-06-21',
+      status: CANCELLED,
+      total: 1000000,
+      paid: [150000, REFUNDED, '2026-06-04 05:00:00'],
+    });
+    await refund(split, 75000, 'COMPLETED');
+    await conn.execute(
+      `INSERT INTO tb_owner_payout (bookingId, ownerId, amount, history, createdAt)
+       VALUES (?, ?, 37500, '[]', '2026-06-05 05:00:00')`,
+      [split, owner.id],
+    );
+    // Never paid: neither attempt is revenue.
+    const unpaid = await book({
+      at: villaId,
+      from: '2026-06-07',
+      to: '2026-06-08',
+      status: PENDING_PAYMENT,
+      total: 9999999,
+      paid: [999999, UNPAID, null],
+    });
+    await conn.execute(
+      `INSERT INTO tb_payment (userId, bookingId, payosOrderCode, amount, status, createdAt)
+       VALUES (1, ?, 900, 999999, ?, '2026-06-08 05:00:00')`,
+      [unpaid, EXPIRED],
+    );
+    // Old row without paidAt and checkedOutAt, two rooms for one night.
+    await book({
+      at: villaId,
+      from: '2026-06-08',
+      to: '2026-06-09',
+      status: COMPLETED,
+      total: 200000,
+      rooms: 2,
+      paid: [30000, PAID, null],
+    });
+    await book({
+      at: foreign.insertId,
+      from: '2026-06-04',
+      to: '2026-06-05',
+      status: COMPLETED,
+      total: 500000,
+      out: '2026-06-05 05:00:00',
+      paid: [75000, PAID, '2026-06-05 05:00:00'],
+    });
+    // Rejected refund: the money stays on the platform.
+    const rejected = await book({
+      at: villaId,
+      from: '2026-06-25',
+      to: '2026-06-26',
+      status: CANCELLED,
+      total: 700000,
+      paid: [100000, PAID, '2026-06-02 05:00:00'],
+    });
+    await refund(rejected, 100000, 'REJECTED');
+
+    initializeTransactionalContext();
+    const { AppModule } =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      require('@/app.module') as typeof import('@/app.module');
+    const moduleRef = await Test.createTestingModule({
+      imports: [AppModule],
+    }).compile();
+    app = moduleRef.createNestApplication();
+    app.useGlobalPipes(
+      new ValidationPipe({ transform: true, whitelist: true }),
+    );
+    await app.init();
+
+    const signIn = async (email: string) => {
+      const res = await request(app.getHttpServer())
+        .post('/auth/sign-in')
+        .send({ email, password, audience: 'cms' })
+        .expect(200);
+      return (res.body as { accessToken: string }).accessToken;
+    };
+    adminToken = await signIn(admin.email);
+    ownerToken = await signIn(owner.email);
+  }, 60_000);
+
+  afterAll(async () => {
+    try {
+      await app?.close();
+    } finally {
+      try {
+        await conn?.query(`DROP DATABASE IF EXISTS ${schema}`);
+      } finally {
+        await conn?.end();
+      }
+    }
+  });
+
+  const get = async <T = Record<string, unknown>>(
+    token: string,
+    url: string,
+    status = 200,
+  ): Promise<T> => {
+    const res = await request(app.getHttpServer())
+      .get(url)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(status);
+    return res.body as T;
+  };
+  const PERIOD = 'fromDate=2026-06-01&toDate=2026-06-10';
+
+  it('matches hand-computed owner figures', async () => {
+    const expected = {
+      completedRevenue: 1020000, // 850.000 + 170.000
+      cancellationRevenue: 37500,
+      totalRevenue: 1057500,
+    };
+    const dashboard = await get<{
+      series: { date: string; revenue: number }[];
+    }>(ownerToken, `/owner/dashboard?${PERIOD}`);
+    expect(dashboard).toMatchObject({
+      ...expected,
+      period: { fromDate: '2026-06-01', toDate: '2026-06-10', groupBy: 'day' },
+      totalRooms: 3,
+      occupancyRate: 20, // (3 + 1 + 2) / (3 * 10)
+      totalBookings: 6,
+      completedBookings: 3,
+      cancelledBookings: 2,
+      statusCounts: {
+        created: 0,
+        pending_payment: 1,
+        confirmed: 0,
+        cancelled: 2,
+        completed: 3,
+        checked_in: 0,
+      },
+    });
+    expect(dashboard.series).toHaveLength(10);
+    expect(dashboard.series.reduce((sum, p) => sum + p.revenue, 0)).toBe(
+      expected.totalRevenue,
+    );
+    expect(dashboard.series[5]).toMatchObject({
+      date: '2026-06-06',
+      revenue: 850000,
+    });
+
+    expect(
+      await get(ownerToken, `/owner/reports/revenue?${PERIOD}`),
+    ).toMatchObject({
+      ...expected,
+      totalBookings: 2,
+      items: [
+        { locationName: 'UC08 Villa', bookingCount: 2, totalRevenue: 1020000 },
+        {
+          locationName: 'UC08 Cancelled only',
+          bookingCount: 0,
+          totalRevenue: 37500,
+        },
+      ],
+    });
+    expect(
+      await get(ownerToken, `/owner/dashboard?${PERIOD}&locationId=${villaId}`),
+    ).toMatchObject({ totalRevenue: 1020000, occupancyRate: 30 });
+
+    // The late check-out belongs to the next Vietnam day.
+    expect(
+      await get(
+        ownerToken,
+        '/owner/dashboard?fromDate=2026-06-11&toDate=2026-06-11',
+      ),
+    ).toMatchObject({ completedRevenue: 340000 });
+    expect(
+      await get(
+        ownerToken,
+        '/owner/dashboard?fromDate=2025-01-01&toDate=2025-01-03',
+      ),
+    ).toMatchObject({ totalRevenue: 0, occupancyRate: 0, totalBookings: 0 });
+  });
+
+  it('counts deposits minus refunds minus owner shares for the platform', async () => {
+    // 565.000 received - 75.000 refunded - 37.500 to the owner.
+    expect(await get(adminToken, `/admin/dashboard?${PERIOD}`)).toMatchObject({
+      totalRevenue: 452500,
+      totalBookings: 7,
+      pendingQueues: { ownerPayouts: 1 },
+    });
+    const report = await get<{ items: { locationName: string }[] }>(
+      adminToken,
+      `/admin/reports/overview?${PERIOD}`,
+    );
+    expect(report).toMatchObject({ totalRevenue: 452500, totalBookings: 6 });
+    expect(
+      report.items.find((i) => i.locationName === 'UC08 Cancelled only'),
+    ).toMatchObject({ bookingCount: 1, totalRevenue: 37500 });
+  });
+
+  it('exports the same figures and keeps roles apart', async () => {
+    const csv = async (token: string, role: string) => {
+      const res = await request(app.getHttpServer())
+        .get(`/${role}/reports/export?format=csv&${PERIOD}`)
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+      expect(res.headers['content-type']).toContain('text/csv');
+      expect(res.text.charCodeAt(0)).toBe(0xfeff);
+      return res.text;
+    };
+    expect(await csv(ownerToken, 'owner')).toContain(
+      '"UC08 Villa","2","1020000"',
+    );
+    expect(await csv(adminToken, 'admin')).toContain(
+      '"UC08 Cancelled only","1","37500"',
+    );
+    await get(ownerToken, '/admin/dashboard', 403);
+  });
+
+  it('defaults to this month and rejects bad periods', async () => {
+    const today = new Date(Date.now() + 7 * 3_600_000).toISOString();
+    expect(await get(ownerToken, '/owner/dashboard')).toMatchObject({
+      period: { fromDate: today.slice(0, 8) + '01', groupBy: 'day' },
+    });
+    for (const query of [
+      'fromDate=2026-06-01',
+      'fromDate=2026-06-02&toDate=2026-06-01',
+      'fromDate=2025-01-01&toDate=2026-06-01',
+      'fromDate=2026-02-30&toDate=2026-03-01',
+      'fromDate=2026-06-01T00:00:00Z&toDate=2026-06-02',
+    ]) {
+      await get(ownerToken, `/owner/reports/revenue?${query}`, 400);
+      await get(adminToken, `/admin/reports/overview?${query}`, 400);
+    }
+  });
+
+  it('reports a year of 5.000 bookings within a second', async () => {
+    const values = Array.from({ length: 5000 }, (_, i) => {
+      const day = new Date(Date.UTC(2024, 0, 1 + (i % 365)));
+      const next = new Date(day.getTime() + 86_400_000);
+      const text = (date: Date) => date.toISOString().slice(0, 10);
+      return [
+        1,
+        villaId,
+        `BK08-BULK-${i}`,
+        text(day),
+        text(next),
+        1,
+        BookingStatus.COMPLETED,
+        1000,
+        150,
+        `${text(next)} 05:00:00`,
+      ];
+    });
+    await conn.query(
+      'INSERT INTO tb_booking (userId, locationId, bookingCode, startDate, endDate, roomNumber, status, totalAmount, quotedDepositAmount, checkedOutAt) VALUES ?',
+      [values],
+    );
+    await conn.query(
+      `INSERT INTO tb_payment (userId, bookingId, payosOrderCode, amount, status, paidAt)
+       SELECT 1, id, 10000 + id, 150, 1, checkedOutAt FROM tb_booking WHERE bookingCode LIKE 'BK08-BULK-%'`,
+    );
+    for (const [token, url] of [
+      [ownerToken, '/owner/dashboard'],
+      [ownerToken, '/owner/reports/revenue'],
+      [adminToken, '/admin/reports/overview'],
+    ]) {
+      const startedAt = Date.now();
+      const body = await get<{ totalRevenue: number }>(
+        token,
+        `${url}?fromDate=2024-01-01&toDate=2024-12-31`,
+      );
+      expect(Date.now() - startedAt).toBeLessThan(1000);
+      expect(body.totalRevenue).toBe(token === ownerToken ? 4250000 : 750000);
+    }
+  });
+});

@@ -1,3 +1,4 @@
+import type { CreatePayosPaymentLinkResponse } from '@/dtos/payment/payos.dto';
 import { PaymentMethod, PaymentStatus } from '@assets/enum/payment.enum';
 import { Column, Entity, Index } from 'typeorm';
 import { BaseEntity } from './base.entity';
@@ -33,9 +34,21 @@ export class TBPayment extends BaseEntity {
   })
   status: PaymentStatus;
 
+  @Column({ type: 'datetime', nullable: true })
+  paidAt: Date | null;
+
   @Column({ type: 'int', nullable: true })
   payosOrderCode?: number;
 
   @Column({ type: 'text', nullable: true })
   qrCode?: string;
+
+  @Column({ type: 'json', nullable: true })
+  checkoutDetails: CreatePayosPaymentLinkResponse | null;
+
+  @Column({ type: 'varchar', length: 36, nullable: true })
+  checkoutClaimId: string | null;
+
+  @Column({ type: 'datetime', nullable: true })
+  linkClosedAt: Date | null;
 }

@@ -1,14 +1,26 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsEmail, IsString } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsEmail, IsEnum, IsOptional, IsString } from 'class-validator';
+import { OtpPurpose } from '@/assets/enum/user.enum';
+import { Trim } from '@/common/validators/validators';
 
 export class OtpRequestDto {
   @ApiProperty({ example: 'caotancaotan2206@gmail.com' })
+  @Trim()
   @IsEmail({}, { message: 'Vui lòng cung cấp email hợp lệ!' })
   email: string;
+
+  @ApiPropertyOptional({
+    enum: OtpPurpose,
+    default: OtpPurpose.RESET,
+  })
+  @IsOptional()
+  @IsEnum(OtpPurpose)
+  purpose?: OtpPurpose;
 }
 
 export class VerifyOtpDto extends OtpRequestDto {
-  @ApiProperty()
+  @ApiProperty({ example: '123456' })
+  @Trim()
   @IsString({ message: 'Mã OTP phải là một chuỗi hợp lệ!' })
   otp: string;
 }

@@ -1,4 +1,4 @@
-import { Column, Entity, PrimaryColumn } from 'typeorm';
+import { Column, Entity } from 'typeorm';
 import { BaseEntity } from '../base.entity';
 import { OwnerRequestStatus } from '@assets/enum/user.enum';
 
@@ -14,6 +14,14 @@ export class TBUserDefault extends BaseEntity {
     comment: 'Mat khau',
   })
   password: string;
+
+  @Column({
+    type: 'int',
+    nullable: false,
+    default: 0,
+    comment: 'Tang khi doi mat khau de thu hoi token cu',
+  })
+  tokenVersion: number;
 
   @Column({ type: 'int', nullable: false, comment: 'Vai tro' })
   userRole: number;
@@ -39,7 +47,7 @@ export class TBUserDefault extends BaseEntity {
   })
   ownerRequestStatus: number;
 
-  @PrimaryColumn({
+  @Column({
     type: 'int',
     nullable: false,
     comment: 'ID profile cua nguoi dung',

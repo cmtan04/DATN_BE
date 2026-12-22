@@ -5,20 +5,28 @@ import { TBLocationMedia } from './entities/location/location_media.entity';
 import { TBLocationService } from './entities/location/location_service.entity';
 import { TBLocationType } from './entities/location/location_type.entity';
 import { TBLocation } from './entities/location/location.entity';
+import { TBLocationReview } from './entities/location/location_review.entity';
+import { TBReviewReport } from './entities/location/review_report.entity';
 import { TBLocationAvailability } from './entities/location_availability.entity';
 import { TBService } from './entities/service.entity';
 import { TBNotification } from './entities/notifications.entity';
+import { TBUserDeviceToken } from './entities/user_device_token.entity';
 import { TBBooking } from './entities/booking.entity';
 import { TBPayment } from './entities/payment.entity';
 import { TBPayosWebhookEvent } from './entities/payos-webhook-event.entity';
 import { TBUserDefault } from './entities/user/user_default.entity';
 import { TBUserProfile } from './entities/user/user_profile.entity';
+import { TBOwnerApplication } from './entities/user/owner_application.entity';
 import { TBOTP } from './entities/otp.entity';
 import { TBLocationFavourite } from './entities/location/location_favourite.entity';
 import { TBRefundRequest } from './entities/refund_request.entity';
+import { TBOwnerBankAccount } from './entities/owner_bank_account.entity';
+import { TBOwnerPayout } from './entities/owner_payout.entity';
 import { TBTokenBlacklist } from './entities/token_blacklist.entity';
 
 dotenv.config();
+
+const dbCa = process.env.DB_CA?.trim();
 
 const baseDataSourceOptions: DataSourceOptions = {
   type: 'mysql',
@@ -27,14 +35,20 @@ const baseDataSourceOptions: DataSourceOptions = {
   username: process.env.DB_USERNAME,
   password: process.env.DB_PASSWORD,
   database: process.env.DB_DATABASE,
-  ssl: {
-    ca: process.env.DB_CA,
-    rejectUnauthorized: true,
-  },
+  ...(dbCa || process.env.DB_SSL === 'true'
+    ? {
+        ssl: {
+          ...(dbCa ? { ca: dbCa } : {}),
+          rejectUnauthorized: true,
+        },
+      }
+    : {}),
   charset: 'utf8mb4',
   timezone: 'Z',
   entities: [
     TBLocation,
+    TBLocationReview,
+    TBReviewReport,
     TBLocationAvailability,
     TBLocationAddress,
     TBLocationMedia,
@@ -42,15 +56,19 @@ const baseDataSourceOptions: DataSourceOptions = {
     TBLocationType,
     TBBooking,
     TBNotification,
+    TBUserDeviceToken,
     TBPayment,
     TBPayosWebhookEvent,
     TBService,
     TBUserDefault,
     TBUserProfile,
+    TBOwnerApplication,
     TBOTP,
     TBLocationFavourite,
     TBRefundRequest,
     TBTokenBlacklist,
+    TBOwnerBankAccount,
+    TBOwnerPayout,
   ],
 };
 
