@@ -1,10 +1,10 @@
 # Session Handoff Task Checklist — `be-datn`
 
-- **Updated**: `2026-12-21`
-- **Branch**: `010-uc10-admin-moderation-refunds`
+- **Updated**: `2026-12-22`
+- **Branch**: `011-srs-alignment`
 - **Audit Doc**: [usecase-audit.md](usecase-audit.md) (`46 PASS / 0 PARTIAL / 0 MISMATCH / 0 MISSING` — **100% Backend Complete!**)
 - **Gap Doc**: [gap-analysis.md](gap-analysis.md)
-- **Constitution**: [constitution.md](../.specify/memory/constitution.md) (`v1.0.0`)
+- **Constitution**: [constitution.md](../.specify/memory/constitution.md) (`v1.1.0`)
 
 ## Project Rules & User Decisions (Carry Forward)
 
@@ -84,3 +84,44 @@ Nhánh `fix/auth-payment-hardening`, migration `1797897600000-auth-payment-harde
 - **Live test**. Suite UC-04 và UC-02 không chạy được từ khi thêm migration UC-05, nay đã sửa và đạt.
 - **Giới hạn theo IP**. `@nestjs/throttler`: 10 lượt/phút cho mỗi route đăng nhập, đăng ký, OTP và mật khẩu; 300 lượt/phút cho các route khác; bỏ qua webhook PayOS. Bộ đếm nằm trong RAM, chỉ đúng khi chạy một instance. App chỉ tin `X-Forwarded-For` từ proxy cùng máy; khi proxy nằm ở máy khác phải sửa `trust proxy` trong `src/main.ts`.
 - **Còn lại**. Chưa có API đối soát hoặc luồng hoàn tiền cho khoản tiền treo.
+
+## Khớp SRS và chi trả phí hủy · 2026-12-22
+
+Nhánh `011-srs-alignment`, migration `1797984000000-srs-alignment-owner-payout`. [Đặc tả](../specs/011-srs-alignment/spec.md) · [Contract](../specs/011-srs-alignment/contracts/srs-alignment-api.md)
+
+- **Nhận và trả phòng**. Nhận phòng từ 00:00 ngày đến cho tới hết giờ thuê. Khách nhận thông báo khi nhận và trả phòng.
+- **Từ chối hoàn tiền**. Bắt buộc có lý do, payment về `PAID`, khách nhận lý do và Zalo trong ứng dụng, email và push. Điền `SUPPORT_ZALO` khi triển khai.
+- **Doanh thu**. Chủ cơ sở: tổng tiền trừ cọc khi trả phòng, cộng nửa phí hủy. Nền tảng: cọc đã nhận trừ tiền đã hoàn, trừ phần của Chủ cơ sở. Kỳ mặc định là tháng hiện tại.
+- **Địa điểm**. Sửa được địa chỉ. Số phòng tối thiểu tính theo số phòng bị giữ cùng lúc.
+- **Chi trả phí hủy**. `claim` chốt bản sao tài khoản trước khi chuyển tiền, nên Chủ cơ sở đổi tài khoản giữa chừng không làm sai nơi nhận. `release` cần xác nhận tiền chưa chuyển.
+
+```text
+[ADLC] Evidence — N/A · feature 011-srs-alignment · 2026-12-22
+Progress   : 41/41 tasks · checklist payout.md còn 19 mục chờ người duyệt đánh dấu
+Tests      : 158 unit + 35 mocked E2E + 43 live MySQL E2E passed / 0 failed · PayOS, email, FCM dùng stub
+UI         : N/A — no UI AC
+Decisions  : Gate 2 approved; A-06..A-14 assumed
+Self-review: 0 blockers · Independent review: 0 blockers, 4 minor (3 sửa, 1 chuyển cho web); bản sửa chưa được review lại
+Spec       : specs/011-srs-alignment/spec.md
+```
+
+### Vận hành chi trả
+
+1. Bấm `claim`, chuyển đúng số tiền tới tài khoản trả về, rồi `confirm` với mã giao dịch của ngân hàng.
+2. Mất mạng sau khi chuyển: gọi lại `claim` để xem đúng tài khoản cũ, rồi `confirm`. Không `release` khi chưa chắc tiền chưa đi.
+3. Gõ nhầm mã giao dịch sau khi `confirm`: sửa cột `transferReference` trong cơ sở dữ liệu.
+
+- Log lỗi truy vấn chỉ còn câu SQL với dấu `?`, không có giá trị tham số.
+- `migration:revert` xóa bảng chi trả cùng lịch sử đã chuyển tiền. Xuất dữ liệu trước khi chạy trên production.
+
+### Việc cho các repo khác
+
+- **CMS**: màn chi trả, màn tài khoản nhận tiền, bộ lọc kỳ cho doanh thu, nhãn "Tổng doanh thu" đổi thành theo kỳ, đọc `adminNote` thay cho `rejectReason`.
+- **Web và mobile**: nhãn "Đã từ chối hoàn tiền", lý do, Zalo và các loại thông báo mới.
+- **Web**: `PaymentCheckoutResult/index.tsx` phải kiểm tra đơn đã hủy trước khi kiểm tra `paymentStatus = PAID`. Nếu không, đơn hủy có hoàn tiền bị từ chối sẽ hiện là đã xác nhận.
+- **Quyển đồ án**: bổ sung luồng chi trả phí hủy và công thức doanh thu mới.
+
+### Còn lại
+
+- Hoàn tiền cho khách chưa có bước nhận xử lý như chi trả, nên hai quản trị viên vẫn có thể cùng chuyển một khoản.
+- Khách không đến mà không hủy: cọc nằm ở nền tảng, Chủ cơ sở không được chia.

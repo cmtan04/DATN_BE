@@ -39,6 +39,9 @@ Body: `{ claimVersion, reason, notTransferred: true }` · `200` → chi tiết �
 ### `POST` nhận phòng (UC-05.2)
 Ngoài khung: `400`, thông điệp nêu khung thời gian. Đã nhận, đã hoàn tất hoặc đã hủy: `409`, kèm `processedAt` (null nếu đơn cũ không lưu).
 
+### `POST /booking/complete` (UC-05.3)
+Đơn đã hoàn tất hoặc đã hủy: `409` kèm `processedAt`. Đơn chưa nhận phòng: `400`.
+
 ### `GET /booking/me`
 Mỗi đơn thêm `refundRejectReason: string | null` và `supportZalo: string | null`. Cả hai chỉ có giá trị khi `refundStatus = REJECTED`.
 
