@@ -7,7 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Not, Repository } from 'typeorm';
 import { IsolationLevel, Transactional } from 'typeorm-transactional';
 import { TBLocation } from '@/entities/location/location.entity';
 import { TBLocationType } from '@/entities/location/location_type.entity';
@@ -84,28 +84,32 @@ export class AdminModerationService {
       throw new BadRequestException('Vui long nhap ly do khoa dia diem');
     }
 
+    const wasLocked = location.isLocked;
     location.isLocked = dto.isLocked;
     if (dto.isLocked) {
       location.isActive = false;
     }
     const saved = await this.locationRepo.save(location);
 
-    await this.notifications.stage(
-      [
-        {
-          userId: location.ownerId,
-          type: NotificationType.GENERAL,
-          eventKey: `location-lock:${location.id}:${dto.isLocked}:${Date.now()}`,
-          title: dto.isLocked
-            ? 'Địa điểm đã bị khóa'
-            : 'Địa điểm đã được mở khóa',
-          message: dto.isLocked
-            ? `Địa điểm "${location.name}" bị khóa. Lý do: ${dto.lockReason?.trim()}`
-            : `Địa điểm "${location.name}" đã được mở khóa bởi quản trị viên.`,
-        },
-      ],
-      location.ownerId,
-    );
+    // Locking again only continues an unfinished cancellation of bookings.
+    const repeated = wasLocked && dto.isLocked;
+    if (!repeated)
+      await this.notifications.stage(
+        [
+          {
+            userId: location.ownerId,
+            type: NotificationType.GENERAL,
+            eventKey: `location-lock:${location.id}:${dto.isLocked}:${Date.now()}`,
+            title: dto.isLocked
+              ? 'Địa điểm đã bị khóa'
+              : 'Địa điểm đã được mở khóa',
+            message: dto.isLocked
+              ? `Địa điểm "${location.name}" bị khóa. Lý do: ${dto.lockReason?.trim()}`
+              : `Địa điểm "${location.name}" đã được mở khóa bởi quản trị viên.`,
+          },
+        ],
+        location.ownerId,
+      );
 
     return {
       id: saved.id,
@@ -398,6 +402,15 @@ export class AdminModerationService {
     if (!dto.adminNote?.trim()) {
       throw new BadRequestException('Vui lòng nhập lý do từ chối hoàn tiền');
     }
+    if (
+      await this.refundRepo.manager.exists(TBBooking, {
+        where: { id: refund.bookingId, cancelledBy: Not(refund.userId) },
+        withDeleted: true,
+      })
+    )
+      throw new ConflictException(
+        'Đơn do quản trị viên hủy nên khách luôn được hoàn cọc',
+      );
     return this.settleRefund(
       refund,
       RefundStatus.REJECTED,
@@ -427,9 +440,12 @@ export class AdminModerationService {
     const refund = await this.lockRefund(id);
     this.assertStatus(refund, [RefundStatus.MANUAL]);
     await this.assertHolder(refund, adminId);
-    refund.status = refund.needsReview
-      ? RefundStatus.FAILED
-      : RefundStatus.PENDING;
+    refund.status =
+      refund.accountNumber === ''
+        ? RefundStatus.NEEDS_BANK_INFO
+        : refund.needsReview
+          ? RefundStatus.FAILED
+          : RefundStatus.PENDING;
     refund.manualBy = null;
     await this.refundRepo.save(refund);
     return { id, status: refund.status };
@@ -458,6 +474,8 @@ export class AdminModerationService {
   public async cancelBankUpdate(id: number) {
     const refund = await this.lockRefund(id);
     this.assertStatus(refund, [RefundStatus.NEEDS_BANK_INFO]);
+    if (refund.accountNumber === '')
+      throw new ConflictException('Khách chưa khai báo tài khoản nhận tiền');
     refund.status = RefundStatus.FAILED;
     refund.adminNote = null;
     await this.refundRepo.save(refund);

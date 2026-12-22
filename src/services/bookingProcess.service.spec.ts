@@ -4,7 +4,13 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DataSource } from 'typeorm';
 import { runOnTransactionCommit } from 'typeorm-transactional';
 import { NotificationType } from '@/assets/enum/notification.enum';
-import { BookingStatus, PaymentStatus } from '@/assets/enum/payment.enum';
+import {
+  BookingStatus,
+  NoShowState,
+  PaymentStatus,
+  RefundStatus,
+} from '@/assets/enum/payment.enum';
+import { TBBooking } from '@/entities/booking.entity';
 import { BookingProcessService } from './bookingProcess.service';
 import { BookingService } from './booking.service';
 import { NotificationWriter } from './notification-writer.service';
@@ -536,6 +542,123 @@ describe('UC-02 booking transitions', () => {
         booking.userId,
       ),
     ).rejects.toMatchObject({ status: 400 });
+  });
+
+  describe('admin cancellation', () => {
+    const paid = { ...payment, status: PaymentStatus.PAID };
+    const cancel = (status: BookingStatus, changes: object = {}) => {
+      bookings.lockBooking.mockResolvedValue({
+        ...booking,
+        status,
+        ...changes,
+      });
+      return service.cancelByAdmin(booking.id, 4, 'Phòng hỏng');
+    };
+
+    beforeEach(() => {
+      payments.findPayments.mockResolvedValue([paid]);
+      payments.createAndSaveRefundRequest.mockResolvedValue({ id: 123 });
+    });
+
+    it.each([
+      BookingStatus.CONFIRMED,
+      BookingStatus.CHECKED_IN,
+      BookingStatus.NO_SHOW,
+    ])(
+      'refunds everything and shares nothing from status %s',
+      async (status) => {
+        const past = { endTime: new Date(0) };
+        await expect(cancel(status, past)).resolves.toMatchObject({
+          refundAmount: 15,
+          refundRequestId: 123,
+        });
+        expect(payments.createAndSaveRefundRequest).toHaveBeenCalledWith(
+          expect.objectContaining({
+            status: RefundStatus.NEEDS_BANK_INFO,
+            refundAmount: 15,
+            cancellationFee: 0,
+            refundPercentage: 100,
+            accountNumber: '',
+            bankBin: null,
+            needsReview: true,
+            adminNote: 'Phòng hỏng',
+          }),
+        );
+        expect(manager.save).not.toHaveBeenCalled();
+        expect(manager.update).toHaveBeenCalledWith(
+          TBBooking,
+          { id: booking.id },
+          { cancelledBy: 4, cancelReason: 'Phòng hỏng', noShowState: null },
+        );
+        for (const userId of [booking.userId, 9])
+          expect(writer.stage).toHaveBeenCalledWith(
+            [
+              expect.objectContaining({
+                userId,
+                message: expect.stringContaining('Phòng hỏng') as string,
+              }),
+            ],
+            userId,
+          );
+        expect(emails.stage).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('cancels an unpaid booking without a refund, even when payOS is down', async () => {
+      payments.findPayments.mockResolvedValue([
+        { ...payment, payosOrderCode: 7 },
+      ]);
+      payos.cancelPaymentLink.mockRejectedValue(new Error('down'));
+      await expect(
+        cancel(BookingStatus.PENDING_PAYMENT),
+      ).resolves.toMatchObject({ refundAmount: 0, refundRequestId: null });
+      expect(payos.cancelPaymentLink).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      [BookingStatus.CANCELLED, {}],
+      [BookingStatus.COMPLETED, {}],
+      [BookingStatus.NO_SHOW, { noShowState: NoShowState.CLOSED }],
+    ])('refuses status %s %j', async (status, changes) => {
+      await expect(cancel(status, changes)).rejects.toMatchObject({
+        status: 409,
+      });
+      expect(bookings.updateBookingStatus).not.toHaveBeenCalled();
+    });
+  });
+
+  it('never lets a guest cancel after the stay or once it is a no-show', async () => {
+    bookings.findBooking.mockResolvedValue(booking);
+    for (const changes of [
+      { status: BookingStatus.CONFIRMED, endTime: new Date(Date.now() - 1000) },
+      ...Object.values(NoShowState).map((noShowState) => ({
+        status: BookingStatus.NO_SHOW,
+        noShowState,
+      })),
+    ]) {
+      bookings.lockBooking.mockResolvedValue({ ...booking, ...changes });
+      await expect(
+        service.cancelBooking({ bookingCode: 'x' }, booking.userId),
+      ).rejects.toThrow();
+    }
+    expect(bookings.updateBookingStatus).not.toHaveBeenCalled();
+  });
+
+  it('keeps a long guest reason from breaking the cancellation', async () => {
+    bookings.findBooking.mockResolvedValue(booking);
+    await service.cancelBooking(
+      { bookingCode: 'x', reason: 'a'.repeat(501) },
+      booking.userId,
+    );
+    expect(manager.update).toHaveBeenCalledWith(
+      TBBooking,
+      { id: booking.id },
+      {
+        cancelledBy: booking.userId,
+        cancelReason: 'a'.repeat(500),
+        noShowState: null,
+      },
+    );
   });
 
   it('rechecks the locked booking before initiating checkout', async () => {
