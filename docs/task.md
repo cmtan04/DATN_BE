@@ -82,4 +82,5 @@ Nhánh `fix/auth-payment-hardening`, migration `1797897600000-auth-payment-harde
 - **Đối soát PayOS**. Tiền đến muộn hoặc sai số tiền được lưu kèm `paymentId`, `amount` và báo cho mọi admin đang hoạt động. Trạng thái đơn giữ nguyên.
 - **Hoàn tiền**. Khóa dòng khi xử lý, lưu `adminNote`, `processedBy`, `processedAt`.
 - **Live test**. Suite UC-04 và UC-02 không chạy được từ khi thêm migration UC-05, nay đã sửa và đạt.
-- **Còn lại**. Chưa giới hạn tần suất theo IP, gồm cả đăng nhập. Chưa có API đối soát hoặc luồng hoàn tiền cho khoản tiền treo.
+- **Giới hạn theo IP**. `@nestjs/throttler`: 10 lượt/phút cho mỗi route đăng nhập, đăng ký, OTP và mật khẩu; 300 lượt/phút cho các route khác; bỏ qua webhook PayOS. Bộ đếm nằm trong RAM, chỉ đúng khi chạy một instance. App chỉ tin `X-Forwarded-For` từ proxy cùng máy; khi proxy nằm ở máy khác phải sửa `trust proxy` trong `src/main.ts`.
+- **Còn lại**. Chưa có API đối soát hoặc luồng hoàn tiền cho khoản tiền treo.

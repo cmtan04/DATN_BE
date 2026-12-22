@@ -21,6 +21,7 @@ import {
 } from '@/dtos/auth/ownerRegister.dto';
 import { AuthService } from '@/services/auth.service';
 import { Public } from '@/common/decorators/public.decorator';
+import { CredentialThrottle } from '@/common/throttle.config';
 import { ResetPasswordDto } from '@/dtos/auth/forgotPassword.dto';
 import { LogoutRequestDto } from '@/dtos/auth/logout.dto';
 
@@ -31,6 +32,7 @@ export class AuthController {
 
   @Public()
   @Post('sign-up')
+  @CredentialThrottle()
   @ApiOperation({ summary: 'Register customer account and dispatch REG OTP' })
   @ApiResponse({ status: 201, type: SignUpResponseDto })
   @ApiResponse({ status: 409, description: 'Email already exists' })
@@ -42,6 +44,7 @@ export class AuthController {
 
   @Public()
   @Post('verify-email')
+  @CredentialThrottle()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Verify newly registered email using 6-digit OTP' })
   @ApiResponse({ status: 200, description: 'Email verified successfully' })
@@ -54,6 +57,7 @@ export class AuthController {
 
   @Public()
   @Post('owner-register')
+  @CredentialThrottle()
   @ApiOperation({
     summary: 'Direct unauthenticated owner registration with OWN OTP',
   })
@@ -67,6 +71,7 @@ export class AuthController {
 
   @Public()
   @Post('sign-in')
+  @CredentialThrottle()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Sign in with platform audience isolation' })
   @ApiResponse({ status: 200, type: SignInResponseDto })
@@ -102,6 +107,7 @@ export class AuthController {
 
   @Public()
   @Post('reset-password')
+  @CredentialThrottle()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Reset password using verified RESET token' })
   @ApiResponse({ status: 200, description: 'Password reset successfully' })

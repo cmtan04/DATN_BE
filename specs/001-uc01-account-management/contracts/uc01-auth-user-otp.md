@@ -51,6 +51,9 @@
 
 ---
 
+### Rate limit (per IP, per route)
+- 10 requests/minute on sign-up, sign-in, verify-email, owner-register, reset-password, `/otp/send`, `/otp/verify` and `/users/me/change-password`; 300/minute elsewhere. Exceeding returns `429` with `Retry-After`.
+
 ## 2. OTP Endpoints (`OtpController`)
 
 ### `POST /otp/send` (`@Public()`, `UC-01.5`, `UC-01.6`, `UC-01.7`, `@HttpCode(200)`)

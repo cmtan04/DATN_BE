@@ -266,9 +266,11 @@ describeLive('UC-01 Live Full-Stack BE + MySQL E2E', () => {
     });
     expect(sendGuess.status).toBe(200);
     const guessOtp = runDbHelper('get-otp', guessEmail, 'OWN');
-    const registerWith = (otp: string) =>
+    const fromIp = (n: number) => ({ 'X-Forwarded-For': `198.51.100.${n}` });
+    const registerWith = (otp: string, ip = 100) =>
       apiJson<{ message: string }>('/auth/owner-register', {
         method: 'POST',
+        headers: fromIp(ip),
         body: JSON.stringify({
           fullName: 'Guess',
           email: guessEmail,
@@ -280,7 +282,7 @@ describeLive('UC-01 Live Full-Stack BE + MySQL E2E', () => {
         }),
       });
     const guesses = await Promise.all(
-      Array.from({ length: 12 }, () => registerWith('000000')),
+      Array.from({ length: 12 }, (_, i) => registerWith('000000', i)),
     );
     expect(
       guesses.filter(({ data }) => data.message.includes('quá nhiều lần')),
@@ -289,9 +291,10 @@ describeLive('UC-01 Live Full-Stack BE + MySQL E2E', () => {
 
     // Parallel sends cannot exceed five codes per hour.
     const sends = await Promise.all(
-      Array.from({ length: 12 }, () =>
+      Array.from({ length: 12 }, (_, i) =>
         apiJson('/otp/send', {
           method: 'POST',
+          headers: fromIp(i),
           body: JSON.stringify({
             email: `${prefix}burst@example.com`,
             purpose: 'OWN',
@@ -303,6 +306,18 @@ describeLive('UC-01 Live Full-Stack BE + MySQL E2E', () => {
       sends.filter(({ status }) => status === 200).length,
     ).toBeLessThanOrEqual(5);
     expect(sends.some(({ status }) => status === 429)).toBe(true);
+
+    // One IP gets ten sign-in attempts a minute; other IPs are unaffected.
+    const signInFrom = (ip: number) =>
+      apiJson('/auth/sign-in', {
+        method: 'POST',
+        headers: fromIp(ip),
+        body: JSON.stringify({ email: adminEmail, password: 'Wrong1234' }),
+      });
+    const attempts: number[] = [];
+    for (let i = 0; i < 11; i++) attempts.push((await signInFrom(200)).status);
+    expect(attempts).toEqual([...Array<number>(10).fill(401), 429]);
+    expect((await signInFrom(201)).status).toBe(401);
 
     // UC-01.7 Path B Guest Owner Register (OWN OTP)
     const sendOwnB = await apiJson('/otp/send', {

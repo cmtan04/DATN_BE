@@ -9,6 +9,7 @@ import {
   Sse,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
+import { SkipThrottle } from '@nestjs/throttler';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { fromEvent, map, Observable, takeUntil } from 'rxjs';
 import {
@@ -59,6 +60,8 @@ export class BookingProcessController {
     return await this.bookingProcessService.createCheckout(userId, payload);
   }
 
+  // PayOS callbacks are signed; dropping one would lose a payment.
+  @SkipThrottle()
   @Post('webhook')
   @HttpCode(200)
   @ApiOperation({ summary: 'Process a signed PayOS callback idempotently' })

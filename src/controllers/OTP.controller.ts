@@ -9,6 +9,7 @@ import {
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { OtpService } from '@/services/OTP.service';
 import { Public } from '@/common/decorators/public.decorator';
+import { CredentialThrottle } from '@/common/throttle.config';
 import { OtpRequestDto, VerifyOtpDto } from '@/dtos/OTP.dto';
 import { OtpPurpose } from '@/assets/enum/user.enum';
 
@@ -18,13 +19,13 @@ export class OtpController {
   constructor(private readonly otpService: OtpService) {}
 
   @Post('send')
+  @CredentialThrottle()
   @Public()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Send purpose-bound 6-digit OTP to email' })
   @ApiResponse({ status: 200, description: 'OTP dispatched successfully' })
   @ApiResponse({ status: 404, description: 'Email not found for RESET' })
   @ApiResponse({ status: 409, description: 'Conflict for REG/OWN purpose' })
-  @ApiResponse({ status: 429, description: 'Over 5 OTPs in one hour' })
   async sendOtp(
     @Body() payload: OtpRequestDto,
   ): Promise<{ success: boolean; message: string }> {
@@ -38,6 +39,7 @@ export class OtpController {
   }
 
   @Post('verify')
+  @CredentialThrottle()
   @Public()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({

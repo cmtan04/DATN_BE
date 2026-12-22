@@ -22,6 +22,7 @@ import { UserService } from '@/services/user.service';
 import { User } from '@/common/decorators/user.decorator';
 import { Role } from '@/common/decorators/role.decorator';
 import { Audience } from '@/common/decorators/audience.decorator';
+import { CredentialThrottle } from '@/common/throttle.config';
 import { UserRole } from '@/assets/enum/user.enum';
 import { ChangePasswordDto } from '@/dtos/auth/changePassword.dto';
 
@@ -68,6 +69,7 @@ export class UserController {
   }
 
   @Post('me/change-password')
+  @CredentialThrottle()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Change authenticated user password' })
   @ApiResponse({ status: 200, description: 'Password changed successfully' })

@@ -23,12 +23,15 @@ import { BookingProcessModule } from './modules/bookingProcess.module';
 import { addTransactionalDataSource } from 'typeorm-transactional';
 import { DataSource } from 'typeorm';
 import { OwnerModule } from './modules/owner.module';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { THROTTLER_OPTIONS } from './common/throttle.config';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     EventEmitterModule.forRoot(),
     ScheduleModule.forRoot(),
+    ThrottlerModule.forRoot(THROTTLER_OPTIONS),
     TypeOrmModule.forRootAsync({
       useFactory: () => dataSourceOptions,
       dataSourceFactory: (options) => {
@@ -59,6 +62,11 @@ import { OwnerModule } from './modules/owner.module';
   ],
   controllers: [],
   providers: [
+    // First, so blocked requests never reach the token lookup in the DB.
+    {
+      provide: APP_GUARD,
+      useClass: ThrottlerGuard,
+    },
     {
       provide: APP_GUARD,
       useClass: JwtAuthGuard,
