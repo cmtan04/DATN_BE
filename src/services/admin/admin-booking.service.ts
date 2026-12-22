@@ -1,4 +1,9 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
   BookingStatus,
@@ -18,6 +23,7 @@ import {
   ownerNoShowStats,
   STAY_END,
 } from '@/utils/booking-closure.util';
+import { errorName } from '@/utils/db-error.util';
 import { ANY_CASE } from '@/utils/search.util';
 import { AdminModerationService } from './admin-moderation.service';
 
@@ -220,6 +226,7 @@ export class AdminBookingService {
       .take(MAX_CANCELLATIONS)
       .getMany();
     const failed: number[] = [];
+    let cancelled = 0;
     for (const { id } of rows)
       try {
         // payOS links are left to the scheduler, one slow call each.
@@ -227,17 +234,22 @@ export class AdminBookingService {
           id,
           adminId,
           dto.lockReason,
-          false,
+          true,
         );
-      } catch {
-        this.logger.error('Could not cancel booking ' + id);
+        cancelled++;
+      } catch (error) {
+        // The guest arrived or someone else cancelled it in the meantime.
+        if (error instanceof ConflictException) continue;
+        this.logger.error(
+          `Could not cancel booking ${id}: ${errorName(error)}`,
+        );
         failed.push(id);
       }
     const left = await this.upcoming(locationId).getCount();
     return {
       ...location,
       bookings: {
-        cancelled: rows.length - failed.length,
+        cancelled,
         failed,
         remaining: left,
       },

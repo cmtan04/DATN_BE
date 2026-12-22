@@ -23,6 +23,7 @@ import {
   STAY_END,
   stayEndOf,
 } from '@/utils/booking-closure.util';
+import { errorName } from '@/utils/db-error.util';
 import { formatVnTime } from '@/utils/date.util';
 import { getSupportZalo } from '@/utils/support.util';
 import { BookingService } from './booking.service';
@@ -157,9 +158,10 @@ export class BookingClosureService {
         .where('b.id > :lastId', { lastId })
         .andWhere(
           `((b.status IN (:...open) AND ${STAY_END} <= :due)
-            OR (b.noShowState = :waiting AND b.noShowAt <= :due))`,
+            OR (b.status = :noShow AND b.noShowState = :waiting AND b.noShowAt <= :due))`,
           {
             open: [BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN],
+            noShow: BookingStatus.NO_SHOW,
             waiting: NoShowState.WAITING_GUEST,
             due,
           },
@@ -170,8 +172,10 @@ export class BookingClosureService {
       for (const { id } of page)
         try {
           await this.closeOne(id, due);
-        } catch {
-          this.logger.error('Could not close booking ' + id);
+        } catch (error) {
+          this.logger.error(
+            `Could not close booking ${id}: ${errorName(error)}`,
+          );
         }
       if (page.length < PAGE) return;
       lastId = page[page.length - 1].id;

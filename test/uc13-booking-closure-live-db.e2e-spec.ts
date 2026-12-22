@@ -572,6 +572,31 @@ describeLive('UC-13 live MySQL closing bookings', () => {
       ).toHaveLength(1);
     });
 
+    it('leaves a guest alone who checks in while others are cancelled', async () => {
+      const first = await newBooking(CONFIRMED, 48);
+      const arriving = await newBooking(CONFIRMED, 1);
+      const late = await newBooking(CONFIRMED, 48);
+      // Checks the second guest in the moment the first refund is created.
+      await conn.query(
+        `CREATE TRIGGER uc13_arrive AFTER INSERT ON tb_refund_request FOR EACH ROW
+         UPDATE tb_booking SET status = ${CHECKED_IN} WHERE id = ${arriving.id}`,
+      );
+      try {
+        const { body } = await lock({ cancelBookings: true }).expect(200);
+        expect(body).toMatchObject({
+          bookings: { cancelled: 2, failed: [], remaining: 0 },
+        });
+      } finally {
+        await conn.query('DROP TRIGGER uc13_arrive');
+      }
+      expect(await bookingRow(arriving.id)).toMatchObject({
+        status: CHECKED_IN,
+      });
+      expect(await refundsOf(arriving.id)).toHaveLength(0);
+      for (const { id } of [first, late])
+        expect(await bookingRow(id)).toMatchObject({ status: CANCELLED });
+    });
+
     it('goes on when one booking cannot be cancelled', async () => {
       const broken = await newBooking(CONFIRMED, 48);
       await conn.query('DELETE FROM tb_payment WHERE bookingId = ?', [
@@ -872,6 +897,12 @@ describeLive('UC-13 live MySQL closing bookings', () => {
       expect(await rows('SELECT id FROM tb_owner_payout')).toHaveLength(0);
       const long = await newBooking(CONFIRMED, 3);
       await guestCancel(long.code).expect(201);
+      const seen = await call(
+        ownerId,
+        'get',
+        `/owner/bookings/${long.code}`,
+      ).expect(200);
+      expect(seen.body).toMatchObject({ cancelReason: null });
       expect(await myBooking(long.id)).toMatchObject({
         cancelledByAdmin: false,
         cancelReason: 'a'.repeat(500),

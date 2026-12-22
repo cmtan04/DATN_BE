@@ -67,6 +67,8 @@ import {
 import { TBLocation } from '@/entities/location/location.entity';
 import { TBOwnerBankAccount } from '@/entities/owner_bank_account.entity';
 import { TBOwnerPayout } from '@/entities/owner_payout.entity';
+type CancelActor = 'guest' | 'admin' | 'admin-upcoming';
+
 /** A refund the guest has to complete with a bank account first. */
 const WAITING_FOR_ACCOUNT = {
   bankBin: null,
@@ -636,16 +638,17 @@ export class BookingProcessService {
     id: number,
     adminId: number,
     reason: string,
-    closeLinks = true,
+    /** Locking a place: only stays that did not begin; payOS links later. */
+    onlyUpcoming = false,
   ): Promise<CancelBookingResponseDto> {
     const { response, unpaid } = await this.cancelLocked(
       id,
       adminId,
       { reason },
-      true,
+      onlyUpcoming ? 'admin-upcoming' : 'admin',
     );
     // The scheduler retries links that stay open, so a failure is not an error.
-    if (closeLinks)
+    if (!onlyUpcoming)
       for (const { id: paymentId, payosOrderCode } of unpaid)
         if (payosOrderCode)
           await this.closePaymentLink(paymentId, payosOrderCode, reason);
@@ -655,11 +658,12 @@ export class BookingProcessService {
   private assertMayCancel(
     booking: TBBooking | null,
     actorId: number,
-    byAdmin: boolean,
+    actor: CancelActor,
   ): asserts booking is TBBooking {
+    const byAdmin = actor !== 'guest';
     if (!booking || (!byAdmin && booking.userId !== actorId))
       throw new NotFoundException('Không tìm thấy đơn đặt phòng');
-    if (byAdmin) {
+    if (actor === 'admin') {
       const allowed =
         [
           BookingStatus.CREATED,
@@ -675,7 +679,13 @@ export class BookingProcessService {
         );
       return;
     }
-    this.bookingService.validateBookingCanBeCancelled(booking.status);
+    if (actor === 'guest')
+      this.bookingService.validateBookingCanBeCancelled(booking.status);
+    else if (
+      !this.isAwaitingPayment(booking.status) &&
+      booking.status !== BookingStatus.CONFIRMED
+    )
+      throw new ConflictException('Đơn không còn là đơn sắp tới');
     if (stayEndOf(booking).getTime() <= Date.now())
       throw new ConflictException(
         'Đơn đã qua giờ trả phòng nên không hủy được',
@@ -687,13 +697,14 @@ export class BookingProcessService {
     id: number,
     actorId: number,
     payload: Partial<CancelBookingRequestDto>,
-    byAdmin = false,
+    actor: CancelActor = 'guest',
   ): Promise<{
     response: CancelBookingResponseDto;
     unpaid: TBPayment[];
   }> {
     const booking = await this.bookingService.lockBooking(id);
-    this.assertMayCancel(booking, actorId, byAdmin);
+    this.assertMayCancel(booking, actorId, actor);
+    const byAdmin = actor !== 'guest';
     const attempts = await this.paymentService.findPayments({ bookingId: id });
     const paidPayment = attempts.find(
       ({ status }) => status === PaymentStatus.PAID,
@@ -869,7 +880,7 @@ export class BookingProcessService {
           type: NotificationType.BOOKING_CANCELLED,
           eventKey,
           title,
-          message: `Quản trị viên đã hủy đơn ${booking.bookingCode} và hoàn cọc cho khách. Lý do: ${reason}.`,
+          message: `Quản trị viên đã hủy đơn ${booking.bookingCode}${refundAmount ? ' và hoàn cọc cho khách' : ''}. Lý do: ${reason}.`,
         },
       ],
       location.ownerId,

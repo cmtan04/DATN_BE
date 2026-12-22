@@ -604,6 +604,22 @@ describe('UC-02 booking transitions', () => {
       },
     );
 
+    it.each([
+      { status: BookingStatus.CHECKED_IN },
+      { status: BookingStatus.NO_SHOW },
+      { status: BookingStatus.CONFIRMED, endTime: new Date(0) },
+    ])('skips %j when a place is locked', async (changes) => {
+      bookings.lockBooking.mockResolvedValue({
+        ...booking,
+        endTime: new Date('2099-01-01'),
+        ...changes,
+      });
+      await expect(
+        service.cancelByAdmin(booking.id, 4, 'Khóa', true),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(bookings.updateBookingStatus).not.toHaveBeenCalled();
+    });
+
     it('cancels an unpaid booking without a refund, even when payOS is down', async () => {
       payments.findPayments.mockResolvedValue([
         { ...payment, payosOrderCode: 7 },
@@ -613,6 +629,7 @@ describe('UC-02 booking transitions', () => {
         cancel(BookingStatus.PENDING_PAYMENT),
       ).resolves.toMatchObject({ refundAmount: 0, refundRequestId: null });
       expect(payos.cancelPaymentLink).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(writer.stage.mock.calls)).not.toContain('hoàn');
     });
 
     it.each([

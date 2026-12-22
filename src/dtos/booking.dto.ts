@@ -414,7 +414,9 @@ export class LocationSummaryDto {
 }
 
 export class UserBookingItemDto {
-  @ApiProperty({ description: 'false when the customer cancelled' })
+  @ApiProperty({
+    description: 'false when the customer cancelled or the hold expired',
+  })
   cancelledByAdmin: boolean;
   @ApiProperty({ nullable: true, type: String })
   cancelReason: string | null;
