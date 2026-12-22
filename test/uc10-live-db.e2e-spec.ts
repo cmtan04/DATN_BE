@@ -10,6 +10,8 @@ import { Test } from '@nestjs/testing';
 import { createConnection, type Connection } from 'mysql2/promise';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
+import { JwtService } from '@nestjs/jwt';
+import { MailService } from '@/services/mail.service';
 import { initializeTransactionalContext } from 'typeorm-transactional';
 import {
   BookingStatus,
@@ -32,6 +34,8 @@ describeLive('UC-10 live MySQL admin moderation & refunds', () => {
   let reportId = 0;
   let refundId = 0;
   let paymentId = 0;
+  let customerId = 0;
+  const sendMail = jest.fn();
 
   beforeAll(async () => {
     dotenv.config({ quiet: true });
@@ -97,6 +101,7 @@ describeLive('UC-10 live MySQL admin moderation & refunds', () => {
     adminId = admin.id;
     const owner = await seedUser('owner', 1);
     const customer = await seedUser('customer', 2);
+    customerId = customer.id;
 
     const [lt] = (await conn.execute(
       "INSERT INTO tb_location_type (name, typeUnit, code) VALUES ('Villa', 'phòng', 'VILLA')",
@@ -162,7 +167,10 @@ describeLive('UC-10 live MySQL admin moderation & refunds', () => {
       require('@/app.module') as typeof import('@/app.module');
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
-    }).compile();
+    })
+      .overrideProvider(MailService)
+      .useValue({ sendMail })
+      .compile();
     app = moduleRef.createNestApplication();
     app.useGlobalPipes(
       new ValidationPipe({ transform: true, whitelist: true }),
@@ -275,5 +283,77 @@ describeLive('UC-10 live MySQL admin moderation & refunds', () => {
       [paymentId],
     )) as [Array<{ status: number }>, unknown];
     expect(payRows[0]?.status).toBe(PaymentStatus.REFUNDED);
+  });
+
+  it('rejects a refund: payment is PAID again and the guest gets reason and contact', async () => {
+    process.env.SUPPORT_ZALO = '0900000000';
+    const [bk] = (await conn.execute(
+      `INSERT INTO tb_booking (userId, locationId, bookingCode, bookingType, startDate, endDate, roomNumber, status, totalAmount, quotedDepositAmount, currency)
+       VALUES (?, ?, 'BK10-REJECT', 'NIGHTLY', '2030-06-10', '2030-06-12', 1, ?, 2000000, 300000, 'vnd')`,
+      [customerId, locationId, BookingStatus.CANCELLED],
+    )) as [{ insertId: number }, unknown];
+    const [pay] = (await conn.execute(
+      `INSERT INTO tb_payment (userId, bookingId, payosOrderCode, amount, status, paidAt)
+       VALUES (?, ?, 1000000001, 300000, ?, '2026-01-02 03:04:05')`,
+      [customerId, bk.insertId, PaymentStatus.REFUND_PENDING],
+    )) as [{ insertId: number }, unknown];
+    const [rf] = (await conn.execute(
+      `INSERT INTO tb_refund_request (userId, bookingId, paymentId, totalAmount, refundAmount, cancellationFee, refundPercentage, bankName, accountNumber, accountHolder, status)
+       VALUES (?, ?, ?, 300000, 300000, 0, 100, 'VCB', '0123456789', 'NGUYEN VAN A', ?)`,
+      [customerId, bk.insertId, pay.insertId, RefundStatus.PENDING],
+    )) as [{ insertId: number }, unknown];
+    const decide = (body: object) =>
+      request(app.getHttpServer())
+        .patch(`/admin/refunds/${rf.insertId}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send(body);
+
+    await decide({ status: 'REJECTED' }).expect(400);
+    await decide({ status: 'REJECTED', adminNote: '   ' }).expect(400);
+    sendMail.mockReset().mockRejectedValue(new Error('smtp down'));
+    await decide({ status: 'REJECTED', adminNote: 'Sai <b>tên</b>' }).expect(
+      200,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    const [payments] = await conn.query(
+      'SELECT status, paidAt = "2026-01-02 03:04:05" AS samePaidAt FROM tb_payment WHERE id = ?',
+      [pay.insertId],
+    );
+    expect(payments).toEqual([{ status: PaymentStatus.PAID, samePaidAt: 1 }]);
+    expect(sendMail).toHaveBeenCalledTimes(1);
+    const [, , html] = sendMail.mock.calls[0] as [string, string, string];
+    expect(html).toContain('Sai &lt;b&gt;tên&lt;/b&gt;');
+    expect(html).toContain('0900000000');
+    const [notices] = await conn.query(
+      "SELECT id FROM tb_notification WHERE userId = ? AND type = 'REFUND_DECIDED' AND eventKey LIKE ?",
+      [customerId, `refund:${rf.insertId}:%`],
+    );
+    expect(notices).toHaveLength(1);
+
+    const token = app.get(JwtService, { strict: false }).sign({
+      sub: customerId,
+      aud: 'client',
+      jti: randomUUID(),
+      tokenType: 'access',
+    });
+    const history = await request(app.getHttpServer())
+      .get('/booking/me?limit=20')
+      .set('Authorization', `Bearer ${token}`)
+      .expect(200);
+    const { data } = history.body as {
+      data: { bookingCode: string; refundRejectReason: string | null }[];
+    };
+    expect(data.find((b) => b.bookingCode === 'BK10-REJECT')).toMatchObject({
+      refundStatus: 'REJECTED',
+      refundRejectReason: 'Sai <b>tên</b>',
+      supportZalo: '0900000000',
+    });
+    // Internal notes on completed refunds stay internal.
+    expect(data.find((b) => b.bookingCode !== 'BK10-REJECT')).toMatchObject({
+      refundRejectReason: null,
+      supportZalo: null,
+    });
+    delete process.env.SUPPORT_ZALO;
   });
 });

@@ -329,6 +329,21 @@ export class LocationDto {
   @ApiProperty()
   averageRating: number;
 
+  @ApiPropertyOptional()
+  quantity?: number;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  hourlyPrice?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  nightlyPrice?: number | null;
+
+  @ApiPropertyOptional()
+  minHours?: number;
+
+  @ApiPropertyOptional()
+  bufferMinutes?: number;
+
   @ApiProperty()
   isFavourite: boolean;
 

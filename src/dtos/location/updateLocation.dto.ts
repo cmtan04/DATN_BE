@@ -1,4 +1,4 @@
-import { ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiPropertyOptional, PickType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -16,11 +16,48 @@ import {
 } from 'class-validator';
 import { Trim } from '@/common/validators/validators';
 import {
+  CreateLocationAddressRequestDto,
   CreateLocationMediaRequestDto,
   CreateLocationServiceRequestDto,
 } from './createLocation.dto';
 
+/**
+ * province, district and country are checked in the repository: they may only
+ * be missing when the address did not move.
+ */
+export class UpdateLocationAddressRequestDto extends PickType(
+  CreateLocationAddressRequestDto,
+  ['fullAddress', 'lat', 'lng'] as const,
+) {
+  @ApiPropertyOptional({ example: 'Ha Noi' })
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @MaxLength(255)
+  province?: string;
+
+  @ApiPropertyOptional({ example: 'Ha Dong' })
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @MaxLength(255)
+  district?: string;
+
+  @ApiPropertyOptional({ example: 'Viet Nam' })
+  @IsOptional()
+  @Trim()
+  @IsString()
+  @MaxLength(255)
+  country?: string;
+}
+
 export class UpdateLocationRequestDto {
+  @ApiPropertyOptional({ type: () => UpdateLocationAddressRequestDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => UpdateLocationAddressRequestDto)
+  address?: UpdateLocationAddressRequestDto;
+
   @ApiPropertyOptional({ example: 'Can ho view ho Tay' })
   @IsOptional()
   @Trim()

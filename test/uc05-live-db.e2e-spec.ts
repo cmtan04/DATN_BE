@@ -27,6 +27,8 @@ describeLive('UC-05 live MySQL migrations & HTTP flow', () => {
   let customerToken = '';
   let bookingCode = '';
   let bookingId = 0;
+  let customerId = 0;
+  let locationId = 0;
 
   beforeAll(async () => {
     dotenv.config({ quiet: true });
@@ -116,13 +118,10 @@ describeLive('UC-05 live MySQL migrations & HTTP flow', () => {
       [owner.id, lt.insertId, addr.insertId],
     )) as [{ insertId: number }, unknown];
 
+    customerId = customer.id;
+    locationId = loc.insertId;
     bookingCode = `BK-UC05-${tag.slice(0, 6)}`;
-    const [bk] = (await conn.execute(
-      `INSERT INTO tb_booking (userId, locationId, bookingCode, bookingType, startDate, endDate, roomNumber, status, totalAmount, quotedDepositAmount, currency)
-       VALUES (?, ?, ?, 'NIGHTLY', '2030-05-01', '2030-05-03', 1, ?, 2000000, 300000, 'vnd')`,
-      [customer.id, loc.insertId, bookingCode, BookingStatus.CONFIRMED],
-    )) as [{ insertId: number }, unknown];
-    bookingId = bk.insertId;
+    bookingId = await seedBooking(bookingCode, 0, 2);
 
     // Seed an invalid secret check won't interfere
     expect(owner.id).not.toBe(otherOwner.id);
@@ -151,6 +150,42 @@ describeLive('UC-05 live MySQL migrations & HTTP flow', () => {
     otherOwnerToken = await signIn(otherOwner.email, 'cms');
     customerToken = await signIn(customer.email, 'client');
   }, 60_000);
+
+  const vnDay = (offset: number) =>
+    new Date(Date.now() + 7 * 3_600_000 + offset * 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+  /** Nightly stay from today + `from` to today + `to`, in Vietnam days. */
+  const seedBooking = async (
+    code: string,
+    from: number,
+    to: number,
+    status = BookingStatus.CONFIRMED,
+  ) => {
+    const [row] = (await conn.execute(
+      `INSERT INTO tb_booking (userId, locationId, bookingCode, bookingType, startDate, endDate, startTime, endTime, roomNumber, status, totalAmount, quotedDepositAmount, currency, cancelledAt)
+       VALUES (?, ?, ?, 'NIGHTLY', ?, ?, ?, ?, 1, ?, 2000000, 300000, 'vnd', ?)`,
+      [
+        customerId,
+        locationId,
+        code,
+        vnDay(from),
+        vnDay(to),
+        `${vnDay(from)} 07:00:00`,
+        `${vnDay(to)} 05:00:00`,
+        status,
+        status === BookingStatus.CANCELLED ? '2026-01-02 03:04:05' : null,
+      ],
+    )) as [{ insertId: number }, unknown];
+    return row.insertId;
+  };
+  const guestNotices = async (type: string, id: number) => {
+    const [found] = await conn.query(
+      'SELECT userId, message FROM tb_notification WHERE type = ? AND eventKey LIKE ?',
+      [type, `booking:${id}:%`],
+    );
+    return found as { userId: number; message: string }[];
+  };
 
   afterAll(async () => {
     await app?.close();
@@ -242,4 +277,59 @@ describeLive('UC-05 live MySQL migrations & HTTP flow', () => {
       .send({ bookingId })
       .expect(409);
   }, 30_000);
+
+  it('only checks in from midnight of the arrival day until the stay ends', async () => {
+    const checkIn = (code: string) =>
+      request(app.getHttpServer())
+        .post('/booking/check-in')
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ bookingCode: code });
+    const early = await seedBooking('BK05-EARLY', 1, 2);
+    const late = await seedBooking('BK05-LATE', -3, -1);
+    await seedBooking('BK05-GONE', 0, 1, BookingStatus.CANCELLED);
+    const tomorrow = (await checkIn('BK05-EARLY').expect(400)).body as {
+      message: string;
+    };
+    expect(tomorrow.message).toContain('Chưa đến ngày nhận phòng');
+    await checkIn('BK05-LATE').expect(400);
+    const gone = await checkIn('BK05-GONE').expect(409);
+    expect(gone.body).toMatchObject({
+      processedAt: '2026-01-02T03:04:05.000Z',
+    });
+    const [untouched] = await conn.query(
+      'SELECT status, checkedInAt FROM tb_booking WHERE id IN (?, ?)',
+      [early, late],
+    );
+    expect(untouched).toEqual(
+      Array(2).fill({ status: BookingStatus.CONFIRMED, checkedInAt: null }),
+    );
+  });
+
+  it('tells the guest once about check-in and check-out', async () => {
+    const id = await seedBooking('BK05-ONCE', 0, 1);
+    const post = (action: string) =>
+      request(app.getHttpServer())
+        .post(`/booking/${action}`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({ bookingCode: 'BK05-ONCE' });
+    const twice = async (action: string) =>
+      (await Promise.all([post(action), post(action)]))
+        .map(({ status }) => status)
+        .sort();
+
+    await post('complete').expect(400);
+    expect(await twice('check-in')).toEqual([200, 409]);
+    const again = await post('check-in').expect(409);
+    expect((again.body as { processedAt: string }).processedAt).toEqual(
+      expect.any(String),
+    );
+    expect(await guestNotices('BOOKING_CHECKED_IN', id)).toHaveLength(1);
+    expect(await guestNotices('BOOKING_COMPLETED', id)).toHaveLength(0);
+
+    expect(await twice('complete')).toEqual([200, 409]);
+    const done = await guestNotices('BOOKING_COMPLETED', id);
+    expect(done).toHaveLength(1);
+    expect(done[0].userId).toBe(customerId);
+    expect(done[0].message).toContain('đánh giá');
+  });
 });
