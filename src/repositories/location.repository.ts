@@ -1,4 +1,9 @@
-import { CreateLocationRepositoryDto } from '@/dtos/location/createLocation.dto';
+import {
+  CreateLocationMediaRequestDto,
+  CreateLocationRepositoryDto,
+} from '@/dtos/location/createLocation.dto';
+import { MAX_INT } from '@/common/validators/validators';
+import { isOwnerInactive, OWNER_ACTIVE_SQL } from '@/utils/owner.util';
 import {
   UpdateLocationAddressRequestDto,
   UpdateLocationRequestDto,
@@ -101,9 +106,14 @@ export class LocationRepository {
   }
 
   public async isPublicLocationAvailable(locationId: number): Promise<boolean> {
-    return await this.location.exists({
+    const location = await this.location.findOne({
+      select: { id: true, ownerId: true },
       where: { id: locationId, isActive: true, isLocked: false },
     });
+    return (
+      location !== null &&
+      !(await isOwnerInactive(this.dataSource.manager, location.ownerId))
+    );
   }
 
   public async isLocationFavourited(
@@ -208,6 +218,45 @@ export class LocationRepository {
     }));
   }
 
+  /** First photo of each place; old rows may have no photo number 1, or two. */
+  private async getThumbnails(
+    locationIds: number[],
+  ): Promise<Map<number, Pick<TBLocationMedia, 'id' | 'type' | 'url'>>> {
+    const media = await this.locationMedia.find({
+      where: { locationId: In(locationIds) },
+      order: { displayOrder: 'ASC', id: 'ASC' },
+      select: ['id', 'type', 'url', 'locationId', 'displayOrder'],
+    });
+    const first = new Map<
+      number,
+      Pick<TBLocationMedia, 'id' | 'type' | 'url'>
+    >();
+    for (const { id, type, url, locationId } of media)
+      if (!first.has(locationId)) first.set(locationId, { id, type, url });
+    return first;
+  }
+
+  /** Numbers photos 1..n in the requested order; unnumbered ones go last. */
+  private async saveMedia(
+    locationId: number,
+    media: CreateLocationMediaRequestDto[],
+  ): Promise<void> {
+    const order = (item: CreateLocationMediaRequestDto) =>
+      item.displayOrder ?? MAX_INT;
+    await this.locationMedia.save(
+      [...media]
+        .sort((a, b) => order(a) - order(b))
+        .map(({ type, url }, index) =>
+          this.locationMedia.create({
+            type,
+            url,
+            displayOrder: index + 1,
+            locationId,
+          }),
+        ),
+    );
+  }
+
   private async getLocationOwner(
     id: number,
   ): Promise<GetLocationOwnerResponseDto | null> {
@@ -252,7 +301,8 @@ export class LocationRepository {
     } else if (filter.isFavourite !== true) {
       query
         .andWhere('location.isActive = :isActive', { isActive: true })
-        .andWhere('location.isLocked = :isLocked', { isLocked: false });
+        .andWhere('location.isLocked = :isLocked', { isLocked: false })
+        .andWhere(OWNER_ACTIVE_SQL);
     }
 
     if (userId !== undefined) {
@@ -353,11 +403,11 @@ export class LocationRepository {
       const earthRadiusKm = 6371;
       query.andWhere(
         `(
-          ${earthRadiusKm} * acos(
+          ${earthRadiusKm} * acos(LEAST(1, GREATEST(-1,
             cos(radians(:lat)) * cos(radians(address.lat)) *
             cos(radians(address.lng) - radians(:lng)) +
             sin(radians(:lat)) * sin(radians(address.lat))
-          )
+          )))
         ) <= :radiusKm`,
         {
           lat: filter.lat,
@@ -393,7 +443,8 @@ export class LocationRepository {
         'location.createdAt as createdAt',
         'location.maxGuestCount as maxGuestCount',
         'location.averageRating as averageRating',
-        'location.isActive as isActive',
+        // Saved places of a blocked owner stay listed, but as closed.
+        `(location.isActive AND ${OWNER_ACTIVE_SQL}) as isActive`,
         'location.isLocked as isLocked',
         'location.quantity as quantity',
         'location.hourlyPrice as hourlyPrice',
@@ -436,21 +487,7 @@ export class LocationRepository {
       };
     }
 
-    const thumbnail = await this.locationMedia.find({
-      where: { locationId: In(locationIds), displayOrder: 1 },
-      select: ['id', 'type', 'url', 'locationId'],
-    });
-
-    const thumbnailMap = new Map(
-      thumbnail.map((t) => [
-        t.locationId,
-        {
-          id: t.id,
-          type: t.type,
-          url: t.url,
-        },
-      ]),
-    );
+    const thumbnailMap = await this.getThumbnails(locationIds);
 
     return {
       data: baseLocation.map((location) => ({
@@ -508,6 +545,9 @@ export class LocationRepository {
     if (!baseLocation || !baseLocation.isActive || baseLocation.isLocked) {
       return null;
     }
+
+    if (await isOwnerInactive(this.dataSource.manager, baseLocation.ownerId))
+      return null;
 
     const [isFavourite, owner, address, type, media, services] =
       await Promise.all([
@@ -606,16 +646,7 @@ export class LocationRepository {
       }),
     );
 
-    if (payload.media && payload.media.length > 0) {
-      await this.locationMedia.save(
-        payload.media.map((media) =>
-          this.locationMedia.create({
-            ...media,
-            locationId: location.id,
-          }),
-        ),
-      );
-    }
+    if (payload.media?.length) await this.saveMedia(location.id, payload.media);
 
     if (payload.services && payload.services.length > 0) {
       await this.locationService.save(
@@ -624,7 +655,7 @@ export class LocationRepository {
             locationId: location.id,
             serviceId: service.serviceId,
             price: service.isFree ? undefined : service.price,
-            priceUnit: service.priceUnit,
+            priceUnit: service.isFree ? undefined : service.priceUnit,
             isFree: service.isFree,
             isActive: service.isActive ?? true,
           }),
@@ -698,6 +729,7 @@ export class LocationRepository {
       .where('location.id = :locationId', { locationId })
       .andWhere('location.isActive = :isActive', { isActive: true })
       .andWhere('location.isLocked = :isLocked', { isLocked: false })
+      .andWhere(OWNER_ACTIVE_SQL)
       .getRawOne<{
         locationTypeId: number;
         province: string | null;
@@ -762,6 +794,7 @@ export class LocationRepository {
       .where('location.id != :locationId', { locationId })
       .andWhere('location.isActive = :isActive', { isActive: true })
       .andWhere('location.isLocked = :isLocked', { isLocked: false })
+      .andWhere(OWNER_ACTIVE_SQL)
       .andWhere('location.locationTypeId = :sourceLocationTypeId', {
         sourceLocationTypeId: sourceLocation.locationTypeId,
       })
@@ -785,21 +818,7 @@ export class LocationRepository {
       return this.buildEmptyLocationsResponse(1, 3);
     }
 
-    const thumbnail = await this.locationMedia.find({
-      where: { locationId: In(locationIds), displayOrder: 1 },
-      select: ['id', 'type', 'url', 'locationId'],
-    });
-
-    const thumbnailMap = new Map(
-      thumbnail.map((t) => [
-        t.locationId,
-        {
-          id: t.id,
-          type: t.type,
-          url: t.url,
-        },
-      ]),
-    );
+    const thumbnailMap = await this.getThumbnails(locationIds);
 
     return {
       data: relatedLocations.map((location) => ({
@@ -840,17 +859,15 @@ export class LocationRepository {
     userId: number,
     locationId: number,
   ): Promise<{ isFavourite: boolean }> {
-    const existingFavourite = await this.locationFavourite.findOne({
-      where: { locationId, userId },
-    });
-
-    if (existingFavourite) {
-      await this.locationFavourite.delete({ locationId, userId });
-      return { isFavourite: false };
-    } else {
-      await this.locationFavourite.save({ locationId, userId });
-      return { isFavourite: true };
-    }
+    const removed = await this.locationFavourite.delete({ locationId, userId });
+    if (removed.affected) return { isFavourite: false };
+    await this.locationFavourite
+      .createQueryBuilder()
+      .insert()
+      .values({ locationId, userId })
+      .orIgnore()
+      .execute();
+    return { isFavourite: true };
   }
 
   public async getAdminLocations(
@@ -981,21 +998,7 @@ export class LocationRepository {
 
     const locationIds = rawLocations.map((item) => item.id);
 
-    const thumbnail = await this.locationMedia.find({
-      where: { locationId: In(locationIds), displayOrder: 1 },
-      select: ['id', 'type', 'url', 'locationId'],
-    });
-
-    const thumbnailMap = new Map(
-      thumbnail.map((t) => [
-        t.locationId,
-        {
-          id: t.id,
-          type: t.type,
-          url: t.url,
-        },
-      ]),
-    );
+    const thumbnailMap = await this.getThumbnails(locationIds);
 
     return {
       data: rawLocations.map((location) => ({
@@ -1136,7 +1139,7 @@ export class LocationRepository {
               locationId,
               serviceId: service.serviceId,
               price: service.isFree ? undefined : service.price,
-              priceUnit: service.priceUnit,
+              priceUnit: service.isFree ? undefined : service.priceUnit,
               isFree: service.isFree,
               isActive: service.isActive ?? true,
             }),
@@ -1147,16 +1150,7 @@ export class LocationRepository {
 
     if (payload.media !== undefined) {
       await this.locationMedia.delete({ locationId });
-      if (payload.media.length > 0) {
-        await this.locationMedia.save(
-          payload.media.map((media) =>
-            this.locationMedia.create({
-              ...media,
-              locationId,
-            }),
-          ),
-        );
-      }
+      await this.saveMedia(locationId, payload.media);
     }
 
     return saved;

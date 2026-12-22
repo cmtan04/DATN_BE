@@ -1,4 +1,4 @@
-import { IsOptional, IsString } from 'class-validator';
+import { IsOptional, IsString, MaxLength } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 
 export class LogoutRequestDto {
@@ -10,4 +10,13 @@ export class LogoutRequestDto {
   @IsOptional()
   @IsString()
   refreshToken?: string;
+
+  @ApiPropertyOptional({
+    description: 'Push token of this phone, so it stops receiving pushes',
+    maxLength: 512,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(512)
+  deviceToken?: string;
 }

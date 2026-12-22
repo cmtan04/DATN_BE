@@ -21,6 +21,7 @@ import { TBUserDefault } from '@/entities/user/user_default.entity';
 import { Repository } from 'typeorm';
 
 jest.mock('typeorm-transactional', () => ({
+  IsolationLevel: { READ_COMMITTED: 'READ COMMITTED' },
   Transactional: () => () => undefined,
 }));
 
@@ -309,6 +310,7 @@ describe('LocationReviewService', () => {
       reviewRepo.recalculateLocationAverageRating.mockResolvedValue(0);
 
       const res = await service.updateVisibility(1, { isHidden: true });
+      expect(reviewRepo.findById).toHaveBeenCalledWith(1, true);
       expect(res.isHidden).toBe(true);
       expect(reviewRepo.recalculateLocationAverageRating).toHaveBeenCalledWith(
         20,

@@ -39,6 +39,7 @@ import {
   getTouchedDateStrings,
   resolveBookingWindow,
 } from '@/utils/date.util';
+import { isOwnerInactive } from '@/utils/owner.util';
 import { getSupportZalo } from '@/utils/support.util';
 import { generateCode } from '@/utils/nanoID.util';
 import { signQrTicketToken, verifyQrTicketToken } from '@/utils/qr-ticket.util';
@@ -163,6 +164,8 @@ export class BookingService {
           throw new NotFoundException('Địa điểm không tồn tại');
         }
 
+        if (await isOwnerInactive(manager, location.ownerId))
+          throw new NotFoundException('Địa điểm không tồn tại');
         if (location.ownerId === userId)
           throw new ForbiddenException('Không thể đặt địa điểm của chính mình');
         const { unitPrice, durationUnits } = this.getPrice(window, location);

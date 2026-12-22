@@ -21,6 +21,8 @@ export interface CreateNotificationData {
   eventKey: string;
 }
 
+export const NOTIFICATION_PAGE_SIZE = 100;
+
 export interface UpsertDeviceTokenData {
   userId: number;
   token: string;
@@ -82,12 +84,19 @@ export class NotificationRepository {
 
   public async findByUserId(
     userId: number,
+    page = 1,
   ): Promise<NotificationResponseDto[]> {
     const rows = await this.notification.find({
       where: { userId },
       order: { createdAt: 'DESC', id: 'DESC' },
+      skip: (page - 1) * NOTIFICATION_PAGE_SIZE,
+      take: NOTIFICATION_PAGE_SIZE,
     });
     return rows.map((row) => this.mapResponse(row));
+  }
+
+  public async countUnread(userId: number): Promise<number> {
+    return this.notification.count({ where: { userId, isRead: false } });
   }
 
   public async findById(id: number): Promise<TBNotification | null> {
@@ -126,6 +135,13 @@ export class NotificationRepository {
         ? { ...response, provider: 'fcm' }
         : { ...response, token: row.token };
     });
+  }
+
+  public async removeDeviceToken(userId: number, token: string): Promise<void> {
+    await this.deviceToken.update(
+      { userId, token, deletedAt: IsNull() },
+      { deletedAt: new Date() },
+    );
   }
 
   public async listFcmRecipients(userId: number): Promise<TBUserDeviceToken[]> {

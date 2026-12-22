@@ -34,7 +34,7 @@
 - **Response (`200 OK`)**: `{ message, accessToken }`
 
 ### `POST /auth/logout` (`@Public()`, `UC-01.2`, `@HttpCode(200)`)
-- **Headers/Body**: `Authorization?: Bearer <accessToken>`, `{ refreshToken?: string }`
+- **Headers/Body**: `Authorization?: Bearer <accessToken>`, `{ refreshToken?: string, deviceToken?: string }`. `deviceToken` stops pushes to that phone, only if it is registered to the user of the supplied token.
 - **Behavior**: Verifies tokens with `ignoreExpiration: true` (ignoring malformed/forged tokens), idempotently inserts `jti` into `tb_token_blacklist` (`orIgnore()`), emits `session.revoked` (`{ userId, jti }`) via `EventEmitter2` so active SSE streams close immediately, and returns `200` even if already expired or called twice.
 - **Response (`200 OK`)**: `{ message: 'Logged out successfully' }`
 

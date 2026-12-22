@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
-import { DataSource, In, QueryFailedError } from 'typeorm';
+import { DataSource, In } from 'typeorm';
 import { IsolationLevel, Transactional } from 'typeorm-transactional';
 import { NotificationType } from '@/assets/enum/notification.enum';
 import { PayoutStatus } from '@/assets/enum/payment.enum';
@@ -27,6 +27,7 @@ import { TBUserDefault } from '@/entities/user/user_default.entity';
 import { TBUserProfile } from '@/entities/user/user_profile.entity';
 import { NotificationWriter } from '@/services/notification-writer.service';
 import { TransactionEmailService } from '@/services/transaction-email.service';
+import { isDuplicateKey } from '@/utils/db-error.util';
 import { getBankNameByBin } from '@/utils/vietqr-bank.util';
 
 type BankFields = Pick<
@@ -45,10 +46,6 @@ const sameAccount = (
   a.bankBin === b.bankBin &&
   a.accountNumber === b.accountNumber &&
   a.accountHolder === b.accountHolder;
-
-const isDuplicateKey = (error: unknown): boolean =>
-  error instanceof QueryFailedError &&
-  (error.driverError as { code?: string }).code === 'ER_DUP_ENTRY';
 
 /**
  * Pays owners their share of late-cancellation fees.

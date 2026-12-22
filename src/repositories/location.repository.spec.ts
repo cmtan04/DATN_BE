@@ -30,7 +30,10 @@ describe('LocationRepository', () => {
   let locationTypeRepo: Record<string, jest.Mock>;
   let locationFavouriteRepo: Record<string, jest.Mock>;
   let userDefaultQb: ReturnType<typeof createMockQueryBuilder>;
-  let dataSource: { getRepository: jest.Mock };
+  let dataSource: {
+    getRepository: jest.Mock;
+    manager: { exists: jest.Mock };
+  };
 
   beforeEach(() => {
     locationQb = createMockQueryBuilder();
@@ -55,6 +58,7 @@ describe('LocationRepository', () => {
     };
 
     dataSource = {
+      manager: { exists: jest.fn().mockResolvedValue(false) },
       getRepository: jest.fn((entity: unknown) => {
         if (entity === 'tb_user_default') {
           return { createQueryBuilder: jest.fn(() => userDefaultQb) };
@@ -211,6 +215,15 @@ describe('LocationRepository', () => {
         isLocked: true,
       });
       await expect(repository.getLocationDetail(2, 5)).resolves.toBeNull();
+
+      locationRepo.findOne.mockResolvedValue({
+        id: 3,
+        ownerId: 9,
+        isActive: true,
+        isLocked: false,
+      });
+      dataSource.manager.exists.mockResolvedValue(true);
+      await expect(repository.getLocationDetail(3, 5)).resolves.toBeNull();
     });
 
     it('returns full detail fields including owner, pricing, capacity, and flags', async () => {

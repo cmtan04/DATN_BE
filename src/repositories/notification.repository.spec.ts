@@ -43,6 +43,8 @@ describe('NotificationRepository', () => {
     expect(find).toHaveBeenCalledWith({
       where: { userId: 2 },
       order: { createdAt: 'DESC', id: 'DESC' },
+      skip: 0,
+      take: 100,
     });
   });
 

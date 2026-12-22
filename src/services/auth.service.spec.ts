@@ -13,6 +13,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { Repository } from 'typeorm';
+import { NotificationRepository } from '@/repositories/notification.repository';
 import { NotificationWriter } from '@/services/notification-writer.service';
 import { AuthService } from './auth.service';
 import { AuthRepository } from '@/repositories/auth.repository';
@@ -32,6 +33,7 @@ describe('AuthService', () => {
   let service: AuthService;
   let authRepo: jest.Mocked<AuthRepository>;
   let ownerAppRepo: jest.Mocked<OwnerApplicationRepository>;
+  let notificationRepo: jest.Mocked<NotificationRepository>;
   let jwtService: jest.Mocked<JwtService>;
   let configService: jest.Mocked<ConfigService>;
   let otpService: jest.Mocked<OtpService>;
@@ -54,6 +56,10 @@ describe('AuthService', () => {
       findActiveByUserId: jest.fn(),
       createAndSave: jest.fn(),
     } as unknown as jest.Mocked<OwnerApplicationRepository>;
+
+    notificationRepo = {
+      removeDeviceToken: jest.fn(),
+    } as unknown as jest.Mocked<NotificationRepository>;
 
     jwtService = {
       sign: jest.fn().mockReturnValue('signed-jwt'),
@@ -95,6 +101,7 @@ describe('AuthService', () => {
       eventEmitter,
       blacklistRepo,
       { stageOwnerApplication: jest.fn() } as unknown as NotificationWriter,
+      notificationRepo,
     );
   });
 
@@ -234,7 +241,9 @@ describe('AuthService', () => {
       exp: Math.floor(Date.now() / 1000) - 60,
     });
 
-    await service.logout('expired-access-token', 'refresh-token');
+    await service.logout('expired-access-token', 'refresh-token', ' phone ');
+
+    expect(notificationRepo.removeDeviceToken).toHaveBeenCalledWith(9, 'phone');
 
     expect(orIgnoreMock).toHaveBeenCalled();
     expect(eventEmitter.emit).toHaveBeenCalledWith('session.revoked', {

@@ -6,7 +6,11 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { CloudinaryService } from '@/services/cloudinary.service';
+import {
+  CloudinaryService,
+  MAX_IMAGE_SIZE,
+  MAX_VIDEO_SIZE,
+} from '@/services/cloudinary.service';
 import { CreateUploadSignatureRequestDto } from '@/dtos/upload.dto';
 import type { CreateUploadSignatureResponse } from '@/services/cloudinary.service';
 import { ApiTags, ApiOperation, ApiConsumes, ApiBody } from '@nestjs/swagger';
@@ -54,7 +58,9 @@ export class CloudinaryController {
       },
     },
   })
-  @UseInterceptors(FileInterceptor('image'))
+  @UseInterceptors(
+    FileInterceptor('image', { limits: { fileSize: MAX_IMAGE_SIZE } }),
+  )
   async uploadImage(
     @UploadedFile() image: Express.Multer.File, // File đã được Multer phân tích
   ): Promise<string> {
@@ -76,7 +82,9 @@ export class CloudinaryController {
       },
     },
   })
-  @UseInterceptors(FileInterceptor('video'))
+  @UseInterceptors(
+    FileInterceptor('video', { limits: { fileSize: MAX_VIDEO_SIZE } }),
+  )
   async uploadVideo(
     @UploadedFile() video: Express.Multer.File, // File đã được Multer phân tích
   ): Promise<string> {

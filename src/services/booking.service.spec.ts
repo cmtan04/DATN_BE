@@ -212,7 +212,7 @@ describe('UC-04 booking creation', () => {
     nightlyPrice: 300000,
     minHours: 2,
   };
-  const manager = { findOne: jest.fn(), save: jest.fn() };
+  const manager = { findOne: jest.fn(), exists: jest.fn(), save: jest.fn() };
   const repository = {
     seedLocationAvailabilities: jest.fn(),
     lockLocationAvailabilities: jest.fn(),
@@ -230,6 +230,7 @@ describe('UC-04 booking creation', () => {
     jest.clearAllMocks();
     jest.useFakeTimers({ now });
     manager.findOne.mockResolvedValue(location);
+    manager.exists.mockResolvedValue(false);
     manager.save.mockImplementation((_entity, record: object) =>
       Promise.resolve({ id: 42, ...record }),
     );
@@ -277,7 +278,7 @@ describe('UC-04 booking creation', () => {
     });
   });
 
-  it('rejects self-booking, inactive or locked locations, past starts and short stays', async () => {
+  it('rejects self-booking, inactive or locked locations, blocked owners, past starts and short stays', async () => {
     await expect(service.createBooking(2, request)).rejects.toThrow(
       ForbiddenException,
     );
@@ -287,6 +288,10 @@ describe('UC-04 booking creation', () => {
     await expect(service.createBooking(1, request)).rejects.toThrow(
       NotFoundException,
     );
+    await expect(service.createBooking(1, request)).rejects.toThrow(
+      NotFoundException,
+    );
+    manager.exists.mockResolvedValueOnce(true);
     await expect(service.createBooking(1, request)).rejects.toThrow(
       NotFoundException,
     );

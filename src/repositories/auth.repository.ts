@@ -1,8 +1,10 @@
 import { TBUserDefault } from '@/entities/user/user_default.entity';
 import { TBUserProfile } from '@/entities/user/user_profile.entity';
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { Transactional } from 'typeorm-transactional';
+import { isDuplicateKey } from '@/utils/db-error.util';
 
 @Injectable()
 export class AuthRepository {
@@ -22,10 +24,11 @@ export class AuthRepository {
     return await this.user.findOne({ where: { id } });
   };
 
-  public createUser = async (
+  @Transactional()
+  public async createUser(
     userData: Partial<TBUserDefault>,
     profileData: Partial<TBUserProfile>,
-  ): Promise<TBUserDefault> => {
+  ): Promise<TBUserDefault> {
     const userProfile = this.userProfile.create(profileData);
     const savedUserProfile = await this.userProfile.save(userProfile);
 
@@ -34,8 +37,13 @@ export class AuthRepository {
       userProfileId: savedUserProfile.id,
     });
 
-    return await this.user.save(user);
-  };
+    try {
+      return await this.user.save(user);
+    } catch (error) {
+      if (!isDuplicateKey(error)) throw error;
+      throw new ConflictException('Email already exists');
+    }
+  }
 
   public findCurrentPassword = async (
     userId: number,

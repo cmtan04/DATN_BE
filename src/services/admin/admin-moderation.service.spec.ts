@@ -1,4 +1,5 @@
 jest.mock('typeorm-transactional', () => ({
+  IsolationLevel: { READ_COMMITTED: 'READ COMMITTED' },
   Transactional: () => () => undefined,
   runOnTransactionCommit: jest.fn(),
 }));
@@ -16,14 +17,20 @@ describe('AdminModerationService refunds', () => {
   const payments = { update: jest.fn() };
   const notifications = { stage: jest.fn() };
   const emails = { stage: jest.fn() };
+  const reports = { findOne: jest.fn(), save: jest.fn() };
+  const reviews = { save: jest.fn() };
+  const reviewRepository = {
+    findById: jest.fn(),
+    recalculateLocationAverageRating: jest.fn(),
+  };
   const service = new AdminModerationService(
     {} as never,
     {} as never,
-    {} as never,
-    {} as never,
+    reports as never,
+    reviews as never,
     refunds as never,
     payments as never,
-    {} as never,
+    reviewRepository as never,
     notifications as never,
     emails as never,
   );
@@ -38,6 +45,22 @@ describe('AdminModerationService refunds', () => {
       status: RefundStatus.PENDING,
     });
     refunds.save.mockImplementation((row: object) => Promise.resolve(row));
+  });
+
+  it('locks the review before hiding it, so an owner reply is not undone', async () => {
+    reports.findOne.mockResolvedValue({ id: 1, reviewId: 5 });
+    reviewRepository.findById.mockResolvedValue({ id: 5, locationId: 20 });
+    await service.resolveReviewReport(1, {
+      status: 'RESOLVED',
+      hideReview: true,
+    });
+    expect(reviewRepository.findById).toHaveBeenCalledWith(5, true);
+    expect(reviews.save).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 5, isHidden: true }),
+    );
+    expect(
+      reviewRepository.recalculateLocationAverageRating,
+    ).toHaveBeenCalledWith(20);
   });
 
   it('locks the row, records who completed it and refunds the payment', async () => {

@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { Transactional } from 'typeorm-transactional';
+import { IsolationLevel, Transactional } from 'typeorm-transactional';
 import { TBLocation } from '@/entities/location/location.entity';
 import { TBLocationType } from '@/entities/location/location_type.entity';
 import {
@@ -196,7 +196,7 @@ export class AdminModerationService {
     };
   }
 
-  @Transactional()
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   public async resolveReviewReport(
     reportId: number,
     dto: AdminResolveReviewReportDto,
@@ -213,9 +213,11 @@ export class AdminModerationService {
     const saved = await this.reviewReportRepo.save(report);
 
     if (dto.hideReview) {
-      const review = await this.reviewRepo.findOne({
-        where: { id: report.reviewId },
-      });
+      // Locked: save() would otherwise undo an owner reply committed meanwhile.
+      const review = await this.reviewRepository.findById(
+        report.reviewId,
+        true,
+      );
       if (review) {
         review.isHidden = true;
         await this.reviewRepo.save(review);

@@ -1,8 +1,9 @@
-import { Column, Entity } from 'typeorm';
+import { Column, Entity, Index } from 'typeorm';
 import { BaseEntity } from '../base.entity';
 import { OwnerRequestStatus } from '@assets/enum/user.enum';
 
 @Entity('tb_user_default')
+@Index('UQ_USER_EMAIL', ['email'], { unique: true })
 export class TBUserDefault extends BaseEntity {
   @Column({ type: 'varchar', length: 255, nullable: false, comment: 'Email' })
   email: string;

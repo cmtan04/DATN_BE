@@ -7,7 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { Transactional } from 'typeorm-transactional';
+import { IsolationLevel, Transactional } from 'typeorm-transactional';
 import { BookingStatus } from '@assets/enum/payment.enum';
 import { TBBooking } from '@/entities/booking.entity';
 import { TBLocation } from '@/entities/location/location.entity';
@@ -46,13 +46,15 @@ export class LocationReviewService {
     private readonly notificationWriter: NotificationWriter,
   ) {}
 
-  @Transactional()
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   public async createReview(
     userId: number,
     dto: CreateLocationReviewRequestDto,
   ): Promise<TBLocationReview> {
     const booking = await this.bookingRepo.findOne({
       where: { id: dto.bookingId },
+      // A double click waits here, then finds the first review below.
+      lock: { mode: 'pessimistic_write' },
     });
     if (!booking) {
       throw new NotFoundException('Khong tim thay don dat cho');
@@ -152,12 +154,13 @@ export class LocationReviewService {
     return saved;
   }
 
-  @Transactional()
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   public async updateVisibility(
     reviewId: number,
     dto: UpdateLocationReviewVisibilityRequestDto,
   ): Promise<TBLocationReview> {
-    const review = await this.locationReviewRepository.findById(reviewId);
+    // Locked: save() would otherwise undo an owner reply committed meanwhile.
+    const review = await this.locationReviewRepository.findById(reviewId, true);
     if (!review) {
       throw new NotFoundException('Khong tim thay danh gia');
     }
@@ -172,13 +175,13 @@ export class LocationReviewService {
     return saved;
   }
 
-  @Transactional()
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   public async reportReview(
     reporterId: number,
     reviewId: number,
     dto: ReportLocationReviewRequestDto,
   ): Promise<TBReviewReport> {
-    const review = await this.locationReviewRepository.findById(reviewId);
+    const review = await this.locationReviewRepository.findById(reviewId, true);
     if (!review) {
       throw new NotFoundException('Khong tim thay danh gia');
     }
