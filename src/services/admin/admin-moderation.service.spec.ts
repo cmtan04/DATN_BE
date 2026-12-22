@@ -217,6 +217,26 @@ describe('AdminModerationService refunds', () => {
     },
   );
 
+  it('keeps a refund without an account waiting for the guest', async () => {
+    const empty = { accountNumber: '', needsReview: true };
+    given(RefundStatus.NEEDS_BANK_INFO, empty);
+    await expect(service.cancelBankUpdate(3)).rejects.toThrow(
+      ConflictException,
+    );
+    given(RefundStatus.MANUAL, { ...empty, manualBy: 99 });
+    await expect(service.releaseManualRefund(3, 99)).resolves.toMatchObject({
+      status: RefundStatus.NEEDS_BANK_INFO,
+    });
+  });
+
+  it('cannot reject the refund an admin promised by cancelling', async () => {
+    manager.exists.mockResolvedValue(true);
+    await expect(
+      service.updateRefundStatus(3, { status: 'REJECTED', adminNote: 'x' }, 99),
+    ).rejects.toThrow(ConflictException);
+    expect(refunds.save).not.toHaveBeenCalled();
+  });
+
   it('refuses a bank reference that already closed another refund', async () => {
     given(RefundStatus.MANUAL, { manualBy: 99 });
     refunds.exists.mockResolvedValue(true);

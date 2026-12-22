@@ -40,6 +40,7 @@ import {
 import {
   BookingStatus,
   BookingType,
+  NoShowState,
   PaymentStatus,
   RefundStatus,
 } from '@/assets/enum/payment.enum';
@@ -58,6 +59,7 @@ import { NotificationType } from '@/assets/enum/notification.enum';
 import { NotificationWriter } from '@/services/notification-writer.service';
 import { TransactionEmailService } from '@/services/transaction-email.service';
 import { maskAccount } from '@/utils/bank-transfer.util';
+import { stayEndOf } from '@/utils/booking-closure.util';
 import {
   calculateRefundPercentage,
   splitCancellationFee,
@@ -65,6 +67,17 @@ import {
 import { TBLocation } from '@/entities/location/location.entity';
 import { TBOwnerBankAccount } from '@/entities/owner_bank_account.entity';
 import { TBOwnerPayout } from '@/entities/owner_payout.entity';
+/** A refund the guest has to complete with a bank account first. */
+const WAITING_FOR_ACCOUNT = {
+  bankBin: null,
+  bankName: '',
+  accountNumber: '',
+  accountHolder: '',
+  status: RefundStatus.NEEDS_BANK_INFO,
+  // Keeps it out of approve-all until the guest has entered an account.
+  needsReview: true,
+};
+
 @Injectable()
 export class BookingProcessService {
   private readonly logger = new Logger(BookingProcessService.name);
@@ -615,39 +628,101 @@ export class BookingProcessService {
     return response;
   }
 
+  /**
+   * Not the guest's fault: the whole deposit goes back and the owner gets no
+   * share. The guest enters the bank account afterwards (updateRefundAccount).
+   */
+  public async cancelByAdmin(
+    id: number,
+    adminId: number,
+    reason: string,
+    closeLinks = true,
+  ): Promise<CancelBookingResponseDto> {
+    const { response, unpaid } = await this.cancelLocked(
+      id,
+      adminId,
+      { reason },
+      true,
+    );
+    // The scheduler retries links that stay open, so a failure is not an error.
+    if (closeLinks)
+      for (const { id: paymentId, payosOrderCode } of unpaid)
+        if (payosOrderCode)
+          await this.closePaymentLink(paymentId, payosOrderCode, reason);
+    return response;
+  }
+
+  private assertMayCancel(
+    booking: TBBooking | null,
+    actorId: number,
+    byAdmin: boolean,
+  ): asserts booking is TBBooking {
+    if (!booking || (!byAdmin && booking.userId !== actorId))
+      throw new NotFoundException('Không tìm thấy đơn đặt phòng');
+    if (byAdmin) {
+      const allowed =
+        [
+          BookingStatus.CREATED,
+          BookingStatus.PENDING_PAYMENT,
+          BookingStatus.CONFIRMED,
+          BookingStatus.CHECKED_IN,
+        ].includes(booking.status) ||
+        (booking.status === BookingStatus.NO_SHOW &&
+          booking.noShowState !== NoShowState.CLOSED);
+      if (!allowed)
+        throw new ConflictException(
+          'Đơn đã hoàn tất, đã hủy hoặc đã chốt nên không hủy được',
+        );
+      return;
+    }
+    this.bookingService.validateBookingCanBeCancelled(booking.status);
+    if (stayEndOf(booking).getTime() <= Date.now())
+      throw new ConflictException(
+        'Đơn đã qua giờ trả phòng nên không hủy được',
+      );
+  }
+
   @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   private async cancelLocked(
     id: number,
-    userId: number,
-    payload: CancelBookingRequestDto,
+    actorId: number,
+    payload: Partial<CancelBookingRequestDto>,
+    byAdmin = false,
   ): Promise<{
     response: CancelBookingResponseDto;
     unpaid: TBPayment[];
   }> {
     const booking = await this.bookingService.lockBooking(id);
-    if (!booking || booking.userId !== userId)
-      throw new NotFoundException('Booking not found');
-    this.bookingService.validateBookingCanBeCancelled(booking.status);
+    this.assertMayCancel(booking, actorId, byAdmin);
     const attempts = await this.paymentService.findPayments({ bookingId: id });
     const paidPayment = attempts.find(
       ({ status }) => status === PaymentStatus.PAID,
     );
-    if (booking.status === BookingStatus.CONFIRMED && !paidPayment) {
+    if (!this.isAwaitingPayment(booking.status) && !paidPayment) {
       throw new BadRequestException('Không tìm thấy khoản cọc đã thanh toán');
     }
-    const refundPercentage = paidPayment
-      ? calculateRefundPercentage(
-          booking.startDate,
-          booking.bookingType === BookingType.HOURLY ? booking.startTime : null,
-        )
-      : 0;
+    const refundPercentage = !paidPayment
+      ? 0
+      : byAdmin
+        ? 100
+        : calculateRefundPercentage(
+            booking.startDate,
+            booking.bookingType === BookingType.HOURLY
+              ? booking.startTime
+              : null,
+          );
     const totalAmount = Number(paidPayment?.amount ?? 0);
     const refundAmount = Math.round((totalAmount * refundPercentage) / 100);
     const cancellationFee = totalAmount - refundAmount;
     const refundAccount =
-      refundPercentage > 0
-        ? this.bookingService.validateBankDetails(payload)
-        : null;
+      refundPercentage === 0
+        ? null
+        : byAdmin
+          ? WAITING_FOR_ACCOUNT
+          : {
+              ...this.bookingService.validateBankDetails(payload),
+              status: RefundStatus.PENDING,
+            };
     const unpaid = attempts.filter(
       ({ status }) => status === PaymentStatus.UNPAID,
     );
@@ -659,6 +734,15 @@ export class BookingProcessService {
     await this.bookingService.updateBookingStatus(
       booking.id,
       BookingStatus.CANCELLED,
+    );
+    await this.dataSource.manager.update(
+      TBBooking,
+      { id: booking.id },
+      {
+        cancelledBy: actorId,
+        cancelReason: payload.reason?.slice(0, 500) || null,
+        noShowState: null,
+      },
     );
     if (unpaid.length) {
       await this.paymentService.updatePaymentStatus(
@@ -687,17 +771,25 @@ export class BookingProcessService {
         refundPercentage,
         ...refundAccount,
         reason: payload.reason,
-        status: RefundStatus.PENDING,
+        ...(byAdmin ? { adminNote: payload.reason } : {}),
       });
     }
     const hasRefund = refundRequest !== null;
-    const items = await this.notificationWriter.bookingNotifications(
-      NotificationType.BOOKING_CANCELLED,
-      booking,
-      this.dataSource.manager,
-      hasRefund,
-    );
-    if (refundRequest) {
+    if (byAdmin)
+      await this.announceAdminCancellation(
+        booking,
+        payload.reason ?? '',
+        refundAmount,
+      );
+    const items = byAdmin
+      ? []
+      : await this.notificationWriter.bookingNotifications(
+          NotificationType.BOOKING_CANCELLED,
+          booking,
+          this.dataSource.manager,
+          hasRefund,
+        );
+    if (refundRequest && !byAdmin) {
       const refundId = refundRequest.id;
       const admins = await this.notificationWriter.activeAdminIds();
       items.push(
@@ -710,7 +802,8 @@ export class BookingProcessService {
         })),
       );
     }
-    await this.notificationWriter.stage(items, booking.userId);
+    if (items.length)
+      await this.notificationWriter.stage(items, booking.userId);
     await this.createOwnerPayout(booking, cancellationFee);
 
     return {
@@ -730,6 +823,57 @@ export class BookingProcessService {
             : 'Hủy đặt phòng thành công.',
       },
     };
+  }
+
+  private async announceAdminCancellation(
+    booking: TBBooking,
+    reason: string,
+    refundAmount: number,
+  ): Promise<void> {
+    const title = 'Đơn đặt phòng đã bị hủy';
+    const eventKey = `booking:${booking.id}:cancelled`;
+    const message =
+      `Quản trị viên đã hủy đơn ${booking.bookingCode}. Lý do: ${reason}.` +
+      (refundAmount
+        ? ` Bạn được hoàn lại toàn bộ ${refundAmount} VND tiền cọc. Vui lòng mở lịch sử đặt phòng và nhập tài khoản nhận tiền.`
+        : '');
+    await this.notificationWriter.stage(
+      [
+        {
+          userId: booking.userId,
+          type: refundAmount
+            ? NotificationType.REFUND_BANK_INFO_REQUIRED
+            : NotificationType.BOOKING_CANCELLED,
+          eventKey,
+          title,
+          message,
+        },
+      ],
+      booking.userId,
+    );
+    this.emails.stage({
+      userId: booking.userId,
+      subject: `[StayHub] ${title}`,
+      lines: [message],
+    });
+    const location = await this.dataSource.manager.findOne(TBLocation, {
+      select: { ownerId: true },
+      where: { id: booking.locationId },
+      withDeleted: true,
+    });
+    if (!location?.ownerId) return;
+    await this.notificationWriter.stage(
+      [
+        {
+          userId: location.ownerId,
+          type: NotificationType.BOOKING_CANCELLED,
+          eventKey,
+          title,
+          message: `Quản trị viên đã hủy đơn ${booking.bookingCode} và hoàn cọc cho khách. Lý do: ${reason}.`,
+        },
+      ],
+      location.ownerId,
+    );
   }
 
   /** Only while an admin asked for it: an approved transfer must not move. */
@@ -788,9 +932,10 @@ export class BookingProcessService {
   }
 
   /** Half of what the guest does not get back belongs to the owner. */
-  private async createOwnerPayout(
+  public async createOwnerPayout(
     booking: TBBooking,
     cancellationFee: number,
+    noShow = false,
   ): Promise<void> {
     const { ownerShare } = splitCancellationFee(cancellationFee);
     if (ownerShare <= 0) return;
@@ -817,9 +962,11 @@ export class BookingProcessService {
           userId: ownerId,
           type: NotificationType.OWNER_PAYOUT,
           eventKey: `payout:${payout.id}:created`,
-          title: 'Bạn được chia phí hủy phòng',
+          title: noShow
+            ? 'Bạn được chia tiền cọc khách không đến'
+            : 'Bạn được chia phí hủy phòng',
           message:
-            `Đơn ${booking.bookingCode} tại ${location.name} đã bị hủy. ` +
+            `Đơn ${booking.bookingCode} tại ${location.name} ${noShow ? 'đã chốt là khách không đến' : 'đã bị hủy'}. ` +
             `Bạn sẽ nhận ${ownerShare} VND.` +
             (hasAccount
               ? ''
