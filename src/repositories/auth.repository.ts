@@ -67,19 +67,22 @@ export class AuthRepository {
     );
   };
 
+  /** False when the account was verified in the meantime. */
   public updateUnverifiedUser = async (
     userId: number,
     profileId: number | undefined,
     password: string,
     profileData: Partial<TBUserProfile>,
-  ): Promise<void> => {
-    await this.user.update(
-      { id: userId },
-      { password, isEmailVerified: false },
+  ): Promise<boolean> => {
+    const { affected } = await this.user.update(
+      { id: userId, isEmailVerified: false },
+      { password },
     );
+    if (!affected) return false;
     if (profileId) {
       await this.userProfile.update({ id: profileId }, profileData);
     }
+    return true;
   };
 
   public markEmailVerified = async (email: string): Promise<void> => {

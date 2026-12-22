@@ -43,6 +43,16 @@ export class OtpService {
     await this.otpRepository.deleteOldOtps(email, purpose);
   }
 
+  /** Used codes count too: the account may be about to be marked verified. */
+  public async hasLiveCode(
+    email: string,
+    purpose: OtpPurpose,
+  ): Promise<boolean> {
+    return (
+      (await this.otpRepository.countRecentOtps(email, purpose, new Date())) > 0
+    );
+  }
+
   private async saveNewOtp(
     email: string,
     purpose: OtpPurpose,

@@ -38,6 +38,7 @@ import {
   getCheckInWindow,
   getDateRange,
   getTouchedDateStrings,
+  toVnDateString,
   resolveRequestedWindow,
 } from '@/utils/date.util';
 import { isOwnerInactive } from '@/utils/owner.util';
@@ -50,7 +51,13 @@ import { findRefundBank, getBankNameByBin } from '@/utils/vietqr-bank.util';
 import { getSupportZalo } from '@/utils/support.util';
 import { generateCode } from '@/utils/nanoID.util';
 import { signQrTicketToken, verifyQrTicketToken } from '@/utils/qr-ticket.util';
-import { DataSource, EntityManager, FindOptionsWhere } from 'typeorm';
+import {
+  DataSource,
+  EntityManager,
+  FindOptionsWhere,
+  In,
+  MoreThan,
+} from 'typeorm';
 import { TBLocation } from '@/entities/location/location.entity';
 import { TBLocationAddress } from '@/entities/location/location-address.entity';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
@@ -60,6 +67,8 @@ import { TBBooking } from '@/entities/booking.entity';
 import { NotificationWriter } from '@/services/notification-writer.service';
 import { NotificationType } from '@/assets/enum/notification.enum';
 import { NotificationResponseDto } from '@/dtos/notification.dto';
+
+const MAX_UNPAID_HOLDS = 3;
 
 @Injectable()
 export class BookingService {
@@ -146,11 +155,7 @@ export class BookingService {
     payload: CreateBookingRequestDto,
   ): Promise<CreateBookingResponseDto> {
     const window = resolveRequestedWindow(payload);
-    if (window.startTime.getTime() < Date.now()) {
-      throw new BadRequestException(
-        'Thời gian bắt đầu không được nằm trong quá khứ',
-      );
-    }
+    this.assertNotPast(window);
     let cacheKey: symbol | number | undefined;
     const result = await this.dataSource.manager
       .transaction('READ COMMITTED', async (manager) => {
@@ -179,6 +184,20 @@ export class BookingService {
           throw new NotFoundException('Địa điểm không tồn tại');
         if (location.ownerId === userId)
           throw new ForbiddenException('Không thể đặt địa điểm của chính mình');
+        // ponytail: only bookings of the same place wait for each other here, so
+        // parallel requests for other places can pass the cap; lock the user if
+        // that gets abused.
+        const unpaidHolds = await manager.count(TBBooking, {
+          where: {
+            userId,
+            status: In([BookingStatus.CREATED, BookingStatus.PENDING_PAYMENT]),
+            holdExpiresAt: MoreThan(new Date()),
+          },
+        });
+        if (unpaidHolds >= MAX_UNPAID_HOLDS)
+          throw new ConflictException(
+            `Bạn đang có ${MAX_UNPAID_HOLDS} đơn chờ thanh toán. Vui lòng thanh toán hoặc hủy bớt trước khi đặt thêm.`,
+          );
         const { unitPrice, durationUnits } = this.getPrice(window, location);
         const totalAmount = unitPrice * durationUnits * payload.roomNumber;
         if (!Number.isSafeInteger(totalAmount) || totalAmount > 2_147_483_647) {
@@ -284,19 +303,7 @@ export class BookingService {
     payload: GetAvailableRoomsRequestDto,
   ): Promise<GetAvailableRoomsResponseDto> {
     const window = resolveRequestedWindow(payload);
-    const now = new Date();
-
-    if (window.bookingType === BookingType.HOURLY) {
-      if (window.startTime.getTime() < now.getTime()) {
-        throw new BadRequestException(
-          'Thời gian bắt đầu không được nằm trong quá khứ',
-        );
-      }
-    } else if (formatDateString(window.startDate) < formatDateString(now)) {
-      throw new BadRequestException(
-        'Ngày bắt đầu không được nằm trong quá khứ',
-      );
-    }
+    this.assertNotPast(window);
 
     const location = await this.bookingRepository.findLocationForAvailability(
       payload.locationId,
@@ -326,6 +333,21 @@ export class BookingService {
       estimatedTotal,
       depositAmount,
     };
+  }
+
+  /** Tonight can still be booked after the usual check-in hour. */
+  private assertNotPast(window: ReturnType<typeof resolveRequestedWindow>) {
+    const now = new Date();
+    if (window.bookingType === BookingType.HOURLY) {
+      if (window.startTime < now)
+        throw new BadRequestException(
+          'Thời gian bắt đầu không được nằm trong quá khứ',
+        );
+    } else if (formatDateString(window.startDate) < toVnDateString(now)) {
+      throw new BadRequestException(
+        'Ngày bắt đầu không được nằm trong quá khứ',
+      );
+    }
   }
 
   private getPrice(
@@ -378,6 +400,7 @@ export class BookingService {
   public async updateBookingStatus(
     bookingId: number,
     status: BookingStatus,
+    /** Replaces what the customer wrote, so pass only the customer's text. */
     note?: string,
     manager?: EntityManager,
   ): Promise<void> {

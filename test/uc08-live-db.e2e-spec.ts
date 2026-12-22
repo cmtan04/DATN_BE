@@ -443,6 +443,9 @@ describeLive('UC-08 live MySQL reports, dashboards & CSV export', () => {
       `INSERT INTO tb_payment (userId, bookingId, payosOrderCode, amount, status, paidAt)
        SELECT 1, id, 10000 + id, 150, 1, checkedOutAt FROM tb_booking WHERE bookingCode LIKE 'BK08-BULK-%'`,
     );
+    // MySQL refreshes statistics some seconds after a bulk insert; until then it
+    // picks a plan it would not use on a live system.
+    await conn.query('ANALYZE TABLE tb_booking, tb_payment');
     for (const [token, url] of [
       [ownerToken, '/owner/dashboard'],
       [ownerToken, '/owner/reports/revenue'],

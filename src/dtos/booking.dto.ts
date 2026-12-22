@@ -160,7 +160,7 @@ export class CreateBookingRequestDto extends BookingTimeRangeDto {
 
   @ApiPropertyOptional({ description: 'Don vi tien te', example: 'vnd' })
   @IsOptional()
-  @IsString()
+  @IsIn(['vnd', 'VND'])
   currency?: string;
 }
 
@@ -203,9 +203,10 @@ export class ConfirmBookingResponseDto extends CreateBookingResponseDto {}
 
 export class CancelBookingRequestDto {
   @ApiProperty({ description: 'Mã đặt phòng', example: 'BK123456' })
-  @IsOptional()
+  @Trim()
   @IsString()
-  bookingCode?: string;
+  @IsNotEmpty()
+  bookingCode: string;
 
   @ApiProperty({
     description: 'Lý do hủy',

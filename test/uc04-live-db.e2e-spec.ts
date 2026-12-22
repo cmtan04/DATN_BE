@@ -16,7 +16,7 @@ import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import * as dotenv from 'dotenv';
 import { createConnection } from 'mysql2/promise';
-import { DataSource } from 'typeorm';
+import { DataSource, In } from 'typeorm';
 import {
   addTransactionalDataSource,
   initializeTransactionalContext,
@@ -346,7 +346,7 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
     const response = await request(url)
       .post('/transactions/checkout')
       .auth(token, { type: 'bearer' })
-      .send({ bookingCode: booking.bookingCode })
+      .send({ bookingCode: booking.bookingCode, note: '' })
       .expect(201);
     return response.body as CheckoutFixture;
   };
@@ -368,6 +368,18 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
       .post('/transactions/cancel-booking')
       .auth(token, { type: 'bearer' })
       .send({ bookingCode: booking.bookingCode, ...bank });
+
+  // The tests share one customer, who may hold only three unpaid bookings.
+  afterEach(async () => {
+    if (!app) return;
+    await db
+      .getRepository(TBBooking)
+      .update(
+        { status: In([BookingStatus.CREATED, BookingStatus.PENDING_PAYMENT]) },
+        { holdExpiresAt: new Date(Date.now() - 60_000) },
+      );
+    await app.get(BookingExpirationScheduler).handleExpiredBookings();
+  });
 
   it('serializes competing bookings at the DB lock and rejects self-booking', async () => {
     const body = hourly(120);
@@ -405,6 +417,7 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
     const payload = {
       locationId,
       roomNumber: 1,
+      note: 'Tầng cao',
       startDate: date.toISOString().slice(0, 10),
       endDate: new Date(date.getTime() + 86_400_000).toISOString().slice(0, 10),
     };
@@ -438,7 +451,7 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
     ]);
     expect(
       await db.getRepository(TBBooking).findOneBy({ id: booking.id }),
-    ).toMatchObject({ status: BookingStatus.CANCELLED });
+    ).toMatchObject({ status: BookingStatus.CANCELLED, note: 'Tầng cao' });
     expect(
       await db.getRepository(TBPayment).findOneBy({ id: payment.paymentId }),
     ).toMatchObject({ status: PaymentStatus.EXPIRED });
