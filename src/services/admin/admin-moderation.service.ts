@@ -322,12 +322,13 @@ export class AdminModerationService {
       { status: completed ? PaymentStatus.REFUNDED : PaymentStatus.PAID },
     );
 
+    const zalo = getSupportZalo();
     const title = completed
       ? 'Yêu cầu hoàn tiền đã hoàn tất'
       : 'Yêu cầu hoàn tiền bị từ chối';
     const message = completed
       ? `Yêu cầu hoàn tiền #${refund.id} (${refund.refundAmount} VND) đã được chuyển khoản.${dto.adminNote ? ` Ghi chú: ${dto.adminNote}` : ''}`
-      : `Yêu cầu hoàn tiền #${refund.id} đã bị từ chối. Lý do: ${dto.adminNote}`;
+      : `Yêu cầu hoàn tiền #${refund.id} đã bị từ chối. Lý do: ${dto.adminNote}${zalo ? `. Nếu cần hỗ trợ, vui lòng liên hệ quản trị viên qua Zalo: ${zalo}` : ''}`;
     await this.notifications.stage(
       [
         {
@@ -340,16 +341,10 @@ export class AdminModerationService {
       ],
       refund.userId,
     );
-    const zalo = getSupportZalo();
     this.emails.stage({
       userId: refund.userId,
       subject: `[StayHub] ${title}`,
-      lines: [
-        message,
-        ...(!completed && zalo
-          ? [`Nếu cần hỗ trợ, vui lòng liên hệ quản trị viên qua Zalo: ${zalo}`]
-          : []),
-      ],
+      lines: [message],
     });
 
     return saved;

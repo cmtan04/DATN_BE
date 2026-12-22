@@ -707,10 +707,8 @@ export class BookingService {
         );
       }
 
-      if (booking.status === BookingStatus.COMPLETED) {
-        throw new ConflictException('Đơn đặt phòng đã hoàn tất trước đó');
-      }
       if (booking.status !== BookingStatus.CHECKED_IN) {
+        this.assertNotProcessed(booking);
         throw new BadRequestException(
           'Chỉ có thể xác nhận trả phòng cho đơn đã check-in',
         );

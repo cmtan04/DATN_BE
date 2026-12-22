@@ -89,6 +89,15 @@ describe('AdminModerationService refunds', () => {
     expect(email.userId).toBe(8);
     expect(email.lines.join()).toContain('Sai tài khoản');
     expect(email.lines.join()).toContain('0900000000');
+    // The second argument is what makes it a push, not only an in-app notice.
+    expect(notifications.stage).toHaveBeenLastCalledWith(
+      [
+        expect.objectContaining({
+          message: expect.stringContaining('0900000000') as string,
+        }),
+      ],
+      8,
+    );
     delete process.env.SUPPORT_ZALO;
   });
 

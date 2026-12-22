@@ -13,6 +13,7 @@ import { DataSource } from 'typeorm';
 import { initializeTransactionalContext } from 'typeorm-transactional';
 import { JwtService } from '@nestjs/jwt';
 import { BookingStatus, PaymentStatus } from '@/assets/enum/payment.enum';
+import { NotificationWriter } from '@/services/notification-writer.service';
 import { MailService } from '@/services/mail.service';
 import type { PayoutService } from '@/services/payout.service';
 
@@ -336,7 +337,15 @@ describeLive('UC-11 live MySQL owner payouts', () => {
         ...payload,
         transferReference: reference,
       });
+    const stage = jest.spyOn(
+      app.get(NotificationWriter, { strict: false }),
+      'stage',
+    );
     const done = await Promise.all([confirm(), confirm(), confirm()]);
+    expect(stage.mock.calls.map(([, recipient]) => recipient)).toEqual([
+      ownerId,
+    ]);
+    stage.mockRestore();
     expect(done.map(({ status }) => status)).toEqual([200, 200, 200]);
     await confirm('FT-OTHER').expect(409);
     await call(adminIds[winner], 'post', `/admin/payouts/${id}/claim`).expect(

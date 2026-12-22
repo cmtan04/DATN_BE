@@ -10,6 +10,7 @@ import { Test } from '@nestjs/testing';
 import { createConnection, type Connection } from 'mysql2/promise';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
+import { NotificationWriter } from '@/services/notification-writer.service';
 import { initializeTransactionalContext } from 'typeorm-transactional';
 import { BookingStatus } from '@/assets/enum/payment.enum';
 import { signQrTicketToken } from '@/utils/qr-ticket.util';
@@ -317,6 +318,11 @@ describeLive('UC-05 live MySQL migrations & HTTP flow', () => {
         .map(({ status }) => status)
         .sort();
 
+    // The second argument is what makes it a push, not only an in-app notice.
+    const publish = jest.spyOn(
+      app.get(NotificationWriter, { strict: false }),
+      'publish',
+    );
     await post('complete').expect(400);
     expect(await twice('check-in')).toEqual([200, 409]);
     const again = await post('check-in').expect(409);
@@ -327,6 +333,12 @@ describeLive('UC-05 live MySQL migrations & HTTP flow', () => {
     expect(await guestNotices('BOOKING_COMPLETED', id)).toHaveLength(0);
 
     expect(await twice('complete')).toEqual([200, 409]);
+    const pushedTo = publish.mock.calls.map(([, recipient]) => recipient);
+    expect(pushedTo).toEqual([customerId, customerId]);
+    const completedAgain = await post('complete').expect(409);
+    expect(
+      (completedAgain.body as { processedAt: string }).processedAt,
+    ).toEqual(expect.any(String));
     const done = await guestNotices('BOOKING_COMPLETED', id);
     expect(done).toHaveLength(1);
     expect(done[0].userId).toBe(customerId);
