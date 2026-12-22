@@ -28,6 +28,15 @@ export class AdminUpdateLocationStatusDto {
   @IsString()
   @MaxLength(500)
   lockReason?: string;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'When locking: cancel upcoming bookings and refund them in full',
+  })
+  @IsOptional()
+  @IsBoolean()
+  cancelBookings?: boolean;
 }
 
 export class AdminLocationTypeDto {

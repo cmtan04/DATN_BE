@@ -17,6 +17,7 @@ import { Role } from '@/common/decorators/role.decorator';
 import { Audience } from '@/common/decorators/audience.decorator';
 import { User } from '@/common/decorators/user.decorator';
 import { BankTransferService } from '@/services/bank-transfer.service';
+import { AdminBookingService } from '@/services/admin/admin-booking.service';
 import { AdminModerationService } from '@/services/admin/admin-moderation.service';
 import {
   AdminLocationTypeDto,
@@ -39,16 +40,19 @@ export class AdminModerationController {
   constructor(
     private readonly moderationService: AdminModerationService,
     private readonly transfers: BankTransferService,
+    private readonly bookings: AdminBookingService,
   ) {}
 
   @Patch('locations/:id/status')
   public async updateLocationStatus(
     @Param('id', ParseIntPipe) locationId: number,
+    @User('id') adminId: number,
     @Body() payload: AdminUpdateLocationStatusDto,
   ) {
-    return await this.moderationService.updateLocationStatus(
+    return await this.bookings.updateLocationStatus(
       locationId,
       payload,
+      adminId,
     );
   }
 
