@@ -12,6 +12,7 @@ import { NotificationType } from '@/assets/enum/notification.enum';
 import {
   BankTransferKind,
   BankTransferStatus,
+  BookingStatus,
   PayoutStatus,
 } from '@/assets/enum/payment.enum';
 import {
@@ -40,6 +41,10 @@ import {
   maskAccount as mask,
   mayActFor,
 } from '@/utils/bank-transfer.util';
+import {
+  noShowBookingIds,
+  ownerNoShowStats,
+} from '@/utils/booking-closure.util';
 import { isDuplicateKey } from '@/utils/db-error.util';
 import { getBankNameByBin } from '@/utils/vietqr-bank.util';
 
@@ -335,13 +340,18 @@ export class PayoutService {
         'Mã giao dịch này đã được dùng cho một khoản khác',
       );
     }
+    const noShow = await noShowBookingIds(this.dataSource.manager, [
+      payout.bookingId,
+    ]);
     await this.notifications.stage(
       [
         {
           userId: payout.ownerId,
           type: NotificationType.OWNER_PAYOUT,
           eventKey: `payout:${payout.id}:paid`,
-          title: 'Đã chuyển phần phí hủy của bạn',
+          title: noShow.size
+            ? 'Đã chuyển phần cọc khách không đến của bạn'
+            : 'Đã chuyển phần phí hủy của bạn',
           message:
             `${payout.amount} VND đã được chuyển tới ` +
             `${getBankNameByBin(payout.bankBin ?? undefined)} ${mask(payout.accountNumber ?? '')}. ` +
@@ -569,7 +579,13 @@ export class PayoutService {
       take: limit,
     });
     const bookings = await manager.find(TBBooking, {
-      select: { id: true, bookingCode: true, locationId: true },
+      select: {
+        id: true,
+        bookingCode: true,
+        locationId: true,
+        status: true,
+        arrivalNote: true,
+      },
       where: { id: In(payouts.map(({ bookingId }) => bookingId)) },
       withDeleted: true,
     });
@@ -583,6 +599,7 @@ export class PayoutService {
       where: { ownerId: In(ownerIds) },
     });
     const owners = await this.findNames(ownerIds);
+    const stats = ownerId ? null : await ownerNoShowStats(manager, ownerIds);
     const transfers = await latestTransfers(
       manager,
       BankTransferKind.OWNER_PAYOUT,
@@ -600,6 +617,9 @@ export class PayoutService {
           account:
             accounts.find((row) => row.ownerId === payout.ownerId) ?? null,
           owner: owners.get(payout.ownerId) ?? null,
+          noShow: booking?.status === BookingStatus.NO_SHOW,
+          guestReplied: Boolean(booking?.arrivalNote),
+          stats: stats?.get(payout.ownerId),
           transfer: transfers.get(payout.id),
         };
       }),
@@ -618,6 +638,9 @@ export class PayoutService {
     account,
     owner,
     transfer,
+    noShow,
+    guestReplied,
+    stats,
   }: Awaited<ReturnType<PayoutService['findPayouts']>>['rows'][number]) {
     // The account fixed for this payout, else the one it would go to now.
     const bank = payout.accountNumber ? payout : account;
@@ -627,6 +650,10 @@ export class PayoutService {
       ownerId: payout.ownerId,
       ownerName: owner?.name ?? null,
       ownerEmail: owner?.email ?? null,
+      source: noShow ? 'NO_SHOW' : 'CANCELLATION',
+      ...(noShow ? { guestReplied } : {}),
+      ownerReportedNoShowCount: stats?.reportedNoShowCount ?? 0,
+      ownerFinishedCount: stats?.finishedCount ?? 0,
       amount: payout.amount,
       status: payout.status,
       hasBankAccount: account !== null,

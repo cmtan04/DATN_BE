@@ -560,6 +560,10 @@ export class BookingRepository {
         'booking.roomNumber as roomNumber',
         'booking.note as note',
         'booking.status as status',
+        'booking.cancelledBy as cancelledBy',
+        'booking.cancelReason as cancelReason',
+        'booking.noShowState as noShowState',
+        'booking.noShowAt as noShowAt',
         'booking.totalAmount as totalAmount',
         'booking.currency as currency',
         'booking.createdAt as createdAt',
@@ -600,6 +604,7 @@ export class BookingRepository {
         confirmedCount: count(BookingStatus.CONFIRMED),
         completedCount: count(BookingStatus.COMPLETED),
         cancelledCount: count(BookingStatus.CANCELLED),
+        noShowCount: count(BookingStatus.NO_SHOW),
       },
     };
   }

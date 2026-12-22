@@ -32,7 +32,7 @@ export class GetOwnerBookingsQueryDto {
   @Type(() => Number)
   @IsInt()
   @Min(0)
-  @Max(5)
+  @Max(6)
   status?: number;
 
   @ApiPropertyOptional({ enum: ['HOURLY', 'NIGHTLY'] })

@@ -1,6 +1,7 @@
 import {
   BookingStatus,
   BookingType,
+  NoShowState,
   PaymentStatus,
   RefundStatus,
 } from '@/assets/enum/payment.enum';
@@ -363,6 +364,10 @@ export interface RawBookingData {
   refundStatus: RefundStatus | null;
   refundAmount: number | null;
   refundAdminNote: string | null;
+  cancelledBy: number | null;
+  cancelReason: string | null;
+  noShowState: NoShowState | null;
+  noShowAt: Date | null;
   id: number;
   bookingCode: string;
   bookingType: BookingType;
@@ -409,6 +414,20 @@ export class LocationSummaryDto {
 }
 
 export class UserBookingItemDto {
+  @ApiProperty({ description: 'false when the customer cancelled' })
+  cancelledByAdmin: boolean;
+  @ApiProperty({ nullable: true, type: String })
+  cancelReason: string | null;
+  @ApiProperty({ enum: NoShowState, nullable: true })
+  noShowState: NoShowState | null;
+  @ApiProperty({
+    nullable: true,
+    type: Date,
+    description: 'Answer before this with POST /booking/:code/arrival-claim',
+  })
+  guestDeadline: Date | null;
+  @ApiProperty()
+  canClaimArrival: boolean;
   @ApiProperty({ nullable: true, type: Date })
   holdExpiresAt: Date | null;
   @ApiProperty({ enum: PaymentStatus, nullable: true })
@@ -492,6 +511,8 @@ export class GetUserBookingsSummaryDto {
   completedCount: number;
   @ApiProperty()
   cancelledCount: number;
+  @ApiProperty()
+  noShowCount: number;
 }
 
 export class GetUserBookingsResponseDto {

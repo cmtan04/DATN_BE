@@ -196,6 +196,13 @@ export function toVnDateString(date: Date): string {
     .slice(0, 10);
 }
 
+export const formatVnTime = (date: Date): string =>
+  date.toLocaleString('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    dateStyle: 'short',
+    timeStyle: 'short',
+  });
+
 export function vnMidnight(day: string): Date {
   return new Date(`${day}T00:00:00+07:00`);
 }

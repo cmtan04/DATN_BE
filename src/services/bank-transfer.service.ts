@@ -44,6 +44,7 @@ import {
   maskAccount,
   type TransferTarget,
 } from '@/utils/bank-transfer.util';
+import { noShowBookingIds } from '@/utils/booking-closure.util';
 import { isDuplicateKey } from '@/utils/db-error.util';
 import { findRefundBank, getBankNameByBin } from '@/utils/vietqr-bank.util';
 
@@ -61,7 +62,8 @@ type SkipReason =
   | 'BANK_UNKNOWN'
   | 'BANK_UNSUPPORTED'
   | 'ACCOUNT_INVALID'
-  | 'NO_BANK_ACCOUNT';
+  | 'NO_BANK_ACCOUNT'
+  | 'NO_SHOW_REVIEW';
 type Ready = TransferTarget & { bankBin: string };
 
 const isReady = (target: TransferTarget): target is Ready =>
@@ -282,7 +284,10 @@ export class BankTransferService {
           .filter(({ reason }) => !reason)
           .map(({ target }) => target)
           .filter(isReady)
-      : await this.payoutTargets(sources as TBOwnerPayout[], true);
+      : await this.payoutTargets(
+          (await this.splitPayouts(sources as TBOwnerPayout[])).normal,
+          true,
+        );
     // Both enums use the same text for "waiting for approval".
     const waiting = sources.every(
       ({ status }) => String(status) === String(RefundStatus.PENDING),
@@ -441,6 +446,7 @@ export class BankTransferService {
   }
 
   private async send(row: TBBankTransfer): Promise<void> {
+    const label = await this.labelOf(row);
     // Committed before the call, and only one process can win it.
     const sentAt = new Date();
     const sendCount = row.sendCount + 1;
@@ -455,7 +461,6 @@ export class BankTransferService {
       { status: SENDING, sendCount, sentAt, channel: this.gateway.channel },
     );
     if (!affected) return;
-    const label = row.kind === BankTransferKind.REFUND ? 'HOAN COC' : 'PHI HUY';
     try {
       const result = await this.gateway.create({
         referenceId: row.referenceId,
@@ -765,9 +770,12 @@ export class BankTransferService {
         where: { status: PayoutStatus.PENDING },
         order,
       });
-      ready.push(...(await this.payoutTargets(rows, false)));
+      const { normal, noShow } = await this.splitPayouts(rows);
+      for (const { id } of noShow)
+        skipped.push({ id, reason: 'NO_SHOW_REVIEW' });
+      ready.push(...(await this.payoutTargets(normal, false)));
       const ids = new Set(ready.map(({ id }) => id));
-      for (const { id } of rows)
+      for (const { id } of normal)
         if (!ids.has(id)) skipped.push({ id, reason: 'NO_BANK_ACCOUNT' });
     }
     return { ready, skipped };
@@ -781,6 +789,27 @@ export class BankTransferService {
     if (!ACCOUNT_NUMBER.test(target.accountNumber))
       return { target, reason: 'ACCOUNT_INVALID' };
     return { target, reason: findRefundBank(refund).problem };
+  }
+
+  /** An admin has to look at every no-show payout on its own. */
+  private async splitPayouts(rows: TBOwnerPayout[]) {
+    const ids = await noShowBookingIds(
+      this.dataSource.manager,
+      rows.map(({ bookingId }) => bookingId),
+    );
+    return {
+      normal: rows.filter(({ bookingId }) => !ids.has(bookingId)),
+      noShow: rows.filter(({ bookingId }) => ids.has(bookingId)),
+    };
+  }
+
+  private async labelOf(row: TBBankTransfer): Promise<string> {
+    if (row.kind === BankTransferKind.REFUND) return 'HOAN COC';
+    const payouts = await this.dataSource.manager.findBy(TBOwnerPayout, {
+      id: row.sourceId,
+    });
+    const { noShow } = await this.splitPayouts(payouts);
+    return noShow.length ? 'KHONG DEN' : 'PHI HUY';
   }
 
   /** Payouts whose owner has no account are left out. */

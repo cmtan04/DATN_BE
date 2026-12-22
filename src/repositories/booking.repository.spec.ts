@@ -43,6 +43,7 @@ it.each([BookingStatus.CREATED, BookingStatus.PENDING_PAYMENT])(
       confirmedCount: 1,
       completedCount: 0,
       cancelledCount: 0,
+      noShowCount: 0,
     });
     expect(result.data[0]).toMatchObject({
       holdExpiresAt: null,
