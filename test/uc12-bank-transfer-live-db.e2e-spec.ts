@@ -903,6 +903,7 @@ describeLive('UC-12 live MySQL automatic transfers', () => {
     await until(
       async () => (await transfersOf(running.id))[0]?.status === 'SENDING',
     );
+    await ds.undoLastMigration(); // booking-closure
     await ds.undoLastMigration(); // lowercase-user-email
     await expect(ds.undoLastMigration()).rejects.toThrow('still running');
     await conn.query("UPDATE tb_bank_transfer SET status = 'FAILED'");

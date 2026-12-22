@@ -699,9 +699,13 @@ describeLive('Backend review round 2 live MySQL regressions', () => {
       password: process.env.DB_PASSWORD,
       database: schema,
       synchronize: false,
-      migrations: ['dist/migrations/*lowercase-user-email.js'],
+      migrations: [
+        'dist/migrations/*lowercase-user-email.js',
+        'dist/migrations/*booking-closure.js',
+      ],
     }).initialize();
     try {
+      await lowercase.undoLastMigration(); // booking-closure
       await lowercase.undoLastMigration();
       await conn.query(
         'ALTER TABLE tb_user_default MODIFY email varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL',
@@ -763,6 +767,7 @@ describeLive('Backend review round 2 live MySQL regressions', () => {
       // Everything from the tested migration on, so undo can reach it.
       migrations: [
         'dist/migrations/*unique-user-email.js',
+        'dist/migrations/*booking-closure.js',
         'dist/migrations/*bank-transfer.js',
         'dist/migrations/*lowercase-user-email.js',
       ],
@@ -776,6 +781,7 @@ describeLive('Backend review round 2 live MySQL regressions', () => {
       ).length;
     try {
       expect(await indexes()).toBe(2);
+      await ds.undoLastMigration(); // booking-closure
       await ds.undoLastMigration(); // lowercase-user-email
       await ds.undoLastMigration(); // bank-transfer
       await ds.undoLastMigration();

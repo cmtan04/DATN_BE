@@ -79,7 +79,7 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
         'updatedAt timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP, deletedAt timestamp NULL, ' +
         'userId int NOT NULL, locationId int NOT NULL, bookingCode varchar(32) NOT NULL, ' +
         'bookingType varchar(16) NOT NULL, startDate date NOT NULL, endDate date NOT NULL, ' +
-        'startTime datetime NULL, endTime datetime NULL, holdExpiresAt datetime NULL, qrTicketToken varchar(512) NULL, checkedInAt datetime NULL, checkedOutAt datetime NULL, cancelledAt datetime NULL, quotedDepositAmount int NULL, roomNumber int NOT NULL, note text NULL, ' +
+        'startTime datetime NULL, endTime datetime NULL, holdExpiresAt datetime NULL, qrTicketToken varchar(512) NULL, checkedInAt datetime NULL, checkedOutAt datetime NULL, cancelledAt datetime NULL, cancelledBy int NULL, cancelReason varchar(500) NULL, noShowState varchar(16) NULL, noShowAt datetime NULL, noShowBy int NULL, arrivalNote varchar(500) NULL, noShowDecidedBy int NULL, noShowDecisionNote varchar(500) NULL, quotedDepositAmount int NULL, roomNumber int NOT NULL, note text NULL, ' +
         'status int NOT NULL, totalAmount int NOT NULL, currency varchar(3) NOT NULL) ENGINE=InnoDB',
     );
   });

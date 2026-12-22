@@ -44,7 +44,7 @@ const toCsv = (
 };
 
 /** Payments whose money really reached the platform. */
-const SETTLED = [
+export const SETTLED = [
   PaymentStatus.PAID,
   PaymentStatus.REFUND_PENDING,
   PaymentStatus.REFUNDED,
@@ -68,6 +68,7 @@ const STATUS_NAMES = {
   [BookingStatus.CANCELLED]: 'cancelled',
   [BookingStatus.COMPLETED]: 'completed',
   [BookingStatus.CHECKED_IN]: 'checked_in',
+  [BookingStatus.NO_SHOW]: 'no_show',
 } as const;
 
 interface MoneyRow {
@@ -254,6 +255,8 @@ export class ReportService {
             BookingStatus.CONFIRMED,
             BookingStatus.CHECKED_IN,
             BookingStatus.COMPLETED,
+            // The room was kept for the guest all the same.
+            BookingStatus.NO_SHOW,
           ]),
         })
         // An hourly startDate may be one day off, hence the extra day.

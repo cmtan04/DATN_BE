@@ -10,6 +10,15 @@ export enum BookingStatus {
   CANCELLED = 3,
   COMPLETED = 4,
   CHECKED_IN = 5,
+  /** The guest never came; see NoShowState for how far this is settled. */
+  NO_SHOW = 6,
+}
+
+export enum NoShowState {
+  /** The guest may still say they did come. */
+  WAITING_GUEST = 'WAITING_GUEST',
+  DISPUTED = 'DISPUTED',
+  CLOSED = 'CLOSED',
 }
 
 export enum PaymentStatus {
