@@ -20,6 +20,8 @@
 
 Bản vá bảo mật và thanh toán ngày 2026-12-22 cho UC-01, UC-04 và UC-10: xem [bàn giao](task.md#vá-bảo-mật-và-thanh-toán--2026-12-22).
 
+Hoàn cọc và chi phí hủy tự động sau khi Quản trị viên duyệt (UC-10.4, UC-04): xem [bàn giao](task.md#chuyển-tiền-tự-động-sau-khi-duyệt--2026-12-22).
+
 Khớp SRS và chi trả phí hủy ngày 2026-12-22 cho UC-04.3, 05.2, 05.3, 07.3, 08 và 10.4: xem [bàn giao](task.md#khớp-srs-và-chi-trả-phí-hủy--2026-12-22).
 
 ---

@@ -1,4 +1,7 @@
-import { BankTransferKind, BankTransferStatus } from '@/assets/enum/payment.enum';
+import {
+  BankTransferKind,
+  BankTransferStatus,
+} from '@/assets/enum/payment.enum';
 import { Column, Entity, Index } from 'typeorm';
 import { BaseEntity } from './base.entity';
 

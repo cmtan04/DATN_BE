@@ -6,6 +6,7 @@ import { BookingProcessService } from '@/services/bookingProcess.service';
 import { BookingService } from '@/services/booking.service';
 import { PaymentService } from '@/services/payment.service';
 import { UserService } from '@/services/user.service';
+import { TransactionEmailService } from '@/services/transaction-email.service';
 import { NotificationWriter } from '@/services/notification-writer.service';
 jest.mock('@/utils/nanoID.util', () => ({
   generateCode: () => randomUUID().slice(0, 16),
@@ -546,7 +547,7 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
       const bank = percentage
         ? {
             bankName: 'Fixture Bank',
-            accountNumber: '12345',
+            accountNumber: '1234567',
             accountHolder: 'Test',
           }
         : {};
@@ -686,7 +687,7 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
           qrCode: 'stale',
           bankName: 'Fixture Bank',
           accountName: 'Fixture',
-          accountNumber: '12345',
+          accountNumber: '1234567',
           ammount: input.amount,
           description: input.description,
           expiredAt: input.expiredAt,
@@ -715,6 +716,7 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
         app!.get(EventEmitter2),
         app!.get(HoldSlotCacheService),
         app!.get(ConfigService),
+        app!.get(TransactionEmailService, { strict: false }),
       );
       const replacement = await replica.createCheckout(old.userId, {
         bookingCode: booking.bookingCode,

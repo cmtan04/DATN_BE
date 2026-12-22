@@ -249,13 +249,33 @@ describeLive('UC-10 live MySQL admin moderation & refunds', () => {
       .expect(200);
     expect((refundsRes.body as { data: unknown[] }).data).toHaveLength(1);
 
+    const send = (action: string, body: object) =>
+      request(app.getHttpServer())
+        .post(`/admin/refunds/${refundId}/${action}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send(body);
+    // Paying by hand starts with a hold, so nobody can approve it meanwhile.
+    await request(app.getHttpServer())
+      .patch(`/admin/refunds/${refundId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: 'COMPLETED', transferReference: 'FT-10' })
+      .expect(409);
+    await send('manual-claim', {}).expect(200);
+    await send('manual-release', {}).expect(400);
+    await send('manual-release', { notTransferred: true }).expect(200);
+    await send('manual-claim', {}).expect(200);
+
     // Concurrent clicks: exactly one decision wins.
     const decisions = await Promise.all(
       Array.from({ length: 8 }, () =>
         request(app.getHttpServer())
           .patch(`/admin/refunds/${refundId}`)
           .set('Authorization', `Bearer ${adminToken}`)
-          .send({ status: 'COMPLETED', adminNote: 'Transferred' }),
+          .send({
+            status: 'COMPLETED',
+            adminNote: 'Transferred',
+            transferReference: 'FT-10',
+          }),
       ),
     );
     expect(decisions.map(({ status }) => status).sort()).toEqual([
@@ -269,6 +289,7 @@ describeLive('UC-10 live MySQL admin moderation & refunds', () => {
       data: [
         {
           adminNote: 'Transferred',
+          transferReference: 'FT-10',
           processedBy: adminId,
           processedAt: expect.any(String) as string,
         },

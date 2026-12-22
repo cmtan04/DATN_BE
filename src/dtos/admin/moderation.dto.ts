@@ -1,7 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  Equals,
   IsBoolean,
+  IsEnum,
   IsIn,
   IsInt,
   IsNotEmpty,
@@ -10,7 +12,9 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
+import { RefundStatus } from '@/assets/enum/payment.enum';
 import { Trim } from '@/common/validators/validators';
 
 export class AdminUpdateLocationStatusDto {
@@ -141,18 +145,42 @@ export class AdminRefundsQueryDto {
   @Max(100)
   limit?: number = 10;
 
-  @ApiPropertyOptional({
-    enum: ['PENDING', 'COMPLETED', 'REJECTED', 'CANCELLED'],
-  })
+  @ApiPropertyOptional({ enum: RefundStatus })
   @IsOptional()
-  @IsIn(['PENDING', 'COMPLETED', 'REJECTED', 'CANCELLED'])
-  status?: 'PENDING' | 'COMPLETED' | 'REJECTED' | 'CANCELLED';
+  @IsEnum(RefundStatus)
+  status?: RefundStatus;
+}
+
+export class RequestBankUpdateDto {
+  @ApiProperty({ description: 'Shown to the guest' })
+  @Trim()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(500)
+  reason: string;
+}
+
+export class ReleaseManualRefundDto {
+  @ApiProperty({
+    enum: [true],
+    description: 'Explicit statement that no money was sent',
+  })
+  @Equals(true, { message: 'Vui lòng xác nhận tiền chưa được chuyển' })
+  notTransferred: true;
 }
 
 export class AdminUpdateRefundDto {
   @ApiProperty({ enum: ['COMPLETED', 'REJECTED'] })
   @IsIn(['COMPLETED', 'REJECTED'])
   status: 'COMPLETED' | 'REJECTED';
+
+  @ApiPropertyOptional({ description: 'Required when status is COMPLETED' })
+  @ValidateIf(({ status }: AdminUpdateRefundDto) => status === 'COMPLETED')
+  @Trim()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  transferReference?: string;
 
   @ApiPropertyOptional()
   @IsOptional()

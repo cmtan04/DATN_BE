@@ -40,6 +40,8 @@ import {
   resolveBookingWindow,
 } from '@/utils/date.util';
 import { isOwnerInactive } from '@/utils/owner.util';
+import { ACCOUNT_NUMBER, cleanAccount } from '@/utils/bank-transfer.util';
+import { findRefundBank, getBankNameByBin } from '@/utils/vietqr-bank.util';
 import { getSupportZalo } from '@/utils/support.util';
 import { generateCode } from '@/utils/nanoID.util';
 import { signQrTicketToken, verifyQrTicketToken } from '@/utils/qr-ticket.util';
@@ -53,6 +55,12 @@ import { TBBooking } from '@/entities/booking.entity';
 import { NotificationWriter } from '@/services/notification-writer.service';
 import { NotificationType } from '@/assets/enum/notification.enum';
 import { NotificationResponseDto } from '@/dtos/notification.dto';
+
+/** Guests only need to know the money is on its way, not how. */
+const guestRefundStatus = (status?: RefundStatus | null) =>
+  status === RefundStatus.FAILED || status === RefundStatus.MANUAL
+    ? RefundStatus.PROCESSING
+    : (status ?? null);
 
 @Injectable()
 export class BookingService {
@@ -92,7 +100,11 @@ export class BookingService {
         paymentStatus: b.paymentStatus ?? null,
         depositAmount: b.depositAmount == null ? null : Number(b.depositAmount),
         paidAt: b.paidAt ?? null,
-        refundStatus: b.refundStatus ?? null,
+        refundStatus: guestRefundStatus(b.refundStatus),
+        refundBankUpdateReason:
+          b.refundStatus === RefundStatus.NEEDS_BANK_INFO
+            ? (b.refundAdminNote ?? null)
+            : null,
         refundAmount: b.refundAmount == null ? null : Number(b.refundAmount),
         ...(b.refundStatus === RefundStatus.REJECTED
           ? {
@@ -448,15 +460,35 @@ export class BookingService {
     }
   }
 
-  /**
-   * Validate thông tin ngân hàng cho hoàn tiền.
-   */
-  public validateBankDetails(payload: CancelBookingRequestDto): void {
-    if (!payload.bankName || !payload.accountNumber || !payload.accountHolder) {
+  /** Checks the account that receives a refund and returns what to store. */
+  public validateBankDetails(
+    payload: Pick<
+      CancelBookingRequestDto,
+      'bankBin' | 'bankName' | 'accountNumber' | 'accountHolder'
+    >,
+  ) {
+    const bankName = payload.bankBin
+      ? getBankNameByBin(payload.bankBin)
+      : payload.bankName?.trim();
+    const accountHolder = payload.accountHolder?.trim();
+    if (!bankName || !payload.accountNumber || !accountHolder) {
       throw new BadRequestException(
-        'Vui lòng cung cấp đầy đủ thông tin ngân hàng (bankName, accountNumber, accountHolder) để nhận tiền hoàn.',
+        'Vui lòng cung cấp đầy đủ thông tin ngân hàng (bankBin hoặc bankName, accountNumber, accountHolder) để nhận tiền hoàn.',
       );
     }
+    const accountNumber = cleanAccount(payload.accountNumber);
+    if (!ACCOUNT_NUMBER.test(accountNumber))
+      throw new BadRequestException(
+        'Số tài khoản phải gồm 6 đến 19 chữ số hoặc chữ cái',
+      );
+    return {
+      // Null when the typed name is not recognised: the admin then picks one.
+      bankBin:
+        findRefundBank({ bankBin: payload.bankBin, bankName }).bin ?? null,
+      bankName,
+      accountNumber,
+      accountHolder,
+    };
   }
 
   /**

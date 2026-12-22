@@ -5,6 +5,7 @@ import {
   HttpCode,
   ParseIntPipe,
   Post,
+  Put,
   Query,
   Sse,
 } from '@nestjs/common';
@@ -17,8 +18,10 @@ import {
   CheckoutPaymentResponseDto,
   CancelBookingRequestDto,
   CancelBookingResponseDto,
+  UpdateRefundAccountDto,
 } from '@/dtos/booking-process.dto';
 import { BookingProcessService } from '@/services/bookingProcess.service';
+import { CredentialThrottle } from '@/common/throttle.config';
 import { User } from '@/common/decorators/user.decorator';
 import { Audience } from '@/common/decorators/audience.decorator';
 import { Public } from '@/common/decorators/public.decorator';
@@ -98,6 +101,26 @@ export class BookingProcessController {
     @Body() payload: CancelBookingRequestDto,
   ): Promise<CancelBookingResponseDto> {
     return await this.bookingProcessService.cancelBooking(payload, userId);
+  }
+
+  @Put('refund-account')
+  @Audience('client')
+  @CredentialThrottle()
+  @ApiOperation({
+    summary: 'Correct the refund account after an administrator asked for it',
+  })
+  @ApiResponse({ status: 200, description: 'Refund waits for approval again' })
+  @ApiResponse({ status: 400, description: 'Bank account is not valid' })
+  @ApiResponse({ status: 404, description: 'No refund for this customer' })
+  @ApiResponse({ status: 409, description: 'No correction was requested' })
+  public async updateRefundAccount(
+    @User('id') userId: number,
+    @Body() payload: UpdateRefundAccountDto,
+  ) {
+    return await this.bookingProcessService.updateRefundAccount(
+      userId,
+      payload,
+    );
   }
 
   @Public()

@@ -341,4 +341,60 @@ it('maps nullable joined fields, preserving payment status zero', async () => {
     refundAmount: 7500,
   });
   expect(result.summary.pendingCount).toBe(1);
+
+  const statusShown = async (refundStatus: string) => {
+    repo.getUserBookings.mockResolvedValue({
+      data: [{ ...raw, refundStatus, refundAdminNote: 'Sai số' }],
+      totalCount: 1,
+      summary: {},
+    });
+    return (await service.getUserBookings(1, {})).data[0];
+  };
+  // How the money is sent is not the guest's problem.
+  for (const status of ['PROCESSING', 'FAILED', 'MANUAL'])
+    expect(await statusShown(status)).toMatchObject({
+      refundStatus: 'PROCESSING',
+      refundBankUpdateReason: null,
+      refundRejectReason: null,
+    });
+  expect(await statusShown('NEEDS_BANK_INFO')).toMatchObject({
+    refundStatus: 'NEEDS_BANK_INFO',
+    refundBankUpdateReason: 'Sai số',
+  });
+});
+
+it('checks the refund account and only trusts exact bank names', () => {
+  const service = new BookingService(
+    {} as BookingRepository,
+    {} as DataSource,
+    {} as NotificationWriter,
+    new HoldSlotCacheService(),
+  );
+  const account = {
+    accountNumber: '0123 456 789',
+    accountHolder: ' NGUYEN A ',
+  };
+  const stored = { accountNumber: '0123456789', accountHolder: 'NGUYEN A' };
+  expect(
+    service.validateBankDetails({
+      ...account,
+      bankBin: '970436',
+      bankName: 'x',
+    }),
+  ).toEqual({ ...stored, bankBin: '970436', bankName: 'Vietcombank' });
+  expect(
+    service.validateBankDetails({ ...account, bankName: 'mb bank' }),
+  ).toEqual({ ...stored, bankBin: '970422', bankName: 'mb bank' });
+  expect(service.validateBankDetails({ ...account, bankName: 'MB' })).toEqual({
+    ...stored,
+    bankBin: null,
+    bankName: 'MB',
+  });
+  for (const bad of [
+    account,
+    { ...account, bankName: 'ACB', accountNumber: '123' },
+    { ...account, bankName: 'ACB', accountNumber: '0123-456-789' },
+    { ...account, bankName: 'ACB', accountHolder: '  ' },
+  ])
+    expect(() => service.validateBankDetails(bad)).toThrow(BadRequestException);
 });

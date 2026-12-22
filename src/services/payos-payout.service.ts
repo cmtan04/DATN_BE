@@ -91,7 +91,9 @@ export class PayosPayoutService implements IPayoutGateway {
   }
 
   public async get(id: string): Promise<PayoutResult> {
-    return this.call(async (payos) => this.toResult(await payos.payouts.get(id)));
+    return this.call(async (payos) =>
+      this.toResult(await payos.payouts.get(id)),
+    );
   }
 
   public async getBalance() {

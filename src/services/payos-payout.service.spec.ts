@@ -93,9 +93,9 @@ describe('PayosPayoutService', () => {
   it('marks the channel without revealing the client id', () => {
     expect(make().channel).toMatch(/^[0-9a-f]{12}$/);
     expect(make().channel).toBe(make().channel);
-    expect(
-      make({ ...KEYS, PAYOS_PAYOUT_CLIENT_ID: 'other' }).channel,
-    ).not.toBe(make().channel);
+    expect(make({ ...KEYS, PAYOS_PAYOUT_CLIENT_ID: 'other' }).channel).not.toBe(
+      make().channel,
+    );
   });
 
   it('sends our reference and idempotency key once', async () => {
@@ -218,7 +218,12 @@ describe('PayosPayoutService', () => {
   });
 
   it('reads the balance as a number and refuses anything else', async () => {
-    ok({ accountNumber: '1', accountName: 'A', currency: 'VND', balance: '15000' });
+    ok({
+      accountNumber: '1',
+      accountName: 'A',
+      currency: 'VND',
+      balance: '15000',
+    });
     expect(await make().getBalance()).toEqual({
       balance: 15000,
       accountNumber: '1',
