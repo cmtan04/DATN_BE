@@ -7,6 +7,7 @@ import { BookingProcessService } from './bookingProcess.service';
 export class BookingExpirationScheduler {
   private expiring = false;
   private closing = false;
+  private closingLinks = false;
 
   constructor(
     private readonly bookings: BookingProcessService,
@@ -35,6 +36,12 @@ export class BookingExpirationScheduler {
     } finally {
       this.expiring = false;
     }
-    await this.bookings.retryPaymentLinkClosures();
+    if (this.closingLinks) return;
+    this.closingLinks = true;
+    try {
+      await this.bookings.retryPaymentLinkClosures();
+    } finally {
+      this.closingLinks = false;
+    }
   }
 }

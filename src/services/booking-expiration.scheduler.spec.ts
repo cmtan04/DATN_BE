@@ -16,6 +16,26 @@ it('delegates each scheduler tick to expiration processing', async () => {
   expect(handleExpiredBookings).toHaveBeenCalledTimes(1);
 });
 
+it('never closes payment links twice at once', async () => {
+  let finish = () => {};
+  const retryPaymentLinkClosures = jest.fn(
+    () => new Promise<void>((resolve) => (finish = resolve)),
+  );
+  const handleExpiredBookings = jest.fn().mockResolvedValue(undefined);
+  const scheduler = new BookingExpirationScheduler(
+    { handleExpiredBookings, retryPaymentLinkClosures } as never,
+    {} as never,
+  );
+  const first = scheduler.handleExpiredBookings();
+  await new Promise((resolve) => setImmediate(resolve));
+  await scheduler.handleExpiredBookings();
+  // Slow payOS calls do not hold up the expiry itself.
+  expect(handleExpiredBookings).toHaveBeenCalledTimes(2);
+  expect(retryPaymentLinkClosures).toHaveBeenCalledTimes(1);
+  finish();
+  await first;
+});
+
 it('closes due bookings on its own timer, one run at a time', async () => {
   let finish = () => {};
   const closeDueBookings = jest.fn(

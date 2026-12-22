@@ -315,7 +315,8 @@ export class OwnerBookingService {
   ) {
     return {
       cancelledByAdmin: isCancelledByAdmin(booking),
-      cancelReason: booking.cancelReason,
+      // What a guest wrote when cancelling is not meant for the owner.
+      cancelReason: isCancelledByAdmin(booking) ? booking.cancelReason : null,
       noShowState: booking.noShowState,
       noShowAt: booking.noShowAt,
       canReportNoShow: canReportNoShow(booking),
