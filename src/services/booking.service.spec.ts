@@ -2,6 +2,7 @@ jest.mock('@/utils/nanoID.util', () => ({ generateCode: () => 'CODE123456' }));
 
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
@@ -212,7 +213,12 @@ describe('UC-04 booking creation', () => {
     nightlyPrice: 300000,
     minHours: 2,
   };
-  const manager = { findOne: jest.fn(), exists: jest.fn(), save: jest.fn() };
+  const manager = {
+    findOne: jest.fn(),
+    exists: jest.fn(),
+    save: jest.fn(),
+    count: jest.fn(),
+  };
   const repository = {
     seedLocationAvailabilities: jest.fn(),
     lockLocationAvailabilities: jest.fn(),
@@ -231,6 +237,7 @@ describe('UC-04 booking creation', () => {
     jest.useFakeTimers({ now });
     manager.findOne.mockResolvedValue(location);
     manager.exists.mockResolvedValue(false);
+    manager.count.mockResolvedValue(0);
     manager.save.mockImplementation((_entity, record: object) =>
       Promise.resolve({ id: 42, ...record }),
     );
@@ -276,6 +283,39 @@ describe('UC-04 booking creation', () => {
     await expect(service.createBooking(1, request)).resolves.toMatchObject({
       id: 42,
     });
+  });
+
+  it('stops a customer from holding more than three unpaid bookings', async () => {
+    manager.count.mockResolvedValueOnce(3);
+    await expect(service.createBooking(1, request)).rejects.toThrow(
+      ConflictException,
+    );
+    expect(manager.save).not.toHaveBeenCalled();
+    manager.count.mockResolvedValueOnce(2);
+    await expect(service.createBooking(1, request)).resolves.toMatchObject({
+      id: 42,
+    });
+  });
+
+  it('takes a night until the Vietnam day is over, whatever the server zone', async () => {
+    const tonight = (startDate: string, endDate: string) =>
+      service.createBooking(1, {
+        locationId: 1,
+        roomNumber: 1,
+        bookingType: BookingType.NIGHTLY,
+        startDate,
+        endDate,
+      } as never);
+    // 23:30 on 1 January in Vietnam.
+    jest.setSystemTime(new Date('2030-01-01T16:30:00Z'));
+    await expect(tonight('2030-01-01', '2030-01-02')).resolves.toMatchObject({
+      id: 42,
+    });
+    // 00:30 on 2 January in Vietnam, still 1 January in UTC.
+    jest.setSystemTime(new Date('2030-01-01T17:30:00Z'));
+    await expect(tonight('2030-01-01', '2030-01-02')).rejects.toThrow(
+      BadRequestException,
+    );
   });
 
   it('rejects self-booking, inactive or locked locations, blocked owners, past starts and short stays', async () => {

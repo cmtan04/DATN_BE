@@ -1,4 +1,5 @@
 import dataSource from '../data-source';
+import { assertLocalDatabase } from './assert-local-db';
 import { UserSeeder } from './seeders/user.seeder';
 import { LocationTypeSeeder } from './seeders/location-type.seeder';
 import { ServiceSeeder } from './seeders/service.seeder';
@@ -12,6 +13,7 @@ async function seed() {
   console.log('========================================\n');
 
   try {
+    assertLocalDatabase();
     await dataSource.initialize();
     console.log('✓ Database connection initialized.\n');
 

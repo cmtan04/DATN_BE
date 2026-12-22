@@ -619,6 +619,76 @@ describeLive('Backend review round 2 live MySQL regressions', () => {
       .expect(400);
   });
 
+  it('keeps the first password when somebody else signs up with the email', async () => {
+    const email = `e2e-review3-takeover-${tag}@example.test`;
+    const signUp = (password: string) =>
+      http().post('/auth/sign-up').send({
+        email,
+        password,
+        fullName: 'E2E Takeover',
+        phoneNumber: '0912345678',
+      });
+    const signInStatus = async (password: string) =>
+      (
+        await http()
+          .post('/auth/sign-in')
+          .send({ email, password, audience: 'client' })
+      ).status;
+    await signUp('Victim123').expect(201);
+    await signUp('Attack123').expect(409);
+    const [{ otp }] = await rows<{ otp: string }>(
+      'SELECT otp FROM otp WHERE email = ? ORDER BY id DESC LIMIT 1',
+      [email],
+    );
+    await http().post('/auth/verify-email').send({ email, otp }).expect(200);
+    expect(await signInStatus('Attack123')).toBe(401);
+    expect(await signInStatus('Victim123')).toBe(200);
+  });
+
+  it('cancels nothing without a code and caps the unpaid bookings', async () => {
+    // Holds left by the tests above would count towards the cap.
+    await conn.query(
+      'UPDATE tb_booking SET status = 3 WHERE userId = ? AND status IN (0, 1)',
+      [customerId],
+    );
+    const id = await seedLocation('Review3 holds');
+    const book = (day: number) =>
+      http()
+        .post('/booking')
+        .set(bearer(customerToken))
+        .send({
+          locationId: id,
+          roomNumber: 1,
+          bookingType: 'NIGHTLY',
+          startDate: `2033-01-${day}`,
+          endDate: `2033-01-${day + 1}`,
+          note: 'Tầng cao',
+        });
+    // Parallel, because a count without the lock would let them all pass.
+    const results = await Promise.all([10, 12, 14, 16, 18].map(book));
+    expect(results.map((r) => r.status).sort()).toEqual([
+      201, 201, 201, 409, 409,
+    ]);
+    await http()
+      .post('/transactions/cancel-booking')
+      .set(bearer(customerToken))
+      .send({ reason: 'x' })
+      .expect(400);
+    const held = () =>
+      rows<{ note: string }>(
+        'SELECT note FROM tb_booking WHERE locationId = ? AND status = 0',
+        [id],
+      );
+    expect(await held()).toHaveLength(3);
+    // Holds that ran out no longer count, even before the timer cancels them.
+    await conn.query(
+      'UPDATE tb_booking SET holdExpiresAt = ? WHERE locationId = ?',
+      [new Date(Date.now() - 2 * 86_400_000), id],
+    );
+    expect((await book(20)).status).toBe(201);
+    await conn.query('DELETE FROM tb_booking WHERE locationId = ?', [id]);
+  });
+
   // TiDB creates text columns as utf8mb4_bin, which tells "A" from "a".
   it('ignores letter case on a database with case-sensitive columns', async () => {
     const lowercase = await new DataSource({

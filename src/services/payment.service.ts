@@ -13,6 +13,7 @@ import { TBPayment } from '@/entities/payment.entity';
 import { TBBooking } from '@/entities/booking.entity';
 import { TBRefundRequest } from '@/entities/refund_request.entity';
 import { MailService } from '@/services/mail.service';
+import { escapeHtml } from '@/services/transaction-email.service';
 
 export const PAYOS_WEBHOOK_TEST_ORDER_CODE = 123;
 
@@ -209,7 +210,7 @@ export class PaymentService {
       const location = await this.paymentRepository.findLocationById(
         booking.locationId,
       );
-      const locationName = location ? location.name : 'Unknown Location';
+      const locationName = escapeHtml(location?.name ?? 'Unknown Location');
 
       const htmlContent = `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #ddd; border-radius: 10px;">

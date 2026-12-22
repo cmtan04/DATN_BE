@@ -72,7 +72,19 @@ export class AuthService {
     const hashedPassword = await this.hashPassword(payload.password);
 
     if (existing && !existing.isEmailVerified) {
-      await this.authRepository.updateUnverifiedUser(
+      // The code confirms whichever password is stored when it is typed in, so
+      // a stranger must not replace the password while a code is on its way.
+      if (
+        !(await this.verifyPassword(payload.password, existing.password)) &&
+        (await this.otpService.hasLiveCode(payload.email, OtpPurpose.REG))
+      ) {
+        throw new ConflictException(
+          'Email này vừa được dùng để đăng ký với mật khẩu khác. Vui lòng đăng ký lại sau 5 phút. Nếu lần đăng ký trước không phải của bạn, đừng nhập mã OTP đã gửi.',
+        );
+      }
+      // First, so a refused code leaves the password alone too.
+      await this.otpService.sendOtp(payload.email, OtpPurpose.REG);
+      const updated = await this.authRepository.updateUnverifiedUser(
         existing.id,
         existing.userProfileId,
         hashedPassword,
@@ -81,6 +93,7 @@ export class AuthService {
           phoneNumber: payload.phoneNumber,
         },
       );
+      if (!updated) throw new ConflictException('Email already exists');
     } else {
       await this.authRepository.createUser(
         {
@@ -95,9 +108,8 @@ export class AuthService {
           phoneNumber: payload.phoneNumber,
         },
       );
+      await this.otpService.sendOtp(payload.email, OtpPurpose.REG);
     }
-
-    await this.otpService.sendOtp(payload.email, OtpPurpose.REG);
 
     return {
       message:

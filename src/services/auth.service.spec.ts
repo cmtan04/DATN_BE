@@ -73,6 +73,7 @@ describe('AuthService', () => {
 
     otpService = {
       sendOtp: jest.fn().mockResolvedValue({ success: true, message: 'ok' }),
+      hasLiveCode: jest.fn().mockResolvedValue(false),
       verifyOtp: jest.fn(),
       consumeVerificationForEmail: jest.fn(),
       getEmailFromToken: jest.fn(),
@@ -142,6 +143,44 @@ describe('AuthService', () => {
         phoneNumber: '0912345678',
       }),
     ).rejects.toThrow(ConflictException);
+  });
+
+  it('signUp cannot swap the password while a mailed code could confirm it', async () => {
+    const signUp = (password: string) =>
+      service.signUp({
+        email: 'new@test.com',
+        password,
+        fullName: 'New User',
+        phoneNumber: '0912345678',
+      });
+    authRepo.findByEmail.mockResolvedValue({
+      id: 1,
+      isEmailVerified: false,
+      password: await bcrypt.hash('Password1', 4),
+    } as TBUserDefault);
+    authRepo.updateUnverifiedUser.mockResolvedValue(true);
+    otpService.hasLiveCode.mockResolvedValue(true);
+
+    await expect(signUp('Password2')).rejects.toThrow(ConflictException);
+    expect(authRepo.updateUnverifiedUser).not.toHaveBeenCalled();
+    expect(otpService.sendOtp).not.toHaveBeenCalled();
+
+    await signUp('Password1');
+    expect(otpService.sendOtp).toHaveBeenCalledTimes(1);
+
+    otpService.hasLiveCode.mockResolvedValue(false);
+    await signUp('Password2');
+    expect(authRepo.updateUnverifiedUser).toHaveBeenCalledTimes(2);
+
+    // Verified between the lookup and the update.
+    authRepo.updateUnverifiedUser.mockResolvedValue(false);
+    await expect(signUp('Password2')).rejects.toThrow(ConflictException);
+    expect(authRepo.updateUnverifiedUser).toHaveBeenCalledTimes(3);
+
+    // Too many codes: no mail goes out, so the password must stay as well.
+    otpService.sendOtp.mockRejectedValueOnce(new Error('too many'));
+    await expect(signUp('Password2')).rejects.toThrow('too many');
+    expect(authRepo.updateUnverifiedUser).toHaveBeenCalledTimes(3);
   });
 
   it('signIn blocks unverified email, blocked user, ADMIN on client, USER on cms, and defaults omitted audience to client', async () => {

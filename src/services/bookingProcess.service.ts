@@ -274,7 +274,7 @@ export class BookingProcessService {
     await this.bookingService.updateBookingStatus(
       booking.id,
       BookingStatus.PENDING_PAYMENT,
-      payload.note,
+      payload.note || undefined,
     );
     const payment = await this.paymentService.createPayment(
       userId,
@@ -506,11 +506,7 @@ export class BookingProcessService {
       { id: payment.id },
       paymentStatus,
     );
-    await this.bookingService.updateBookingStatus(
-      booking.id,
-      bookingStatus,
-      isSuccess ? undefined : 'Thanh toán thất bại',
-    );
+    await this.bookingService.updateBookingStatus(booking.id, bookingStatus);
 
     if (isSuccess && !booking.qrTicketToken) {
       const qrToken = signQrTicketToken({
@@ -544,6 +540,23 @@ export class BookingProcessService {
         ],
         booking.userId,
       );
+      const location = await this.dataSource.manager.findOne(TBLocation, {
+        select: { ownerId: true },
+        where: { id: booking.locationId },
+      });
+      if (location?.ownerId)
+        await this.notificationWriter.stage(
+          [
+            {
+              userId: location.ownerId,
+              type: NotificationType.PAYMENT_SUCCEEDED,
+              eventKey: 'payment:' + payment.id + ':succeeded:owner',
+              title: 'Có đơn đặt phòng mới đã trả cọc',
+              message: `Đơn ${booking.bookingCode} đã trả cọc và được xác nhận.`,
+            },
+          ],
+          location.ownerId,
+        );
       if (inserted) {
         runOnTransactionCommit(() => {
           void Promise.resolve()
@@ -849,11 +862,7 @@ export class BookingProcessService {
     });
     if (paidAttempt) return;
 
-    await this.bookingService.updateBookingStatus(
-      id,
-      BookingStatus.CANCELLED,
-      'Hết hạn thời gian thanh toán',
-    );
+    await this.bookingService.updateBookingStatus(id, BookingStatus.CANCELLED);
     await this.paymentService.updatePaymentStatus(
       { bookingId: id, status: PaymentStatus.UNPAID },
       PaymentStatus.EXPIRED,

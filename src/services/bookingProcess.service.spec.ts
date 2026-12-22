@@ -76,6 +76,7 @@ describe('UC-02 booking transitions', () => {
   };
   const manager = {
     update: jest.fn(),
+    findOne: jest.fn(),
     findOneOrFail: jest.fn(),
     save: jest.fn(),
     exists: jest.fn(),
@@ -117,6 +118,7 @@ describe('UC-02 booking transitions', () => {
       code: '00',
       amount: 15,
     });
+    manager.findOne.mockResolvedValue({ ownerId: 9 });
     writer.stage.mockResolvedValue(true);
     writer.activeAdminIds.mockResolvedValue([4]);
     bookings.validateBookingCanBeCancelled.mockImplementation(
@@ -137,7 +139,17 @@ describe('UC-02 booking transitions', () => {
     expect(bookings.updateBookingStatus).toHaveBeenCalledWith(
       booking.id,
       BookingStatus.CONFIRMED,
-      undefined,
+    );
+    expect(writer.stage).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({
+          type: NotificationType.PAYMENT_SUCCEEDED,
+          userId: 9,
+          eventKey: 'payment:7:succeeded:owner',
+          message: expect.stringContaining('TEST-BOOKING') as string,
+        }),
+      ],
+      9,
     );
     expect(writer.stage).toHaveBeenCalledWith(
       [
@@ -351,6 +363,11 @@ describe('UC-02 booking transitions', () => {
     expect(payments.updatePaymentStatus).toHaveBeenCalledWith(
       { id: payment.id },
       PaymentStatus.FAILED,
+    );
+    // No third argument: it would replace the note the customer wrote.
+    expect(bookings.updateBookingStatus).toHaveBeenCalledWith(
+      booking.id,
+      BookingStatus.CANCELLED,
     );
     expect(bookings.restoreBookingAvailabilities).toHaveBeenCalledWith(
       booking,

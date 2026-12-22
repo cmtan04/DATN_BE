@@ -351,7 +351,9 @@ npm run seed:run
 ```
 
 > [!TIP]
-> If you ever need to reset seed data, run `npm run seed:undo`.
+> If you ever need to reset seed data, run `npm run seed:undo`. It empties the user and location tables.
+>
+> Both seed commands refuse to run unless `DB_HOST` is this machine. Set `SEED_ALLOW_REMOTE=true` to override.
 
 ---
 
