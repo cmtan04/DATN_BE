@@ -15,12 +15,12 @@ import {
 } from 'class-validator';
 import { PayoutStatus } from '@/assets/enum/payment.enum';
 import { Trim } from '@/common/validators/validators';
-import { VIETQR_BANK_MAP } from '@/utils/vietqr-bank.util';
+import { RECEIVING_BANK_BINS } from '@/utils/vietqr-bank.util';
 
 export class SetBankAccountDto {
   @ApiProperty({ example: '970436', description: 'VietQR bank code' })
   @Trim()
-  @IsIn(Object.keys(VIETQR_BANK_MAP), { message: 'Ngân hàng không hợp lệ' })
+  @IsIn(RECEIVING_BANK_BINS, { message: 'Ngân hàng không hợp lệ' })
   bankBin: string;
 
   @ApiProperty({ example: '0123456789' })

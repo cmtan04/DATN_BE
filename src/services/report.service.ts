@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { In, Not, Repository } from 'typeorm';
 import { TBBooking } from '@/entities/booking.entity';
 import { TBLocation } from '@/entities/location/location.entity';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
@@ -407,9 +407,19 @@ export class ReportService {
       this.ownerAppRepo.count({
         where: { status: OwnerApplicationStatus.PENDING },
       }),
-      this.refundRepo.count({ where: { status: RefundStatus.PENDING } }),
+      this.refundRepo.count({
+        where: {
+          status: Not(
+            In([
+              RefundStatus.COMPLETED,
+              RefundStatus.REJECTED,
+              RefundStatus.CANCELLED,
+            ]),
+          ),
+        },
+      }),
       this.bookingRepo.manager.count(TBOwnerPayout, {
-        where: { status: In([PayoutStatus.PENDING, PayoutStatus.PROCESSING]) },
+        where: { status: Not(PayoutStatus.PAID) },
       }),
     ]);
 

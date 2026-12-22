@@ -1,3 +1,4 @@
+import { In, Not } from 'typeorm';
 import { ReportService } from './report.service';
 
 describe('ReportService', () => {
@@ -27,5 +28,39 @@ describe('ReportService', () => {
     expect(csv.startsWith('\uFEFF')).toBe(true);
     expect(csv).toContain(`"'=SUM(A1:A2)"`);
     expect(csv).toContain(`"-1500"`);
+  });
+
+  it('subtracts only refunds that were really sent, but keeps the rest visible', async () => {
+    const query = jest.fn().mockResolvedValue([]);
+    const count = jest.fn().mockResolvedValue(0);
+    const manager = { count: jest.fn().mockResolvedValue(0) };
+    const bookings = {
+      query,
+      manager,
+      createQueryBuilder: () => ({
+        where: () => ({ getCount: () => Promise.resolve(0) }),
+      }),
+    };
+    const repo = { count };
+    const service = new ReportService(
+      bookings as never,
+      repo as never,
+      repo as never,
+      repo as never,
+      repo as never,
+    );
+    await service.getAdminDashboard({});
+
+    const refundSql = (query.mock.calls as [string][])
+      .map(([sql]) => sql)
+      .filter((sql) => sql.includes('tb_refund_request'));
+    expect(refundSql).toHaveLength(1);
+    expect(refundSql[0]).toContain("r.status = 'COMPLETED'");
+    expect(count).toHaveBeenCalledWith({
+      where: { status: Not(In(['COMPLETED', 'REJECTED', 'CANCELLED'])) },
+    });
+    expect(manager.count).toHaveBeenCalledWith(expect.anything(), {
+      where: { status: Not('PAID') },
+    });
   });
 });

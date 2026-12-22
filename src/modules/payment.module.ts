@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { PaymentController } from '@/controllers/payment.controller';
+import { BankController } from '@/controllers/bank.controller';
 import { PaymentService } from '@/services/payment.service';
 import { PaymentPricingService } from '@/services/payment-pricing.service';
 import { AuthModule } from './auth.module';
@@ -28,7 +29,7 @@ import { TBRefundRequest } from '@/entities/refund_request.entity';
     AuthModule,
     MailModule,
   ],
-  controllers: [PaymentController],
+  controllers: [PaymentController, BankController],
   providers: [PaymentService, PaymentRepository, PaymentPricingService],
   exports: [PaymentService],
 })

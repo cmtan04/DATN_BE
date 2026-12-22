@@ -60,6 +60,7 @@ describe('NotificationPushService', () => {
     NotificationType.REFUND_DECIDED,
     NotificationType.OWNER_PAYOUT,
     NotificationType.BANK_ACCOUNT_CHANGED,
+    NotificationType.REFUND_BANK_INFO_REQUIRED,
   ])('pushes %s', async (type) => {
     await service.dispatch({ ...notification, type });
     expect(gateway.send).toHaveBeenCalledTimes(1);

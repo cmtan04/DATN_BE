@@ -60,6 +60,9 @@ describeLive('UC-06 live MySQL migrations & HTTP flow', () => {
       PAYOS_CLIENT_ID: 'local-e2e',
       PAYOS_API_KEY: 'local-e2e',
       PAYOS_CHECKSUM_KEY: 'local-e2e',
+      PAYOS_PAYOUT_CLIENT_ID: '',
+      PAYOS_PAYOUT_API_KEY: '',
+      PAYOS_PAYOUT_CHECKSUM_KEY: '',
       UC02_FCM_ENABLED: 'false',
     });
 

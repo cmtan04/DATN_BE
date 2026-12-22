@@ -35,6 +35,7 @@ import {
   CheckoutPaymentResponseDto,
   CancelBookingRequestDto,
   CancelBookingResponseDto,
+  UpdateRefundAccountDto,
 } from '@/dtos/booking-process.dto';
 import {
   BookingStatus,
@@ -55,6 +56,8 @@ import {
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { NotificationType } from '@/assets/enum/notification.enum';
 import { NotificationWriter } from '@/services/notification-writer.service';
+import { TransactionEmailService } from '@/services/transaction-email.service';
+import { maskAccount } from '@/utils/bank-transfer.util';
 import {
   calculateRefundPercentage,
   splitCancellationFee,
@@ -80,6 +83,7 @@ export class BookingProcessService {
     private readonly events: EventEmitter2,
     private readonly holdSlots: HoldSlotCacheService,
     private readonly config: ConfigService,
+    private readonly emails: TransactionEmailService,
   ) {}
 
   // ─── Checkout Flow ──────────────────────────────
@@ -627,7 +631,10 @@ export class BookingProcessService {
     const totalAmount = Number(paidPayment?.amount ?? 0);
     const refundAmount = Math.round((totalAmount * refundPercentage) / 100);
     const cancellationFee = totalAmount - refundAmount;
-    if (refundPercentage > 0) this.bookingService.validateBankDetails(payload);
+    const refundAccount =
+      refundPercentage > 0
+        ? this.bookingService.validateBankDetails(payload)
+        : null;
     const unpaid = attempts.filter(
       ({ status }) => status === PaymentStatus.UNPAID,
     );
@@ -652,7 +659,7 @@ export class BookingProcessService {
     );
     runOnTransactionCommit(() => this.holdSlots.release(booking.id));
     let refundRequest: TBRefundRequest | null = null;
-    if (paidPayment && refundPercentage > 0) {
+    if (paidPayment && refundAccount) {
       await this.paymentService.updatePaymentStatus(
         { id: paidPayment.id },
         PaymentStatus.REFUND_PENDING,
@@ -665,9 +672,7 @@ export class BookingProcessService {
         refundAmount,
         cancellationFee,
         refundPercentage,
-        bankName: payload.bankName,
-        accountNumber: payload.accountNumber,
-        accountHolder: payload.accountHolder,
+        ...refundAccount,
         reason: payload.reason,
         status: RefundStatus.PENDING,
       });
@@ -712,6 +717,61 @@ export class BookingProcessService {
             : 'Hủy đặt phòng thành công.',
       },
     };
+  }
+
+  /** Only while an admin asked for it: an approved transfer must not move. */
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
+  public async updateRefundAccount(
+    userId: number,
+    payload: UpdateRefundAccountDto,
+  ): Promise<{ bookingCode: string; refundStatus: RefundStatus }> {
+    const manager = this.dataSource.manager;
+    const { bookingCode } = payload;
+    const booking = await manager.findOne(TBBooking, {
+      select: { id: true },
+      where: { bookingCode, userId },
+    });
+    const refund =
+      booking &&
+      (await manager.findOne(TBRefundRequest, {
+        where: { bookingId: booking.id, userId },
+        order: { id: 'DESC' },
+        lock: { mode: 'pessimistic_write' },
+      }));
+    if (!refund)
+      throw new NotFoundException('Không tìm thấy yêu cầu hoàn tiền');
+    if (refund.status !== RefundStatus.NEEDS_BANK_INFO)
+      throw new ConflictException(
+        'Yêu cầu hoàn tiền này không cần cập nhật tài khoản',
+      );
+    const account = this.bookingService.validateBankDetails(payload);
+    Object.assign(refund, account, {
+      status: RefundStatus.PENDING,
+      adminNote: null,
+      needsReview: false,
+    });
+    await manager.save(refund);
+
+    const admins = await this.notificationWriter.activeAdminIds();
+    const round = randomUUID();
+    await this.notificationWriter.stage(
+      admins.map((adminId) => ({
+        userId: adminId,
+        type: NotificationType.REFUND_REQUESTED,
+        eventKey: `refund-request:${refund.id}:updated:${round}`,
+        title: 'Khách đã cập nhật tài khoản nhận tiền hoàn',
+        message: `Yêu cầu hoàn tiền #${refund.id} đang chờ duyệt lại.`,
+      })),
+    );
+    this.emails.stage({
+      userId,
+      subject: '[StayHub] Tài khoản nhận tiền hoàn đã thay đổi',
+      lines: [
+        `Tiền hoàn của đơn ${bookingCode} sẽ được chuyển tới ${account.bankName} ${maskAccount(account.accountNumber)}.`,
+        'Nếu không phải bạn thực hiện, hãy đổi mật khẩu và liên hệ quản trị viên ngay.',
+      ],
+    });
+    return { bookingCode, refundStatus: RefundStatus.PENDING };
   }
 
   /** Half of what the guest does not get back belongs to the owner. */

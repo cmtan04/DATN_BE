@@ -81,6 +81,7 @@ describe('UC-02 booking transitions', () => {
     exists: jest.fn(),
   };
   const events = new EventEmitter2();
+  const emails = { stage: jest.fn() };
   const service = new BookingProcessService(
     { manager } as unknown as DataSource,
     bookings as unknown as BookingService,
@@ -91,6 +92,7 @@ describe('UC-02 booking transitions', () => {
     events,
     new HoldSlotCacheService(),
     new ConfigService({ NODE_ENV: 'test' }),
+    emails as never,
   );
   const webhook = { desc: 'fixture' } as Parameters<
     BookingProcessService['handleWebhook']
@@ -449,6 +451,7 @@ describe('UC-02 booking transitions', () => {
         { ...payment, status: PaymentStatus.PAID },
       ]);
       payments.createAndSaveRefundRequest.mockResolvedValue({ id: 123 });
+      bookings.validateBankDetails.mockReturnValue({ bankBin: '970436' });
       const bank = percentage
         ? { bankName: 'Test', accountNumber: '123', accountHolder: 'Fixture' }
         : {};
@@ -477,7 +480,11 @@ describe('UC-02 booking transitions', () => {
       }
       if (percentage) {
         expect(payments.createAndSaveRefundRequest).toHaveBeenCalledWith(
-          expect.objectContaining({ totalAmount: 15, refundAmount: amount }),
+          expect.objectContaining({
+            totalAmount: 15,
+            refundAmount: amount,
+            bankBin: '970436',
+          }),
         );
       } else {
         expect(bookings.validateBankDetails).not.toHaveBeenCalled();

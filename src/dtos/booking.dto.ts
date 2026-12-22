@@ -9,6 +9,7 @@ import { Type } from 'class-transformer';
 import {
   IsDate,
   IsEnum,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -18,7 +19,8 @@ import {
   MaxLength,
   ValidateIf,
 } from 'class-validator';
-import { IsAfter } from '@/common/validators/validators';
+import { IsAfter, Trim } from '@/common/validators/validators';
+import { RECEIVING_BANK_BINS } from '@/utils/vietqr-bank.util';
 
 export class BookingTimeRangeDto {
   @ApiPropertyOptional({
@@ -215,11 +217,22 @@ export class CancelBookingRequestDto {
   reason?: string;
 
   @ApiProperty({
-    description: 'Tên ngân hàng nhận refund',
+    description: 'Mã ngân hàng nhận refund, lấy từ GET /banks',
+    example: '970422',
+    required: false,
+  })
+  @IsOptional()
+  @IsIn(RECEIVING_BANK_BINS, { message: 'Ngân hàng không hợp lệ' })
+  bankBin?: string;
+
+  @ApiProperty({
+    description: 'Tên ngân hàng nhận refund, khi không gửi bankBin',
     example: 'MBBank',
+    required: false,
   })
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   bankName?: string;
 
   @ApiProperty({
@@ -236,7 +249,31 @@ export class CancelBookingRequestDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   accountHolder?: string;
+}
+
+export class UpdateRefundAccountDto {
+  @ApiProperty({ example: 'BK123456' })
+  @IsString()
+  @IsNotEmpty()
+  bookingCode: string;
+
+  @ApiProperty({ description: 'From GET /banks', example: '970422' })
+  @IsIn(RECEIVING_BANK_BINS, { message: 'Ngân hàng không hợp lệ' })
+  bankBin: string;
+
+  @ApiProperty({ example: '0123456789' })
+  @IsString()
+  @IsNotEmpty()
+  accountNumber: string;
+
+  @ApiProperty({ example: 'NGUYEN VAN A' })
+  @Trim()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  accountHolder: string;
 }
 
 export class CancelBookingResponseDto {
@@ -389,6 +426,13 @@ export class UserBookingItemDto {
     description: 'Only set when refundStatus is REJECTED',
   })
   refundRejectReason: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description:
+      'Only set when refundStatus is NEEDS_BANK_INFO: call PUT /transactions/refund-account',
+  })
+  refundBankUpdateReason: string | null;
   @ApiProperty({
     nullable: true,
     type: String,

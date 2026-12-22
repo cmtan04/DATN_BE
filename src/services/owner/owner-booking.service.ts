@@ -12,6 +12,7 @@ import { TBRefundRequest } from '@/entities/refund_request.entity';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
 import { TBUserProfile } from '@/entities/user/user_profile.entity';
 import { BookingStatus } from '@/assets/enum/payment.enum';
+import { guestRefundStatus } from '@/utils/bank-transfer.util';
 import {
   GetOwnerBookingsQueryDto,
   GetOwnerCalendarQueryDto,
@@ -270,7 +271,7 @@ export class OwnerBookingService {
       refund: latestRefund
         ? {
             id: latestRefund.id,
-            status: latestRefund.status,
+            status: guestRefundStatus(latestRefund.status),
             amount: Number(latestRefund.refundAmount),
           }
         : null,

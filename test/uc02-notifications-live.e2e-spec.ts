@@ -346,6 +346,7 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
       events,
       new HoldSlotCacheService(),
       new ConfigService(),
+      {} as never,
     );
     const callback = { desc: 'Fixture' } as Parameters<
       BookingProcessService['handleWebhook']

@@ -19,6 +19,7 @@ const pushTypes = new Set([
   NotificationType.REFUND_DECIDED,
   NotificationType.OWNER_PAYOUT,
   NotificationType.BANK_ACCOUNT_CHANGED,
+  NotificationType.REFUND_BANK_INFO_REQUIRED,
 ]);
 
 @Injectable()

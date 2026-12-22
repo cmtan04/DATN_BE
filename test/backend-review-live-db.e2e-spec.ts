@@ -62,6 +62,9 @@ describeLive('Backend review round 2 live MySQL regressions', () => {
       PAYOS_CLIENT_ID: 'local-e2e',
       PAYOS_API_KEY: 'local-e2e',
       PAYOS_CHECKSUM_KEY: 'local-e2e',
+      PAYOS_PAYOUT_CLIENT_ID: '',
+      PAYOS_PAYOUT_API_KEY: '',
+      PAYOS_PAYOUT_CHECKSUM_KEY: '',
       UC02_FCM_ENABLED: 'false',
       CLOUDINARY_CLOUD_NAME: 'local-e2e',
       CLOUDINARY_API_KEY: 'local-e2e',
@@ -606,7 +609,11 @@ describeLive('Backend review round 2 live MySQL regressions', () => {
       password: process.env.DB_PASSWORD,
       database: schema,
       synchronize: false,
-      migrations: ['dist/migrations/*unique-user-email.js'],
+      // Everything from the tested migration on, so undo can reach it.
+      migrations: [
+        'dist/migrations/*unique-user-email.js',
+        'dist/migrations/*bank-transfer.js',
+      ],
     }).initialize();
     const indexes = async () =>
       (
@@ -617,6 +624,7 @@ describeLive('Backend review round 2 live MySQL regressions', () => {
       ).length;
     try {
       expect(await indexes()).toBe(2);
+      await ds.undoLastMigration(); // bank-transfer
       await ds.undoLastMigration();
       expect(await indexes()).toBe(0);
       const twin = await insert(

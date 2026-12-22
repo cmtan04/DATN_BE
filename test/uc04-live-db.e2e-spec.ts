@@ -6,6 +6,7 @@ import { BookingProcessService } from '@/services/bookingProcess.service';
 import { BookingService } from '@/services/booking.service';
 import { PaymentService } from '@/services/payment.service';
 import { UserService } from '@/services/user.service';
+import { TransactionEmailService } from '@/services/transaction-email.service';
 import { NotificationWriter } from '@/services/notification-writer.service';
 jest.mock('@/utils/nanoID.util', () => ({
   generateCode: () => randomUUID().slice(0, 16),
@@ -545,12 +546,19 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
       await webhook(payment).expect(200);
       const bank = percentage
         ? {
-            bankName: 'Fixture Bank',
-            accountNumber: '12345',
+            bankBin: '970436',
+            accountNumber: '123 4567',
             accountHolder: 'Test',
           }
         : {};
-      if (percentage) await cancel(booking).expect(400);
+      if (percentage) {
+        await cancel(booking).expect(400);
+        await cancel(booking, { ...bank, bankBin: '000000' }).expect(400);
+        await cancel(booking, { ...bank, accountNumber: '1' }).expect(400);
+        expect(
+          await db.getRepository(TBBooking).findOneBy({ id: booking.id }),
+        ).toMatchObject({ status: BookingStatus.CONFIRMED });
+      }
       const response = await cancel(booking, bank).expect(201);
       const refundAmount = Math.round(
         (payment.depositAmount * percentage) / 100,
@@ -571,6 +579,9 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
           totalAmount: payment.depositAmount,
           refundAmount,
           status: RefundStatus.PENDING,
+          bankBin: '970436',
+          bankName: 'Vietcombank',
+          accountNumber: '1234567',
         });
       else expect(refund).toBeNull();
       const history = await request(url)
@@ -686,7 +697,7 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
           qrCode: 'stale',
           bankName: 'Fixture Bank',
           accountName: 'Fixture',
-          accountNumber: '12345',
+          accountNumber: '1234567',
           ammount: input.amount,
           description: input.description,
           expiredAt: input.expiredAt,
@@ -715,6 +726,7 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
         app!.get(EventEmitter2),
         app!.get(HoldSlotCacheService),
         app!.get(ConfigService),
+        app!.get(TransactionEmailService, { strict: false }),
       );
       const replacement = await replica.createCheckout(old.userId, {
         bookingCode: booking.bookingCode,

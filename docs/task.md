@@ -123,7 +123,6 @@ Spec       : specs/011-srs-alignment/spec.md
 
 ### Còn lại
 
-- Hoàn tiền cho khách chưa có bước nhận xử lý như chi trả, nên hai quản trị viên vẫn có thể cùng chuyển một khoản.
 - Khách không đến mà không hủy: cọc nằm ở nền tảng, Chủ cơ sở không được chia.
 
 ## Review backend vòng 2 · 2026-12-22
@@ -148,3 +147,34 @@ Nhánh `fix/backend-review-round-2`, migration `1798070400000-unique-user-email`
 - Bản đồ web xin mọi kết quả trong một lần (`useLocationMapLocations.ts`), nên từ nay hiện tối đa 100 điểm. Muốn đủ thì tải theo trang.
 - Danh sách thông báo cần nút xem thêm. Thông báo chưa đọc nằm ngoài 100 mục mới nhất vẫn được đếm nhưng chưa mở được trên giao diện.
 - Kiểm chứng: 160 unit, 35 mocked E2E, 54 live MySQL E2E. PayOS, email, FCM dùng stub. Review độc lập: 0 blocker, 2 major và 4 minor. Đã sửa ở backend, trừ phần giao diện nêu trên; bản sửa sau review chưa được review lại.
+
+## Chuyển tiền tự động sau khi duyệt · 2026-12-22
+
+Nhánh `012-auto-refund-payout`, migration `1798156800000-bank-transfer`. Spec và API: [specs/012-auto-refund-payout](../specs/012-auto-refund-payout/), hợp đồng ở `contracts/auto-transfer-api.md`.
+
+- Quản trị viên duyệt từng khoản hoặc toàn bộ, máy chủ chuyển tiền qua kênh chi payOS. Áp dụng cho hoàn cọc và phần phí hủy của Chủ cơ sở.
+- Mỗi khoản chỉ có một lệnh chi còn hiệu lực. Mất phản hồi thì tra lại lệnh cũ, không tự coi là thất bại.
+- Lệnh không rõ kết quả quá 24 giờ: Quản trị viên nhận cảnh báo, đối chiếu trên payOS rồi kết luận.
+- Chuyển tay cho khách phải bấm nhận trước (`manual-claim`) và nhập mã giao dịch.
+- Sai tài khoản: chỉ khách sửa được, sau khi Quản trị viên yêu cầu.
+- Đã sửa 5 mã ngân hàng sai trong danh sách VietQR.
+
+### Trước khi bật
+
+1. Ghi nhận xong các khoản hoàn đã chuyển tay từ trước. Nếu không, duyệt toàn bộ sẽ trả lần nữa.
+2. Phát hành CMS cùng lúc: `PATCH /admin/refunds/:id` với `COMPLETED` nay cần `manual-claim` và `transferReference`.
+3. Chạy migration, kiểm tra tài khoản Chủ cơ sở lưu bằng 5 mã ngân hàng cũ.
+4. Điền ba khóa `PAYOS_PAYOUT_*`, khai báo IP nếu payOS yêu cầu, nạp tiền vào tài khoản chi.
+5. Chạy `scripts/check-payout-lookup.ts`, rồi chuyển thử một khoản nhỏ.
+
+### Việc cho các repo khác
+
+- **CMS**: số dư, duyệt một, xem trước và duyệt toàn bộ, nhận chuyển tay, yêu cầu khách sửa tài khoản, lịch sử lệnh, kết luận lệnh treo.
+- **Web và mobile**: chọn ngân hàng từ `GET /banks` khi hủy đơn, gửi `bankBin`; màn sửa tài khoản khi `refundStatus = NEEDS_BANK_INFO`; nhãn "đang xử lý hoàn tiền" cho `PROCESSING`.
+
+### Kiểm chứng
+
+- 282 unit, 35 mocked E2E, 72 live E2E trên MySQL 8 local; build, lint, typecheck 0 lỗi. payOS, email, FCM dùng stub.
+- `uc08` có ca đo thời gian: chạy song song nhiều bộ live test có thể quá 5 giây, chạy riêng thì đạt.
+- Review độc lập: 0 blocker, 1 major, 13 minor (một lỗi trùng). Đã sửa hoặc ghi rõ trong tài liệu; bản sửa chưa được review lại.
+- Chưa kiểm: payOS thật và TiDB.

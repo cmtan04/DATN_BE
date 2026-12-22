@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -19,11 +21,23 @@ import { TBPayment } from '@/entities/payment.entity';
 import { TBBooking } from '@/entities/booking.entity';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
 import { TBUserProfile } from '@/entities/user/user_profile.entity';
-import { PaymentStatus, RefundStatus } from '@/assets/enum/payment.enum';
+import {
+  BankTransferKind,
+  PaymentStatus,
+  RefundStatus,
+} from '@/assets/enum/payment.enum';
 import { NotificationType } from '@/assets/enum/notification.enum';
 import { NotificationWriter } from '@/services/notification-writer.service';
 import { TransactionEmailService } from '@/services/transaction-email.service';
+import {
+  cleanAccount,
+  fingerprintOf,
+  latestTransfers,
+  mayActFor,
+  type TransferTarget,
+} from '@/utils/bank-transfer.util';
 import { getSupportZalo } from '@/utils/support.util';
+import { findRefundBank } from '@/utils/vietqr-bank.util';
 import { LocationReviewRepository } from '@/repositories/location-review.repository';
 import {
   AdminLocationTypeDto,
@@ -260,11 +274,14 @@ export class AdminModerationService {
         'rf.cancellationFee AS cancellationFee',
         'rf.refundPercentage AS refundPercentage',
         'rf.bankName AS bankName',
+        'rf.bankBin AS bankBin',
         'rf.accountNumber AS accountNumber',
         'rf.accountHolder AS accountHolder',
         'rf.reason AS reason',
         'rf.status AS status',
         'rf.adminNote AS adminNote',
+        'rf.manualBy AS manualBy',
+        'rf.transferReference AS transferReference',
         'rf.processedBy AS processedBy',
         'rf.processedAt AS processedAt',
         'rf.createdAt AS createdAt',
@@ -273,10 +290,37 @@ export class AdminModerationService {
       .orderBy('rf.createdAt', 'DESC')
       .offset((page - 1) * limit)
       .limit(limit)
-      .getRawMany();
+      .getRawMany<
+        Pick<
+          TBRefundRequest,
+          | 'id'
+          | 'refundAmount'
+          | 'bankBin'
+          | 'bankName'
+          | 'accountNumber'
+          | 'accountHolder'
+          | 'status'
+        >
+      >();
+    const transfers = await latestTransfers(
+      this.refundRepo.manager,
+      BankTransferKind.REFUND,
+      rows.map(({ id }) => id),
+    );
 
     return {
-      data: rows,
+      data: rows.map((row) => {
+        const target = this.refundTarget(row);
+        return {
+          ...row,
+          bankBin: target.bankBin,
+          fingerprint: fingerprintOf([target]),
+          transferError:
+            row.status === RefundStatus.FAILED
+              ? (transfers.get(row.id)?.errorMessage ?? null)
+              : null,
+        };
+      }),
       meta: {
         page,
         limit,
@@ -286,36 +330,204 @@ export class AdminModerationService {
     };
   }
 
-  @Transactional()
-  public async updateRefundStatus(
-    refundId: number,
-    dto: AdminUpdateRefundDto,
-    adminId: number,
-  ) {
+  /** What an approval of this refund would pay, and to whom. */
+  public refundTarget(refund: {
+    id: number;
+    refundAmount: number;
+    bankBin?: string | null;
+    bankName: string;
+    accountNumber: string;
+    accountHolder: string;
+  }): TransferTarget {
+    return {
+      id: refund.id,
+      amount: refund.refundAmount,
+      bankBin: findRefundBank(refund).bin ?? null,
+      accountNumber: cleanAccount(refund.accountNumber),
+      accountHolder: refund.accountHolder,
+    };
+  }
+
+  public async lockRefund(id: number): Promise<TBRefundRequest> {
     const refund = await this.refundRepo.findOne({
-      where: { id: refundId },
+      where: { id },
       lock: { mode: 'pessimistic_write' },
     });
     if (!refund) {
       throw new NotFoundException('Khong tim thay yeu cau hoan tien');
     }
-    if (refund.status !== RefundStatus.PENDING) {
-      throw new ConflictException(
-        'Chi co the xu ly yeu cau hoan tien dang o trang thai PENDING',
+    return refund;
+  }
+
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
+  public async updateRefundStatus(
+    refundId: number,
+    dto: AdminUpdateRefundDto,
+    adminId: number,
+  ) {
+    const refund = await this.lockRefund(refundId);
+    if (dto.status === 'COMPLETED') {
+      if (!dto.transferReference)
+        throw new BadRequestException('Vui lòng nhập mã giao dịch');
+      if (refund.status !== RefundStatus.MANUAL)
+        throw new ConflictException(
+          'Hãy nhận chuyển tay yêu cầu này trước khi ghi nhận đã chuyển',
+        );
+      await this.assertHolder(refund, adminId);
+      if (
+        await this.refundRepo.exists({
+          where: { transferReference: dto.transferReference },
+        })
+      )
+        throw new ConflictException(
+          'Mã giao dịch này đã được dùng cho một khoản khác',
+        );
+      return this.settleRefund(
+        refund,
+        RefundStatus.COMPLETED,
+        adminId,
+        dto.adminNote,
+        dto.transferReference,
       );
     }
-
-    const completed = dto.status === 'COMPLETED';
-    const nextStatus = completed
-      ? RefundStatus.COMPLETED
-      : RefundStatus.REJECTED;
-    if (!completed && !dto.adminNote?.trim()) {
+    this.assertStatus(refund, [
+      RefundStatus.PENDING,
+      RefundStatus.FAILED,
+      RefundStatus.NEEDS_BANK_INFO,
+    ]);
+    if (!dto.adminNote?.trim()) {
       throw new BadRequestException('Vui lòng nhập lý do từ chối hoàn tiền');
     }
-    refund.status = nextStatus;
-    refund.adminNote = dto.adminNote || null;
+    return this.settleRefund(
+      refund,
+      RefundStatus.REJECTED,
+      adminId,
+      dto.adminNote,
+    );
+  }
+
+  /** Holds the refund BEFORE paying by hand, so approve-all cannot pay it too. */
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
+  public async claimManualRefund(id: number, adminId: number) {
+    const refund = await this.lockRefund(id);
+    if (refund.status === RefundStatus.MANUAL && refund.manualBy === adminId)
+      return refund;
+    this.assertStatus(refund, [
+      RefundStatus.PENDING,
+      RefundStatus.FAILED,
+      RefundStatus.NEEDS_BANK_INFO,
+    ]);
+    refund.status = RefundStatus.MANUAL;
+    refund.manualBy = adminId;
+    return this.refundRepo.save(refund);
+  }
+
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
+  public async releaseManualRefund(id: number, adminId: number) {
+    const refund = await this.lockRefund(id);
+    this.assertStatus(refund, [RefundStatus.MANUAL]);
+    await this.assertHolder(refund, adminId);
+    refund.status = refund.needsReview
+      ? RefundStatus.FAILED
+      : RefundStatus.PENDING;
+    refund.manualBy = null;
+    await this.refundRepo.save(refund);
+    return { id, status: refund.status };
+  }
+
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
+  public async requestBankUpdate(id: number, reason: string) {
+    const refund = await this.lockRefund(id);
+    this.assertStatus(refund, [RefundStatus.PENDING, RefundStatus.FAILED]);
+    refund.status = RefundStatus.NEEDS_BANK_INFO;
+    refund.adminNote = reason;
+    refund.needsReview = true;
+    await this.refundRepo.save(refund);
+    await this.tellGuest(
+      refund,
+      NotificationType.REFUND_BANK_INFO_REQUIRED,
+      // Unique per round: a repeated key would be dropped silently.
+      `refund:${id}:bank-info:${randomUUID()}`,
+      'Cần cập nhật tài khoản nhận tiền hoàn',
+      `Chưa thể chuyển tiền hoàn #${id}. Lý do: ${reason}. Vui lòng mở lịch sử đặt phòng và nhập lại tài khoản nhận tiền.`,
+    );
+    return { id, status: refund.status };
+  }
+
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
+  public async cancelBankUpdate(id: number) {
+    const refund = await this.lockRefund(id);
+    this.assertStatus(refund, [RefundStatus.NEEDS_BANK_INFO]);
+    refund.status = RefundStatus.FAILED;
+    refund.adminNote = null;
+    await this.refundRepo.save(refund);
+    return { id, status: refund.status };
+  }
+
+  // Called by BankTransferService inside its transaction, with the row locked.
+
+  public async startRefundTransfer(
+    refund: TBRefundRequest,
+    bankBin: string,
+  ): Promise<void> {
+    refund.status = RefundStatus.PROCESSING;
+    refund.bankBin = bankBin;
+    refund.adminNote = null;
+    await this.refundRepo.save(refund);
+  }
+
+  public async completeRefund(
+    refund: TBRefundRequest,
+    adminId: number,
+    transferReference: string,
+  ): Promise<void> {
+    this.assertStatus(refund, [RefundStatus.PROCESSING]);
+    await this.settleRefund(
+      refund,
+      RefundStatus.COMPLETED,
+      adminId,
+      undefined,
+      transferReference,
+    );
+  }
+
+  public async failRefundTransfer(id: number): Promise<void> {
+    const refund = await this.lockRefund(id);
+    this.assertStatus(refund, [RefundStatus.PROCESSING]);
+    refund.status = RefundStatus.FAILED;
+    refund.needsReview = true;
+    // Drops a bank picked by an admin, so that another one can be picked.
+    refund.bankBin = findRefundBank({ bankName: refund.bankName }).bin ?? null;
+    await this.refundRepo.save(refund);
+  }
+
+  private assertStatus(refund: TBRefundRequest, allowed: RefundStatus[]) {
+    if (!allowed.includes(refund.status))
+      throw new ConflictException(
+        'Trạng thái hiện tại của yêu cầu hoàn tiền không cho phép thao tác này',
+      );
+  }
+
+  private async assertHolder(refund: TBRefundRequest, adminId: number) {
+    if (!(await mayActFor(this.refundRepo.manager, refund.manualBy, adminId)))
+      throw new ForbiddenException(
+        'Yêu cầu này đang được quản trị viên khác chuyển tay',
+      );
+  }
+
+  private async settleRefund(
+    refund: TBRefundRequest,
+    status: RefundStatus.COMPLETED | RefundStatus.REJECTED,
+    adminId: number,
+    adminNote?: string,
+    transferReference?: string,
+  ) {
+    const completed = status === RefundStatus.COMPLETED;
+    refund.status = status;
+    refund.adminNote = adminNote || null;
     refund.processedBy = adminId;
     refund.processedAt = new Date();
+    if (transferReference) refund.transferReference = transferReference;
     const saved = await this.refundRepo.save(refund);
 
     // Only the status: paidAt must keep the day the deposit really arrived.
@@ -325,30 +537,35 @@ export class AdminModerationService {
     );
 
     const zalo = getSupportZalo();
-    const title = completed
-      ? 'Yêu cầu hoàn tiền đã hoàn tất'
-      : 'Yêu cầu hoàn tiền bị từ chối';
-    const message = completed
-      ? `Yêu cầu hoàn tiền #${refund.id} (${refund.refundAmount} VND) đã được chuyển khoản.${dto.adminNote ? ` Ghi chú: ${dto.adminNote}` : ''}`
-      : `Yêu cầu hoàn tiền #${refund.id} đã bị từ chối. Lý do: ${dto.adminNote}${zalo ? `. Nếu cần hỗ trợ, vui lòng liên hệ quản trị viên qua Zalo: ${zalo}` : ''}`;
+    await this.tellGuest(
+      refund,
+      NotificationType.REFUND_DECIDED,
+      `refund:${refund.id}:${status}`,
+      completed
+        ? 'Yêu cầu hoàn tiền đã hoàn tất'
+        : 'Yêu cầu hoàn tiền bị từ chối',
+      completed
+        ? `Yêu cầu hoàn tiền #${refund.id} (${refund.refundAmount} VND) đã được chuyển khoản.${adminNote ? ` Ghi chú: ${adminNote}` : ''}`
+        : `Yêu cầu hoàn tiền #${refund.id} đã bị từ chối. Lý do: ${adminNote}${zalo ? `. Nếu cần hỗ trợ, vui lòng liên hệ quản trị viên qua Zalo: ${zalo}` : ''}`,
+    );
+    return saved;
+  }
+
+  private async tellGuest(
+    { userId }: TBRefundRequest,
+    type: NotificationType,
+    eventKey: string,
+    title: string,
+    message: string,
+  ): Promise<void> {
     await this.notifications.stage(
-      [
-        {
-          userId: refund.userId,
-          type: NotificationType.REFUND_DECIDED,
-          eventKey: `refund:${refund.id}:${nextStatus}`,
-          title,
-          message,
-        },
-      ],
-      refund.userId,
+      [{ userId, type, eventKey, title, message }],
+      userId,
     );
     this.emails.stage({
-      userId: refund.userId,
+      userId,
       subject: `[StayHub] ${title}`,
       lines: [message],
     });
-
-    return saved;
   }
 }

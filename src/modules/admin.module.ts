@@ -2,11 +2,14 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { OwnerController } from '@/controllers/admin/owner.controller';
 import { AdminPayoutController } from '@/controllers/admin/admin-payout.controller';
+import { AdminTransferController } from '@/controllers/admin/admin-transfer.controller';
 import { AdminReportController } from '@/controllers/admin/admin-report.controller';
 import { AdminUserController } from '@/controllers/admin/admin-user.controller';
 import { AdminModerationController } from '@/controllers/admin/admin-moderation.controller';
 import { OwnerService } from '@/services/admin/owner.service';
 import { PayoutService } from '@/services/payout.service';
+import { BankTransferService } from '@/services/bank-transfer.service';
+import { BankTransferScheduler } from '@/services/bank-transfer.scheduler';
 import { ReportService } from '@/services/report.service';
 import { AdminUserService } from '@/services/admin/admin-user.service';
 import { AdminModerationService } from '@/services/admin/admin-moderation.service';
@@ -20,6 +23,7 @@ import { TBUserDefault } from '@/entities/user/user_default.entity';
 import { TBRefundRequest } from '@/entities/refund_request.entity';
 import { TBOwnerApplication } from '@/entities/user/owner_application.entity';
 import { NotificationDataModule } from './notification-data.module';
+import { PayOSModule } from './payOS.module';
 import { OtpModule } from './OTP.module';
 import { UserModule } from './user.module';
 import { LocationController } from '@/controllers/admin/location.controller';
@@ -34,6 +38,7 @@ import { LocationService } from '@/services/admin/location.service';
     LocationReviewModule,
     NotificationDataModule,
     OtpModule,
+    PayOSModule,
     TypeOrmModule.forFeature([
       TBBooking,
       TBLocation,
@@ -52,6 +57,8 @@ import { LocationService } from '@/services/admin/location.service';
     AdminReportController,
     AdminUserController,
     AdminModerationController,
+    // Before AdminPayoutController, whose `:id` would match approval-preview.
+    AdminTransferController,
     AdminPayoutController,
   ],
   providers: [
@@ -61,6 +68,8 @@ import { LocationService } from '@/services/admin/location.service';
     AdminUserService,
     AdminModerationService,
     PayoutService,
+    BankTransferService,
+    BankTransferScheduler,
   ],
 })
 export class AdminModule {}
