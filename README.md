@@ -153,7 +153,7 @@ The system enforces a strict **Role-Based Access Control (RBAC)** model with thr
    - Amenities catalog (WiFi, pool, BBQ, kitchen, parking, air conditioning).
    - High-performance availability calendar checks.
 3. **Booking Engine**:
-   - Multi-step booking lifecycle: `PENDING` ➔ `CONFIRMED` ➔ `CHECKED_IN` ➔ `COMPLETED` / `CANCELLED`.
+   - Multi-step booking lifecycle: `PENDING` ➔ `CONFIRMED` ➔ `CHECKED_IN` ➔ `COMPLETED` / `CANCELLED` / `NO_SHOW`. Bookings nobody closed are closed 24 hours after check-out time.
    - Atomic database locks during reservation creation to eliminate race conditions and overbooking.
 4. **Payment & Webhooks**:
    - Integration with **payOS** generating instant VietQR codes and payment URLs.

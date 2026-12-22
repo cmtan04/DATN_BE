@@ -1,7 +1,7 @@
 # Session Handoff Task Checklist — `be-datn`
 
 - **Updated**: `2026-12-22`
-- **Branch**: `fix/backend-review-round-2`
+- **Branch**: `013-booking-closure`
 - **Audit Doc**: [usecase-audit.md](usecase-audit.md) (`46 PASS / 0 PARTIAL / 0 MISMATCH / 0 MISSING` — **100% Backend Complete!**)
 - **Gap Doc**: [gap-analysis.md](gap-analysis.md)
 - **Constitution**: [constitution.md](../.specify/memory/constitution.md) (`v1.1.0`)
@@ -178,3 +178,29 @@ Nhánh `012-auto-refund-payout`, migration `1798156800000-bank-transfer`. Spec v
 - `uc08` có ca đo thời gian: chạy song song nhiều bộ live test có thể quá 5 giây, chạy riêng thì đạt.
 - Review độc lập: 0 blocker, 1 major, 13 minor (một lỗi trùng). Đã sửa hoặc ghi rõ trong tài liệu; bản sửa chưa được review lại.
 - Chưa kiểm: payOS thật và TiDB.
+
+## Đóng đơn đúng cách · 2026-12-22
+
+Nhánh `013-booking-closure`, migration `1798329600000-booking-closure`. Spec và API: [specs/013-booking-closure](../specs/013-booking-closure/), hợp đồng ở `contracts/booking-closure-api.md`.
+
+- Quản trị viên hủy đơn của khách kèm lý do: hoàn 100% cọc, Chủ cơ sở không được chia. Khách tự khai tài khoản nhận tiền.
+- Khóa địa điểm: xem trước số đơn sắp tới, rồi chọn giữ hoặc hủy hết và hoàn 100%. Tối đa 200 đơn mỗi lần, bấm lại để hủy tiếp.
+- Khách không đến: Chủ cơ sở báo trong 24 giờ sau giờ trả phòng, khách có 24 giờ để báo đã đến, Quản trị viên phân xử. Phần chia 50/50 chỉ tạo khi đã chốt và phải duyệt riêng từng khoản.
+- Không ai báo: đơn tự đóng, không chia tiền. Đã nhận phòng mà không bấm trả phòng: tự hoàn tất sau 24 giờ.
+
+### Trước khi phát hành
+
+1. Sao lưu cơ sở dữ liệu, dừng máy chủ, chạy migration, rồi khởi động bản mới. Khởi động trước khi có cột mới thì mọi truy vấn đơn đều lỗi.
+2. Phút đầu tiên, mọi đơn cũ quá hạn được đóng và khách nhận thông báo. Kiểm tra số lượng trước.
+3. Phát hành nút "Tôi đã đến" trên web khách và mobile trước nút báo khách không đến trên CMS.
+
+### Việc cho các repo khác
+
+- **CMS**: màn đơn của Quản trị viên (tìm, hủy, phân xử, số tranh chấp), xem trước khi khóa địa điểm, nguồn và tần suất ở danh sách khoản chi, nút báo khách không đến cho Chủ cơ sở.
+- **Web và mobile**: trạng thái 6, nút "Tôi đã đến" với hạn `guestDeadline`, nhãn và lý do khi `cancelledByAdmin`, màn khai tài khoản khi `refundStatus = NEEDS_BANK_INFO`.
+
+### Kiểm chứng
+
+- 344 unit, 35 mocked E2E, 94 live E2E trên MySQL 8 local; build, lint, typecheck 0 lỗi. payOS, email, FCM dùng stub.
+- Review độc lập: 0 blocker, 1 medium, 7 low. Đã sửa, trừ một giới hạn: 200 đơn đầu của một địa điểm đều hủy lỗi thì các đơn sau không được xử lý.
+- Chưa kiểm: TiDB, payOS thật, và số đơn cũ sẽ bị đóng ở lượt đầu.

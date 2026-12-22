@@ -30,7 +30,7 @@ Trả `{ count, paidCount, depositTotal }`: đơn chưa nhận phòng (trạng t
 
 ### `PATCH /admin/locations/:id/status` (mở rộng)
 
-Body thêm `cancelBookings?: boolean`, mặc định `false`, chỉ có nghĩa khi `isLocked = true`. `lockReason` bắt buộc khi khóa, là lý do hủy. Chỉ hủy đúng tập đơn của `upcoming-bookings`. Phản hồi thêm `bookings: { cancelled, failed: number[], remaining }`.
+Body thêm `cancelBookings?: boolean`, mặc định `false`, chỉ có nghĩa khi `isLocked = true`. `lockReason` bắt buộc khi khóa, là lý do hủy. Chỉ hủy đúng tập đơn của `upcoming-bookings`. Chỉ khi hủy, phản hồi thêm `bookings: { cancelled, failed: number[], remaining }`. Đơn khách vừa nhận phòng trong lúc hủy được bỏ qua, không tính là lỗi.
 
 ### `GET /admin/payouts`, `GET /admin/payouts/:id` (mở rộng)
 
@@ -44,7 +44,7 @@ Xem trước duyệt toàn bộ: khoản `NO_SHOW` nằm trong `skipped` với `
 Không có body. Trả `{ bookingCode, status: 6, noShowState: 'WAITING_GUEST', guestDeadline }`.
 404 không có đơn hoặc không thuộc cơ sở của mình; 409 sai trạng thái, chưa qua giờ trả phòng hoặc đã quá 24 giờ.
 
-Danh sách và chi tiết đơn thêm `noShowState`, `noShowAt`, `canReportNoShow`, `cancelReason`, `cancelledByAdmin`; `statusCounts` thêm `no_show`. Không trả `arrivalNote`. `statusCounts` ở trang tổng quan của Chủ cơ sở cũng thêm `no_show`. Phần chia từ khách không đến nằm trong `cancellationRevenue` của báo cáo.
+Danh sách và chi tiết đơn thêm `noShowState`, `noShowAt`, `canReportNoShow`, `cancelReason`, `cancelledByAdmin`; `statusCounts` thêm `no_show`. `cancelReason` chỉ có khi Quản trị viên hủy. Không trả `arrivalNote`. `statusCounts` ở trang tổng quan của Chủ cơ sở cũng thêm `no_show`. Phần chia từ khách không đến nằm trong `cancellationRevenue` của báo cáo.
 
 ## Khách hàng (chủ đơn)
 
