@@ -1,5 +1,6 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Repository } from 'typeorm';
+import { RefundStatus } from '@/assets/enum/payment.enum';
 import { TBBooking } from '@/entities/booking.entity';
 import { TBLocation } from '@/entities/location/location.entity';
 import { TBPayment } from '@/entities/payment.entity';
@@ -57,6 +58,26 @@ describe('OwnerBookingService', () => {
     await expect(service.getOwnerBookingDetail(1, 'BK-OTHER')).rejects.toThrow(
       ForbiddenException,
     );
+  });
+
+  it('does not show the owner how a refund is being sent', async () => {
+    const none = { findOne: jest.fn().mockResolvedValue(null) };
+    Object.assign(bookingRepo, { manager: { getRepository: () => none } });
+    bookingRepo.findOne.mockResolvedValue({
+      id: 10,
+      locationId: 5,
+    } as TBBooking);
+    locationRepo.findOne.mockResolvedValue({
+      id: 5,
+      ownerId: 1,
+    } as TBLocation);
+    refundRepo.findOne.mockResolvedValue({
+      id: 3,
+      status: RefundStatus.FAILED,
+      refundAmount: 100,
+    } as TBRefundRequest);
+    const { refund } = await service.getOwnerBookingDetail(1, 'BK-1');
+    expect(refund).toEqual({ id: 3, status: 'PROCESSING', amount: 100 });
   });
 
   it('returns empty bookings when owner has no locations in calendar query', async () => {

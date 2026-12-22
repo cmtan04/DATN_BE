@@ -171,3 +171,10 @@ Nhánh `012-auto-refund-payout`, migration `1798156800000-bank-transfer`. Spec v
 
 - **CMS**: số dư, duyệt một, xem trước và duyệt toàn bộ, nhận chuyển tay, yêu cầu khách sửa tài khoản, lịch sử lệnh, kết luận lệnh treo.
 - **Web và mobile**: chọn ngân hàng từ `GET /banks` khi hủy đơn, gửi `bankBin`; màn sửa tài khoản khi `refundStatus = NEEDS_BANK_INFO`; nhãn "đang xử lý hoàn tiền" cho `PROCESSING`.
+
+### Kiểm chứng
+
+- 282 unit, 35 mocked E2E, 72 live E2E trên MySQL 8 local; build, lint, typecheck 0 lỗi. payOS, email, FCM dùng stub.
+- `uc08` có ca đo thời gian: chạy song song nhiều bộ live test có thể quá 5 giây, chạy riêng thì đạt.
+- Review độc lập: 0 blocker, 1 major, 13 minor (một lỗi trùng). Đã sửa hoặc ghi rõ trong tài liệu; bản sửa chưa được review lại.
+- Chưa kiểm: payOS thật và TiDB.

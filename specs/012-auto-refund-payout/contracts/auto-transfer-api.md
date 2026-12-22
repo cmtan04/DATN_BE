@@ -1,6 +1,8 @@
 # API Contract: 012-auto-refund-payout
 
-Mọi `POST` dưới đây trả `200`, không phải `201`, và có mô tả Swagger.
+Mọi `POST` mới dưới đây trả `200`, không phải `201`, và có mô tả Swagger. `POST /transactions/cancel-booking` giữ `201` như cũ.
+
+`GET /owner/bookings/:bookingCode` che trạng thái hoàn cọc như với khách: `FAILED`, `MANUAL` hiện là `PROCESSING`; `NEEDS_BANK_INFO` giữ nguyên.
 
 `/admin/*` cần `ADMIN` + audience `cms`. Mọi nơi trả số tài khoản đầy đủ đều chỉ dành cho Quản trị viên.
 
@@ -52,7 +54,9 @@ Body `{ notTransferred: true }` · `200` → `{ id, status: 'PENDING' | 'FAILED'
 `200` → `[{ id, attempt, status, amount, bankName, accountNumberMasked, accountHolder, gatewayId, bankReference, recipientName, needsResolution, errorMessage, approvedBy, createdAt, completedAt }]`, mới nhất trước.
 
 ### `PATCH /admin/refunds/:id` — thay đổi
-`COMPLETED` bắt buộc `transferReference` (≤ 100), thiếu → `400`. `COMPLETED` chỉ nhận từ `MANUAL`, bởi người đang giữ; `REJECTED` nhận từ `PENDING`, `FAILED`, `NEEDS_BANK_INFO`. Trạng thái khác → `409`.
+`COMPLETED` bắt buộc `transferReference` (≤ 100), thiếu → `400`. `COMPLETED` chỉ nhận từ `MANUAL`, bởi người đang giữ; `REJECTED` nhận từ `PENDING`, `FAILED`, `NEEDS_BANK_INFO`. Trạng thái khác → `409`. `transferReference` đã dùng cho khoản hoàn khác → `409`.
+
+Nhận chuyển tay (`manual-claim`, `claim`) → `409` nếu payOS cho thấy lệnh cũ của khoản đó còn hiệu lực. Không tra được payOS thì vẫn cho nhận, vì đây là đường dự phòng.
 
 ### `GET /admin/refunds` — thay đổi
 Lọc `status` nhận thêm `PROCESSING`, `MANUAL`, `FAILED`, `NEEDS_BANK_INFO`. Mỗi dòng thêm `bankBin` (đã suy từ tên nếu khớp, hoặc `null`), `fingerprint`, `manualBy`, `transferReference`, `transferError`.

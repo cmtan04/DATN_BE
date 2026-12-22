@@ -94,7 +94,7 @@ Số tài khoản bỏ khoảng trắng rồi kiểm tra theo mẫu `^[0-9A-Za-z
 | `970446` | VRB (đúng: `970421`) | Co-opBank |
 | `970435` | CIMB (đúng: `422589`) | Không có trong danh sách |
 
-**Quyết định**: Sửa theo danh sách chính thức. Tách tập được chọn để nhận tiền: chỉ mã có `transferSupported = 1` (bỏ DongA/Vikki, PublicBank, Hong Leong, VRB, IBK, UOB). Tên của mã không được chọn vẫn giữ để hiển thị dữ liệu cũ. Không tự sửa dữ liệu cũ vì không biết Chủ cơ sở chọn theo tên hay theo mã. Bước phát hành trong `quickstart.md` đếm các dòng dùng 5 mã này; CMS chưa có màn hình khai báo nên dự kiến bằng 0.
+**Quyết định**: Sửa theo danh sách chính thức. Tách tập được chọn để nhận tiền: chỉ mã có `transferSupported = 1` (bỏ DongA/Vikki, PublicBank, Hong Leong, VRB, IBK, UOB). Tên của mã không được chọn vẫn giữ để hiển thị dữ liệu cũ. Ví điện tử (MoMo, ZaloPay, PVcomBank Pay, BaoKim, MVAS) cố ý không đưa vào vì chưa kiểm chứng kênh chi payOS chuyển được tới ví. Không tự sửa dữ liệu cũ vì không biết Chủ cơ sở chọn theo tên hay theo mã. Bước phát hành trong `quickstart.md` đếm các dòng dùng 5 mã này; CMS chưa có màn hình khai báo nên dự kiến bằng 0.
 
 ## R13. Mã tham chiếu và nội dung chuyển
 - `referenceId` có 8 ký tự ngẫu nhiên lấy từ `idempotencyKey`. Nếu không, hai cơ sở dữ liệu dùng chung kênh payOS sẽ trùng `RF-1-1`, và bước tra có thể nhận nhầm lệnh cũ rồi báo hoàn tất mà không chuyển.
@@ -130,6 +130,13 @@ Trước khi nhận kết luận, máy chủ tra payOS ngoài giao dịch, rồi
 | Đã thất bại | Từ chối | Nhận |
 | Tra được, không có lệnh | Nhận | Nhận, nếu lần gửi cuối cách ít nhất 24 giờ **và** dòng chưa có `gatewayId` |
 | Dòng thuộc kênh chi khác kênh đang cấu hình | Từ chối | Từ chối |
+
+Bổ sung sau review độc lập 2026-12-22:
+- Lỗi khi ghi kết quả vào cơ sở dữ liệu cũng được cảnh báo sau 24 giờ như lỗi tra cứu.
+- Trước lần chuyển mới, tra lại **mọi** lệnh từng gửi đã đóng, không chỉ lệnh đóng tay.
+- Lệnh từng gửi lại mà payOS báo thất bại: tra theo `referenceId` xem có lệnh thứ hai không rồi mới đóng.
+- Lệnh `QUEUED` quá 24 giờ vì thiếu khóa có cảnh báo riêng và vẫn gửi được khi có khóa lại.
+- Ngân hàng do Quản trị viên chọn bị bỏ khi lệnh lỗi, để chọn lại được.
 
 Vì đã cảnh báo thì không gửi lại nữa (R4 bước 6), không thể có lệnh đang bay khi kết luận.
 

@@ -8,7 +8,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { DataSource, In, IsNull, LessThan, Not } from 'typeorm';
+import { DataSource, In, IsNull, LessThan, MoreThan } from 'typeorm';
 import { IsolationLevel, Transactional } from 'typeorm-transactional';
 import { NotificationType } from '@/assets/enum/notification.enum';
 import {
@@ -56,7 +56,7 @@ const CHECKS_PER_RUN = 100;
 const { QUEUED, SENDING, SENT, SUCCEEDED, FAILED } = BankTransferStatus;
 const OPEN = [QUEUED, SENDING, SENT];
 
-type Alert = 'stuck' | 'mismatch' | 'failed' | 'name';
+type Alert = 'unsent' | 'stuck' | 'mismatch' | 'failed' | 'name';
 type SkipReason =
   | 'BANK_UNKNOWN'
   | 'BANK_UNSUPPORTED'
@@ -342,6 +342,8 @@ export class BankTransferService {
         accountHolder: target.accountHolder,
         status: QUEUED,
         approvedBy: adminId,
+        // Not CURRENT_TIMESTAMP: that follows the time zone of the database.
+        createdAt: new Date(),
       });
     } catch (error) {
       if (!isDuplicateKey(error)) throw error;
@@ -414,7 +416,7 @@ export class BankTransferService {
     if (this.isForeign(row)) return this.alert(row, 'stuck');
     if (row.status === QUEUED) {
       if (this.gateway.channel) await this.send(row);
-      else if (overdue) await this.alert(row, 'stuck');
+      else if (overdue) await this.alert(row, 'unsent');
       return;
     }
     if (
@@ -427,11 +429,11 @@ export class BankTransferService {
     let results: PayoutResult[];
     try {
       results = await this.lookUp(row);
+      if (results.length) await this.apply(row, results);
     } catch (error) {
       if (overdue) await this.alert(row, 'stuck');
       throw error;
     }
-    if (results.length) await this.apply(row, results);
     if (overdue) await this.alert(row, 'stuck');
     if (results.length || overdue || row.alertedAt) return;
     if (row.sendCount >= MAX_SENDS) return this.alert(row, 'stuck');
@@ -463,7 +465,7 @@ export class BankTransferService {
         bankBin: row.bankBin,
         accountNumber: row.accountNumber,
       });
-      await this.apply(row, [result]);
+      await this.apply(row, await this.withTwins(row, sendCount, result));
     } catch (error) {
       const results = await this.gateway.findByReference(row.referenceId);
       if (results.length) await this.apply(row, results);
@@ -473,10 +475,26 @@ export class BankTransferService {
     }
   }
 
-  private lookUp(row: TBBankTransfer): Promise<PayoutResult[]> {
+  private async lookUp(row: TBBankTransfer): Promise<PayoutResult[]> {
     return row.gatewayId
-      ? this.gateway.get(row.gatewayId).then((result) => [result])
+      ? this.withTwins(
+          row,
+          row.sendCount,
+          await this.gateway.get(row.gatewayId),
+        )
       : this.gateway.findByReference(row.referenceId);
+  }
+
+  /** After a resend, one failure proves nothing about the other request. */
+  private async withTwins(
+    row: TBBankTransfer,
+    sendCount: number,
+    result: PayoutResult,
+  ): Promise<PayoutResult[]> {
+    if (sendCount < 2 || !outcomesOf([result]).includes('FAILED'))
+      return [result];
+    const all = await this.gateway.findByReference(row.referenceId);
+    return all.length > 1 ? all : [result];
   }
 
   /** Records what the gateway says about a transfer. */
@@ -658,26 +676,49 @@ export class BankTransferService {
   ): Promise<void> {
     if (!this.gateway.channel)
       throw new ServiceUnavailableException('Kênh chi chưa được cấu hình');
-    // An admin once said "not sent" about these: make sure it stayed that way.
-    const closedByHand = await this.dataSource.manager.find(TBBankTransfer, {
+    for (const row of await this.findSentAndFailed(kind, sourceIds)) {
+      // Without its channel, only a failure payOS itself reported is trusted.
+      if (this.isForeign(row) ? row.resolvedBy : await this.isAlive(row))
+        this.refuseAlive(row);
+    }
+  }
+
+  /**
+   * Before paying by hand. Only refuses on evidence: this is also the way out
+   * when payOS is down or no longer configured.
+   */
+  public async assertNoLiveTransfer(
+    kind: BankTransferKind,
+    sourceId: number,
+  ): Promise<void> {
+    if (!this.gateway.channel) return;
+    for (const row of await this.findSentAndFailed(kind, [sourceId]))
+      if (!this.isForeign(row) && (await this.isAlive(row).catch(() => false)))
+        this.refuseAlive(row);
+  }
+
+  /** Attempts considered failed, but which payOS may have received. */
+  private findSentAndFailed(kind: BankTransferKind, sourceIds: number[]) {
+    return this.dataSource.manager.find(TBBankTransfer, {
       where: {
         kind,
         sourceId: In(sourceIds),
         status: FAILED,
-        resolvedBy: Not(IsNull()),
+        sendCount: MoreThan(0),
       },
     });
-    for (const row of closedByHand) {
-      const alive =
-        this.isForeign(row) ||
-        outcomesOf(await this.lookUpOr503(row)).some(
-          (state) => state !== 'FAILED',
-        );
-      if (alive)
-        throw new ConflictException(
-          `Lệnh cũ ${row.referenceId} có thể vẫn còn hiệu lực. Hãy kiểm tra trên payOS trước khi duyệt lại.`,
-        );
-    }
+  }
+
+  private async isAlive(row: TBBankTransfer): Promise<boolean> {
+    return outcomesOf(await this.lookUpOr503(row)).some(
+      (state) => state !== 'FAILED',
+    );
+  }
+
+  private refuseAlive({ referenceId }: TBBankTransfer): never {
+    throw new ConflictException(
+      `Lệnh cũ ${referenceId} có thể vẫn còn hiệu lực. Hãy kiểm tra trên payOS trước khi chuyển lại.`,
+    );
   }
 
   private async lookUpOr503(row: TBBankTransfer): Promise<PayoutResult[]> {
@@ -820,6 +861,10 @@ export class BankTransferService {
       name: [
         'Tên người nhận không khớp',
         'Tiền đã chuyển nhưng tên chủ tài khoản khác tên đã khai. Hãy kiểm tra lại.',
+      ],
+      unsent: [
+        'Lệnh chuyển tiền chưa gửi được',
+        'Kênh chi chưa được cấu hình. Hãy khôi phục khóa hoặc hủy lệnh.',
       ],
     }[reason];
     const admins = await this.notifications.activeAdminIds();

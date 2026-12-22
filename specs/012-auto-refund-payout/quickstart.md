@@ -35,8 +35,8 @@ Test luôn thay `PAYOUT_GATEWAY` bằng bản giả và đặt `PAYOS_PAYOUT_*` 
    Kiểm tra mã ngân hàng cũ, cả hai số phải bằng 0; khác 0 thì yêu cầu Chủ cơ sở khai báo lại trước khi tiếp tục:
 
    ```sql
-   SELECT (SELECT COUNT(*) FROM tb_owner_bank_account WHERE bankBin IN ('970427','970454','970442','970446','970435')) AS accounts,
-          (SELECT COUNT(*) FROM tb_owner_payout WHERE status = 'PROCESSING' AND bankBin IN ('970427','970454','970442','970446','970435')) AS payouts;
+   SELECT (SELECT COUNT(*) FROM tb_owner_bank_account WHERE bankBin IN ('970427','970454','970442','970446','970435','970406','970439','970421','970455','970458')) AS accounts,
+          (SELECT COUNT(*) FROM tb_owner_payout WHERE status = 'PROCESSING' AND bankBin IN ('970427','970454','970442','970446','970435','970406','970439','970421','970455','970458')) AS payouts;
    ```
 1. Khai báo IP máy chủ trong kênh chuyển tiền trên payOS nếu trang yêu cầu.
    **Không đổi khóa kênh chi** khi còn lệnh đang chạy; câu sau phải trả 0: `SELECT COUNT(*) FROM tb_bank_transfer WHERE status IN ('QUEUED','SENDING','SENT');`. Lệnh của kênh cũ chỉ xử lý tiếp được khi khôi phục khóa cũ.

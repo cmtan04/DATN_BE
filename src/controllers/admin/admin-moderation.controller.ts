@@ -11,10 +11,12 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { BankTransferKind } from '@/assets/enum/payment.enum';
 import { UserRole } from '@/assets/enum/user.enum';
 import { Role } from '@/common/decorators/role.decorator';
 import { Audience } from '@/common/decorators/audience.decorator';
 import { User } from '@/common/decorators/user.decorator';
+import { BankTransferService } from '@/services/bank-transfer.service';
 import { AdminModerationService } from '@/services/admin/admin-moderation.service';
 import {
   AdminLocationTypeDto,
@@ -34,7 +36,10 @@ import {
 @Role(UserRole.ADMIN)
 @Audience('cms')
 export class AdminModerationController {
-  constructor(private readonly moderationService: AdminModerationService) {}
+  constructor(
+    private readonly moderationService: AdminModerationService,
+    private readonly transfers: BankTransferService,
+  ) {}
 
   @Patch('locations/:id/status')
   public async updateLocationStatus(
@@ -92,6 +97,7 @@ export class AdminModerationController {
     @Param('id', ParseIntPipe) id: number,
     @User('id') adminId: number,
   ) {
+    await this.transfers.assertNoLiveTransfer(BankTransferKind.REFUND, id);
     return await this.moderationService.claimManualRefund(id, adminId);
   }
 

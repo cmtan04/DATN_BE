@@ -40,7 +40,11 @@ import {
   resolveBookingWindow,
 } from '@/utils/date.util';
 import { isOwnerInactive } from '@/utils/owner.util';
-import { ACCOUNT_NUMBER, cleanAccount } from '@/utils/bank-transfer.util';
+import {
+  ACCOUNT_NUMBER,
+  cleanAccount,
+  guestRefundStatus,
+} from '@/utils/bank-transfer.util';
 import { findRefundBank, getBankNameByBin } from '@/utils/vietqr-bank.util';
 import { getSupportZalo } from '@/utils/support.util';
 import { generateCode } from '@/utils/nanoID.util';
@@ -55,12 +59,6 @@ import { TBBooking } from '@/entities/booking.entity';
 import { NotificationWriter } from '@/services/notification-writer.service';
 import { NotificationType } from '@/assets/enum/notification.enum';
 import { NotificationResponseDto } from '@/dtos/notification.dto';
-
-/** Guests only need to know the money is on its way, not how. */
-const guestRefundStatus = (status?: RefundStatus | null) =>
-  status === RefundStatus.FAILED || status === RefundStatus.MANUAL
-    ? RefundStatus.PROCESSING
-    : (status ?? null);
 
 @Injectable()
 export class BookingService {

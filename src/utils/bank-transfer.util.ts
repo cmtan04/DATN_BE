@@ -3,10 +3,17 @@ import { EntityManager, In } from 'typeorm';
 import {
   BankTransferKind,
   BankTransferStatus,
+  RefundStatus,
 } from '@/assets/enum/payment.enum';
 import { UserRole, UserStatus } from '@/assets/enum/user.enum';
 import { TBBankTransfer } from '@/entities/bank_transfer.entity';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
+
+/** Guests and owners only need to know the money is on its way, not how. */
+export const guestRefundStatus = (status?: RefundStatus | null) =>
+  status === RefundStatus.FAILED || status === RefundStatus.MANUAL
+    ? RefundStatus.PROCESSING
+    : (status ?? null);
 
 export const ACCOUNT_NUMBER = /^[0-9A-Za-z]{6,19}$/;
 

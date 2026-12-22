@@ -37,6 +37,8 @@ const matches = (value: unknown, wanted: unknown): boolean => {
     return !matches(value, wanted.child ?? wanted.value);
   if (wanted.type === 'lessThan')
     return value !== null && (value as Date) < (wanted.value as Date);
+  if (wanted.type === 'moreThan')
+    return (value as number) > (wanted.value as number);
   throw new Error('unsupported operator ' + wanted.type);
 };
 
@@ -387,6 +389,71 @@ describe('BankTransferService', () => {
       recipientName: 'TRAN THI B',
     });
     expect(alerts()).toEqual(['name']);
+  });
+
+  it('alerts when a known result can never be recorded', async () => {
+    // E.g. the bank reference was typed on another payout by mistake.
+    const row = sending({
+      status: SENT,
+      gatewayId: 'gw-1',
+      createdAt: ago(OVERDUE_MS + 1000),
+    });
+    gateway.get.mockResolvedValue(answer(['SUCCEEDED']));
+    refunds.completeRefund.mockImplementation(() => {
+      Object.assign(row, { status: SENT }); // the transaction rolls back
+      return Promise.reject(new ConflictException());
+    });
+    await advance();
+    expect(alerts()).toEqual(['stuck']);
+    expect(row.alertedAt).toBeInstanceOf(Date);
+  });
+
+  it('still sends an old approval once the channel is back', async () => {
+    const row = given({ createdAt: ago(OVERDUE_MS + 1000) });
+    gateway.channel = null;
+    await service.advance(1);
+    expect(alerts()).toEqual(['unsent']);
+    gateway.channel = 'channel-a';
+    gateway.create.mockResolvedValue(answer(['SUCCEEDED']));
+    await service.advance(1);
+    expect(row.status).toBe(SUCCEEDED);
+  });
+
+  it('looks for a twin before believing that a resent transfer failed', async () => {
+    const twins = [answer(['FAILED']), answer(['PENDING'], {}, { id: 'gw-2' })];
+    const row = sending({ status: SENT, gatewayId: 'gw-1', sendCount: 2 });
+    gateway.get.mockResolvedValue(twins[0]);
+    gateway.findByReference.mockResolvedValue(twins);
+    await advance();
+    expect(row).toMatchObject({ status: SENT, lockKey: 'REFUND:7' });
+
+    // The same when the resend itself answers with a failure.
+    const resent = sending();
+    gateway.findByReference.mockResolvedValueOnce([]);
+    gateway.create.mockResolvedValue(twins[0]);
+    await advance();
+    expect(resent).toMatchObject({ status: SENDING, lockKey: 'REFUND:7' });
+    expect(alerts()).toEqual(['mismatch']);
+  });
+
+  it('rechecks old attempts before any new payment', async () => {
+    const approve = () => service.approveRefund(7, 5, { fingerprint: 'x' });
+    const manual = () => service.assertNoLiveTransfer(row.kind, 7);
+    const refused = { status: FAILED, lockKey: null, sendCount: 1 };
+    let row = sending(refused);
+    gateway.findByReference.mockResolvedValue([answer(['SUCCEEDED'])]);
+    await expect(approve()).rejects.toThrow('có thể vẫn còn hiệu lực');
+    await expect(manual()).rejects.toThrow('có thể vẫn còn hiệu lực');
+    // Paying by hand is the way out when payOS cannot be reached.
+    gateway.findByReference.mockRejectedValue(lost);
+    await expect(manual()).resolves.toBeUndefined();
+    gateway.channel = null;
+    await expect(manual()).resolves.toBeUndefined();
+    // A failure the old channel itself reported does not block a new one.
+    gateway.channel = 'channel-b';
+    row = sending(refused);
+    refunds.lockRefund.mockRejectedValue(new Error('reached'));
+    await expect(approve()).rejects.toThrow('reached');
   });
 
   it('stops the run when the gateway asks to slow down', async () => {

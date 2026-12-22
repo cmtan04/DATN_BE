@@ -374,6 +374,14 @@ export class AdminModerationService {
           'Hãy nhận chuyển tay yêu cầu này trước khi ghi nhận đã chuyển',
         );
       await this.assertHolder(refund, adminId);
+      if (
+        await this.refundRepo.exists({
+          where: { transferReference: dto.transferReference },
+        })
+      )
+        throw new ConflictException(
+          'Mã giao dịch này đã được dùng cho một khoản khác',
+        );
       return this.settleRefund(
         refund,
         RefundStatus.COMPLETED,
@@ -488,6 +496,8 @@ export class AdminModerationService {
     this.assertStatus(refund, [RefundStatus.PROCESSING]);
     refund.status = RefundStatus.FAILED;
     refund.needsReview = true;
+    // Drops a bank picked by an admin, so that another one can be picked.
+    refund.bankBin = findRefundBank({ bankName: refund.bankName }).bin ?? null;
     await this.refundRepo.save(refund);
   }
 

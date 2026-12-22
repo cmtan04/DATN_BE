@@ -81,7 +81,7 @@
 ## Phase 9: Polish
 
 - [X] T032 Kiểm tra log và thông báo trong `test/uc12-bank-transfer-live-db.e2e-spec.ts` không chứa khóa hoặc số tài khoản đầy đủ (FR-018), và đối soát tổng tiền theo SC-005
-- [ ] T033 Chạy toàn bộ quickstart tự động: build, lint, unit, mocked E2E, live E2E của mọi UC; dọn schema tạm
+- [X] T033 Chạy toàn bộ quickstart tự động: build, lint, unit, mocked E2E, live E2E của mọi UC; dọn schema tạm
 - [X] T034 Cập nhật `docs/usecase-audit.md` và `docs/task.md`, gồm việc cho `cms-datn`, `fe-datn`, `mobile-app` và lưu ý phát hành CMS cùng đợt (R11)
 
 ## Dependencies & Execution Order

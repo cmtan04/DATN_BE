@@ -595,6 +595,7 @@ describeLive('UC-12 live MySQL automatic transfers', () => {
       transactions: [],
     });
     expect((await approve(id)).status).toBe(409);
+    await admin('post', `refunds/${id}/manual-claim`).expect(409);
     expect(await transfersOf(id)).toHaveLength(1);
   });
 
@@ -756,6 +757,38 @@ describeLive('UC-12 live MySQL automatic transfers', () => {
       transferReference: running.id,
     });
     expect(await noticeCount(`payout:${id}:paid`)).toBe(1);
+  });
+
+  it('lets an admin finish a payout whose reference was typed elsewhere', async () => {
+    await setAccount();
+    const id = await newPayout();
+    payos.next = 'PENDING';
+    expect((await approve(id, 'payouts')).status).toBe(200);
+    await until(
+      async () => (await transfersOf(id, 'OWNER_PAYOUT'))[0]?.status === 'SENT',
+    );
+    const [transfer] = await transfersOf(id, 'OWNER_PAYOUT');
+    const sent = payos.accepted.get(transfer.referenceId)!;
+    const other = await newPayout();
+    const claimed = await admin('post', `payouts/${other}/claim`).expect(200);
+    await admin('post', `payouts/${other}/confirm`, {
+      claimVersion: (claimed.body as { claimVersion: number }).claimVersion,
+      transferReference: sent.id,
+    }).expect(200);
+
+    sent.transactions[0].state = 'SUCCEEDED';
+    await makeOld('tb_bank_transfer', 'createdAt', transfer.id, 25);
+    await service.tick();
+    expect((await payoutRow(id)).status).toBe('PROCESSING');
+    await admin('post', `transfers/${transfer.id}/resolve`, {
+      outcome: 'SENT',
+      transferReference: 'FT-REAL',
+      note: 'Đã đối chiếu',
+    }).expect(200);
+    expect(await payoutRow(id)).toMatchObject({
+      status: 'PAID',
+      transferReference: 'FT-REAL',
+    });
   });
 
   it('never pays a refund held by hand, whatever happened before', async () => {

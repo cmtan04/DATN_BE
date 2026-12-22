@@ -15,7 +15,12 @@ import { AdminModerationService } from './admin-moderation.service';
 
 describe('AdminModerationService refunds', () => {
   const manager = { exists: jest.fn() };
-  const refunds = { findOne: jest.fn(), save: jest.fn(), manager };
+  const refunds = {
+    findOne: jest.fn(),
+    save: jest.fn(),
+    exists: jest.fn(),
+    manager,
+  };
   const payments = { update: jest.fn() };
   const notifications = { stage: jest.fn() };
   const emails = { stage: jest.fn() };
@@ -192,6 +197,52 @@ describe('AdminModerationService refunds', () => {
       status: RefundStatus.FAILED,
     });
   });
+
+  it.each([RefundStatus.FAILED, RefundStatus.NEEDS_BANK_INFO])(
+    'lets an admin reject or hold a %s refund',
+    async (status) => {
+      given(status);
+      await expect(
+        service.updateRefundStatus(
+          3,
+          { status: 'REJECTED', adminNote: 'x' },
+          99,
+        ),
+      ).resolves.toMatchObject({ status: RefundStatus.REJECTED });
+      given(status);
+      await expect(service.claimManualRefund(3, 99)).resolves.toMatchObject({
+        status: RefundStatus.MANUAL,
+        manualBy: 99,
+      });
+    },
+  );
+
+  it('refuses a bank reference that already closed another refund', async () => {
+    given(RefundStatus.MANUAL, { manualBy: 99 });
+    refunds.exists.mockResolvedValue(true);
+    await expect(
+      service.updateRefundStatus(
+        3,
+        { status: 'COMPLETED', transferReference: 'FT-10' },
+        99,
+      ),
+    ).rejects.toThrow(ConflictException);
+    expect(refunds.save).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['tên lạ', null], // picked by an admin: may be picked again
+    ['Vietcombank', '970436'],
+  ])(
+    'after a failure, the bank follows the guest: %s',
+    async (bankName, bin) => {
+      given(RefundStatus.PROCESSING, { bankName, bankBin: '970422' });
+      await service.failRefundTransfer(3);
+      expect(refunds.save).toHaveBeenCalledWith(
+        expect.objectContaining({ status: RefundStatus.FAILED, bankBin: bin }),
+      );
+    },
+  );
 
   it('asks the guest again with a new notice every round', async () => {
     await service.requestBankUpdate(3, 'Sai số');
