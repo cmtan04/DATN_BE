@@ -1,6 +1,7 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
 const TABLE = 'tb_user_device_token';
+const TOKEN_INDEX = 'UQ_USER_DEVICE_TOKEN_TOKEN';
 const DRIFTED_COLLATION = 'utf8mb4_bin';
 const LEGACY_COLLATION = 'utf8mb4_unicode_ci';
 const TARGET_COLLATION = 'utf8mb4_0900_bin';
@@ -46,11 +47,27 @@ export class AlignDeviceTokenCollation1797400000000 implements MigrationInterfac
       );
     }
 
+    // TiDB rejects changing column collation while an index exists on that column.
+    const indexRows = (await queryRunner.query(
+      'SELECT 1 FROM information_schema.STATISTICS ' +
+        'WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ? LIMIT 1',
+      [TABLE, TOKEN_INDEX],
+    )) as unknown[];
+    if (indexRows.length > 0) {
+      await queryRunner.query(`ALTER TABLE ${TABLE} DROP INDEX ${TOKEN_INDEX}`);
+    }
+
     await queryRunner.query(
       `ALTER TABLE ${TABLE} MODIFY COLUMN token varchar(512) ` +
         `CHARACTER SET utf8mb4 COLLATE ${nextCollation} NOT NULL ` +
         "COMMENT 'FCM/APNs device token'",
     );
+
+    if (indexRows.length > 0) {
+      await queryRunner.query(
+        `ALTER TABLE ${TABLE} ADD UNIQUE INDEX ${TOKEN_INDEX} (token)`,
+      );
+    }
   }
 
   public async down(): Promise<void> {

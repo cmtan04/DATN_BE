@@ -17,7 +17,10 @@ export class Uc02NotificationDelivery1797465600000 implements MigrationInterface
       await runner.query(
         'ALTER TABLE tb_notification ' +
           "ADD COLUMN type varchar(50) NOT NULL DEFAULT 'GENERAL', " +
-          'ADD COLUMN eventKey varchar(128) NULL, ' +
+          'ADD COLUMN eventKey varchar(128) NULL',
+      );
+      await runner.query(
+        'ALTER TABLE tb_notification ' +
           'ADD UNIQUE INDEX UQ_NOTIFICATION_USER_EVENT (userId, eventKey)',
       );
     }
@@ -55,8 +58,10 @@ export class Uc02NotificationDelivery1797465600000 implements MigrationInterface
 
     if (notificationReady) {
       await runner.query(
-        'ALTER TABLE tb_notification DROP INDEX UQ_NOTIFICATION_USER_EVENT, ' +
-          'DROP COLUMN eventKey, DROP COLUMN type',
+        'ALTER TABLE tb_notification DROP INDEX UQ_NOTIFICATION_USER_EVENT',
+      );
+      await runner.query(
+        'ALTER TABLE tb_notification DROP COLUMN eventKey, DROP COLUMN type',
       );
     }
   }
