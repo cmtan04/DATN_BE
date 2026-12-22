@@ -12,7 +12,15 @@ import { TBPayment } from '@/entities/payment.entity';
 import { TBRefundRequest } from '@/entities/refund_request.entity';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
 import { TBUserProfile } from '@/entities/user/user_profile.entity';
-import { BookingStatus } from '@/assets/enum/payment.enum';
+import {
+  BookingStatus,
+  BookingType,
+  NoShowState,
+} from '@/assets/enum/payment.enum';
+import {
+  canReportNoShow,
+  isCancelledByAdmin,
+} from '@/utils/booking-closure.util';
 import { guestRefundStatus } from '@/utils/bank-transfer.util';
 import {
   GetOwnerBookingsQueryDto,
@@ -22,17 +30,17 @@ import {
 interface RawOwnerBookingRow {
   id: number;
   bookingCode: string;
-  bookingType: string;
+  bookingType: BookingType;
   locationId: number;
   locationName: string;
   userId: number;
   guestName: string | null;
   guestEmail: string | null;
   guestPhone: string | null;
-  startDate: string | null;
-  endDate: string | null;
-  startTime: string | null;
-  endTime: string | null;
+  startDate: Date;
+  endDate: Date;
+  startTime: Date | null;
+  endTime: Date | null;
   roomNumber: number;
   note: string | null;
   status: number;
@@ -42,6 +50,10 @@ interface RawOwnerBookingRow {
   checkedInAt: Date | null;
   checkedOutAt: Date | null;
   createdAt: Date;
+  cancelledBy: number | null;
+  cancelReason: string | null;
+  noShowState: NoShowState | null;
+  noShowAt: Date | null;
 }
 
 @Injectable()
@@ -81,6 +93,7 @@ export class OwnerBookingService {
       cancelled: 0,
       completed: 0,
       checked_in: 0,
+      no_show: 0,
     };
     const statusMap: Record<number, string> = {
       [BookingStatus.CREATED]: 'created',
@@ -89,6 +102,7 @@ export class OwnerBookingService {
       [BookingStatus.CANCELLED]: 'cancelled',
       [BookingStatus.COMPLETED]: 'completed',
       [BookingStatus.CHECKED_IN]: 'checked_in',
+      [BookingStatus.NO_SHOW]: 'no_show',
     };
     for (const row of countsRaw) {
       const key = statusMap[Number(row.status)];
@@ -161,6 +175,10 @@ export class OwnerBookingService {
         'b.checkedInAt AS checkedInAt',
         'b.checkedOutAt AS checkedOutAt',
         'b.createdAt AS createdAt',
+        'b.cancelledBy AS cancelledBy',
+        'b.cancelReason AS cancelReason',
+        'b.noShowState AS noShowState',
+        'b.noShowAt AS noShowAt',
       ])
       .orderBy('b.createdAt', 'DESC')
       .offset((page - 1) * limit)
@@ -193,6 +211,7 @@ export class OwnerBookingService {
         checkedInAt: r.checkedInAt,
         checkedOutAt: r.checkedOutAt,
         createdAt: r.createdAt,
+        ...this.closureView(r),
       })),
       meta: {
         page,
@@ -251,6 +270,7 @@ export class OwnerBookingService {
       checkedInAt: booking.checkedInAt,
       checkedOutAt: booking.checkedOutAt,
       createdAt: booking.createdAt,
+      ...this.closureView(booking),
       location: {
         id: location.id,
         name: location.name,
@@ -276,6 +296,29 @@ export class OwnerBookingService {
             amount: Number(latestRefund.refundAmount),
           }
         : null,
+    };
+  }
+
+  /** The guest's own words (arrivalNote) are for the admin only. */
+  private closureView(
+    booking: Pick<
+      TBBooking,
+      | 'userId'
+      | 'status'
+      | 'bookingType'
+      | 'cancelledBy'
+      | 'cancelReason'
+      | 'noShowState'
+      | 'noShowAt'
+    > &
+      Parameters<typeof canReportNoShow>[0],
+  ) {
+    return {
+      cancelledByAdmin: isCancelledByAdmin(booking),
+      cancelReason: booking.cancelReason,
+      noShowState: booking.noShowState,
+      noShowAt: booking.noShowAt,
+      canReportNoShow: canReportNoShow(booking),
     };
   }
 

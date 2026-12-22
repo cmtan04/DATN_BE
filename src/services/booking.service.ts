@@ -29,18 +29,25 @@ import {
 import {
   BookingStatus,
   BookingType,
+  NoShowState,
   RefundStatus,
 } from '@/assets/enum/payment.enum';
 import {
   addMinutes,
   calculateDurationHours,
   formatDateString,
+  formatVnTime,
   getCheckInWindow,
   getDateRange,
   getTouchedDateStrings,
   toVnDateString,
   resolveRequestedWindow,
 } from '@/utils/date.util';
+import {
+  completedNotice,
+  guestDeadline,
+  isCancelledByAdmin,
+} from '@/utils/booking-closure.util';
 import { isOwnerInactive } from '@/utils/owner.util';
 import {
   ACCOUNT_NUMBER,
@@ -114,6 +121,11 @@ export class BookingService {
             ? (b.refundAdminNote ?? null)
             : null,
         refundAmount: b.refundAmount == null ? null : Number(b.refundAmount),
+        cancelledByAdmin: isCancelledByAdmin({ ...b, userId }),
+        cancelReason: b.cancelReason ?? null,
+        noShowState: b.noShowState ?? null,
+        guestDeadline: guestDeadline(b),
+        canClaimArrival: b.noShowState === NoShowState.WAITING_GUEST,
         ...(b.refundStatus === RefundStatus.REJECTED
           ? {
               refundRejectReason: b.refundAdminNote ?? null,
@@ -657,7 +669,7 @@ export class BookingService {
       const now = new Date();
       const { opensAt, closesAt } = getCheckInWindow(booking);
       if (now < opensAt || now >= closesAt) {
-        const window = `từ ${this.formatVnTime(opensAt)} đến trước ${this.formatVnTime(closesAt)}`;
+        const window = `từ ${formatVnTime(opensAt)} đến trước ${formatVnTime(closesAt)}`;
         throw new BadRequestException(
           now < opensAt
             ? `Chưa đến ngày nhận phòng. Đơn này được nhận phòng ${window}`
@@ -700,6 +712,10 @@ export class BookingService {
       ],
       [BookingStatus.COMPLETED]: ['đã hoàn tất trước đó', booking.checkedOutAt],
       [BookingStatus.CANCELLED]: ['đã bị hủy', booking.cancelledAt],
+      [BookingStatus.NO_SHOW]: [
+        'đã ghi nhận khách không đến',
+        booking.noShowAt,
+      ],
     };
     const found = processed[booking.status];
     if (!found) return;
@@ -709,16 +725,8 @@ export class BookingService {
       error: 'Conflict',
       message:
         `Đơn đặt phòng ${text}` +
-        (processedAt ? ` (${this.formatVnTime(processedAt)})` : ''),
+        (processedAt ? ` (${formatVnTime(processedAt)})` : ''),
       processedAt: processedAt ?? null,
-    });
-  }
-
-  private formatVnTime(date: Date): string {
-    return date.toLocaleString('vi-VN', {
-      timeZone: 'Asia/Ho_Chi_Minh',
-      dateStyle: 'short',
-      timeStyle: 'short',
     });
   }
 
@@ -776,13 +784,7 @@ export class BookingService {
       booking.checkedOutAt = now;
       await bookingRepo.save(booking);
       notifications = await this.notificationWriter.record(manager, [
-        {
-          userId: booking.userId,
-          type: NotificationType.BOOKING_COMPLETED,
-          eventKey: `booking:${booking.id}:completed`,
-          title: 'Chuyến đi đã hoàn tất',
-          message: `Cảm ơn bạn đã lưu trú tại ${location.name} (đơn ${booking.bookingCode}). Hãy chia sẻ đánh giá của bạn về cơ sở này.`,
-        },
+        completedNotice(booking, location.name),
       ]);
       guestId = booking.userId;
 
