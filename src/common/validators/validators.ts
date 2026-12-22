@@ -5,8 +5,14 @@ import {
   ValidationArguments,
 } from 'class-validator';
 
+export const PASSWORD_REGEX = /^(?=.*[A-Za-z])(?=.*\d).+$/;
+export const PASSWORD_RULE_MESSAGE =
+  'Password must be at least 6 characters and contain at least one letter and one number';
+export const PHONE_REGEX = /^(\+84|0)[0-9]{8,10}$/;
+export const PHONE_RULE_MESSAGE = 'Phone number format is invalid';
+
 export function Trim() {
-  return Transform(({ value }) =>
+  return Transform(({ value }: { value: unknown }): unknown =>
     typeof value === 'string' ? value.trim() : value,
   );
 }
@@ -23,20 +29,21 @@ export function IsAfter(
       constraints: [property],
       options: validationOptions,
       validator: {
-        validate(value: any, args: ValidationArguments) {
-          const [relatedPropertyName] = args.constraints;
-          const relatedValue = (args.object as any)[relatedPropertyName];
+        validate(value: unknown, args: ValidationArguments) {
+          const [relatedPropertyName] = args.constraints as [string];
+          const obj = args.object as Record<string, unknown>;
+          const relatedValue = obj[relatedPropertyName];
 
           // Nếu 1 trong 2 field rỗng thì bỏ qua (để @IsNotEmpty xử lý)
           if (!value || !relatedValue) return true;
 
-          const startDate = new Date(relatedValue);
-          const endDate = new Date(value);
+          const startDate = new Date(relatedValue as string | number | Date);
+          const endDate = new Date(value as string | number | Date);
 
           return endDate > startDate; // Trả về true nếu hợp lệ
         },
         defaultMessage(args: ValidationArguments) {
-          const [relatedPropertyName] = args.constraints;
+          const [relatedPropertyName] = args.constraints as [string];
           return `${args.property} phải lớn hơn hoặc bằng ${relatedPropertyName}`;
         },
       },

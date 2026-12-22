@@ -8,6 +8,8 @@ import {
   CreateLocationRequestDto,
   CreateLocationResponseDto,
 } from '@/dtos/location/createLocation.dto';
+import { UpdateLocationRequestDto } from '@/dtos/location/updateLocation.dto';
+import { TBLocation } from '@/entities/location/location.entity';
 import { Transactional } from 'typeorm-transactional';
 
 @Injectable()
@@ -34,5 +36,18 @@ export class LocationService {
       ...payload,
       ownerId,
     });
+  }
+
+  @Transactional()
+  public async updateLocation(
+    ownerId: number,
+    locationId: number,
+    payload: UpdateLocationRequestDto,
+  ): Promise<TBLocation> {
+    return await this.locationRepository.updateOwnerLocation(
+      locationId,
+      ownerId,
+      payload,
+    );
   }
 }

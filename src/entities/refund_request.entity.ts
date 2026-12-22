@@ -66,4 +66,18 @@ export class TBRefundRequest extends BaseEntity {
     comment: 'Trang thai hoan tien',
   })
   status: RefundStatus;
+
+  @Column({
+    type: 'varchar',
+    length: 500,
+    nullable: true,
+    comment: 'Ghi chu / ly do tu choi cua admin',
+  })
+  adminNote?: string | null;
+
+  @Column({ type: 'int', nullable: true, comment: 'ID admin xu ly' })
+  processedBy?: number | null;
+
+  @Column({ type: 'timestamp', nullable: true, comment: 'Thoi diem xu ly' })
+  processedAt?: Date | null;
 }

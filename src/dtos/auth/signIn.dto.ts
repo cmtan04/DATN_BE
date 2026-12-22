@@ -1,17 +1,20 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Transform, Type } from 'class-transformer';
+import { Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEmail,
+  IsIn,
   IsNotEmpty,
   IsOptional,
   IsString,
   MaxLength,
 } from 'class-validator';
+import type { TokenAudience } from '@/common/decorators/audience.decorator';
+import { Trim } from '@/common/validators/validators';
 
 export class SignInRequestDto {
   @ApiProperty({ example: 'owner@test.com' })
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @Trim()
   @IsEmail()
   @MaxLength(255)
   email: string;
@@ -31,15 +34,30 @@ export class SignInRequestDto {
   @IsOptional()
   @IsBoolean()
   rememberMe?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Target platform scope (defaults to client if omitted)',
+    enum: ['client', 'cms'],
+    default: 'client',
+  })
+  @IsOptional()
+  @IsIn(['client', 'cms'])
+  audience?: TokenAudience;
 }
 
 export class SignInResponseDto {
+  @ApiProperty({ example: 'Sign in successfully' })
   message: string;
+
+  @ApiProperty()
   accessToken: string;
+
+  @ApiPropertyOptional()
   refreshToken?: string;
 }
 
 export class RefreshTokenRequestDto {
+  @ApiProperty()
   @IsString()
   @IsNotEmpty()
   refreshToken: string;

@@ -1,6 +1,14 @@
+import type { CreatePayosPaymentLinkResponse } from '@/dtos/payment/payos.dto';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, FindOptionsWhere, Repository } from 'typeorm';
+import {
+  EntityManager,
+  FindOptionsWhere,
+  In,
+  IsNull,
+  Not,
+  Repository,
+} from 'typeorm';
 import { TBPayment } from '@/entities/payment.entity';
 import { TBLocation } from '@/entities/location/location.entity';
 import { TBBooking } from '@/entities/booking.entity';
@@ -41,8 +49,20 @@ export class PaymentRepository {
     private readonly refundRequestRepository: Repository<TBRefundRequest>,
   ) {}
 
+  async findPayments(where: FindOptionsWhere<TBPayment>): Promise<TBPayment[]> {
+    return this.paymentRepository.find({ where, order: { id: 'DESC' } });
+  }
+
   async findPaymentByBookingId(bookingId: number) {
     return await this.paymentRepository.findOne({ where: { bookingId } });
+  }
+
+  async findPaymentOwnerId(paymentId: number): Promise<number | null> {
+    const payment = await this.paymentRepository.findOne({
+      where: { id: paymentId },
+      select: ['id', 'userId'],
+    });
+    return payment?.userId ?? null;
   }
 
   public async findBookingByCodeAndUser(
@@ -89,7 +109,7 @@ export class PaymentRepository {
         bookingId,
         status: PaymentStatus.UNPAID,
       },
-      order: { createdAt: 'DESC' },
+      order: { id: 'DESC' },
     });
   }
 
@@ -166,29 +186,42 @@ export class PaymentRepository {
     return await paymentRepo.save(paymentToCreate);
   }
 
-  public async updatePaymentCheckoutDetails(
+  async updatePaymentCheckoutDetails(
     paymentId: number,
-    payosOrderCode: number,
-    payosQrCode: string,
-    manager?: EntityManager,
+    checkoutDetails: CreatePayosPaymentLinkResponse,
   ): Promise<void> {
-    const repo = manager
-      ? manager.getRepository(TBPayment)
-      : this.paymentRepository;
-    await repo.update(paymentId, {
-      payosOrderCode,
-      qrCode: payosQrCode,
+    await this.paymentRepository.update(paymentId, {
+      payosOrderCode: checkoutDetails.orderCode,
+      qrCode: checkoutDetails.qrCode,
+      checkoutDetails,
     });
   }
 
-  public async findWebhookEvent(
-    payosEventKey: string,
-    manager?: EntityManager,
-  ): Promise<TBPayosWebhookEvent | null> {
-    const repo = manager
-      ? manager.getRepository(TBPayosWebhookEvent)
-      : this.webhookEventRepository;
-    return await repo.findOne({ where: { payosEventKey } });
+  async findPendingLinkClosures(bookingId?: number): Promise<TBPayment[]> {
+    return this.paymentRepository.find({
+      where: {
+        bookingId,
+        status: In([
+          PaymentStatus.CANCELLED,
+          PaymentStatus.FAILED,
+          PaymentStatus.EXPIRED,
+        ]),
+        payosOrderCode: Not(IsNull()),
+        linkClosedAt: IsNull(),
+      },
+      order: { id: 'ASC' },
+    });
+  }
+
+  async markLinkOpen(paymentId: number): Promise<void> {
+    await this.paymentRepository.update(paymentId, { linkClosedAt: null });
+  }
+
+  async markLinkClosed(paymentId: number): Promise<void> {
+    await this.paymentRepository.update(
+      { id: paymentId, linkClosedAt: IsNull() },
+      { linkClosedAt: new Date() },
+    );
   }
 
   public async findPaymentByOrderCode(
@@ -215,17 +248,31 @@ export class PaymentRepository {
     where: FindOptionsWhere<TBPayment>,
     status: PaymentStatus,
   ): Promise<void> {
-    await this.paymentRepository.update(where, { status });
+    await this.paymentRepository.update(
+      where,
+      status === PaymentStatus.PAID
+        ? { status, paidAt: new Date() }
+        : { status },
+    );
   }
 
-  public async createAndSaveWebhookEvent(
+  public async tryInsertWebhookEvent(
     payosEventKey: string,
     type: string,
-  ): Promise<void> {
-    await this.webhookEventRepository.save({
-      payosEventKey,
-      type,
-    });
+    manager?: EntityManager,
+    details: { paymentId?: number; amount?: number } = {},
+  ): Promise<boolean> {
+    const repo =
+      manager?.getRepository(TBPayosWebhookEvent) ??
+      this.webhookEventRepository;
+    const result = await repo
+      .createQueryBuilder()
+      .insert()
+      .values({ payosEventKey, type, ...details })
+      .orIgnore()
+      .updateEntity(false)
+      .execute();
+    return (result.raw as { affectedRows: number }).affectedRows === 1;
   }
 
   public async findUserEmail(

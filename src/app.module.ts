@@ -4,6 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { dataSourceOptions } from './data-source';
 import { AuthModule } from './modules/auth.module';
 import { LocationModule } from './modules/location.module';
+import { LocationReviewModule } from './modules/location-review.module';
 import { UserModule } from './modules/user.module';
 import { AdminModule } from './modules/admin.module';
 import { NotificationModule } from './modules/notification.module';
@@ -22,25 +23,31 @@ import { BookingProcessModule } from './modules/bookingProcess.module';
 import { addTransactionalDataSource } from 'typeorm-transactional';
 import { DataSource } from 'typeorm';
 import { OwnerModule } from './modules/owner.module';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { THROTTLER_OPTIONS } from './common/throttle.config';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     EventEmitterModule.forRoot(),
     ScheduleModule.forRoot(),
+    ThrottlerModule.forRoot(THROTTLER_OPTIONS),
     TypeOrmModule.forRootAsync({
       useFactory: () => dataSourceOptions,
-      dataSourceFactory: async (options) => {
+      dataSourceFactory: (options) => {
         if (!options) {
           throw new Error('Invalid options passed');
         }
         // Bọc DataSource bằng addTransactionalDataSource
-        return addTransactionalDataSource(new DataSource(options));
+        return Promise.resolve(
+          addTransactionalDataSource(new DataSource(options)),
+        );
       },
     }),
 
     AuthModule,
     LocationModule,
+    LocationReviewModule,
     UserModule,
     AdminModule,
     OwnerModule,
@@ -55,6 +62,11 @@ import { OwnerModule } from './modules/owner.module';
   ],
   controllers: [],
   providers: [
+    // First, so blocked requests never reach the token lookup in the DB.
+    {
+      provide: APP_GUARD,
+      useClass: ThrottlerGuard,
+    },
     {
       provide: APP_GUARD,
       useClass: JwtAuthGuard,

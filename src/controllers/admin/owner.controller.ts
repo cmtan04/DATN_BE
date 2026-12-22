@@ -18,10 +18,12 @@ import {
 import { User } from '@/common/decorators/user.decorator';
 import { UserRole } from '@assets/enum/user.enum';
 import { Role } from '@/common/decorators/role.decorator';
+import { Audience } from '@/common/decorators/audience.decorator';
 
 @Controller('admin')
 @ApiTags('Admin')
 @Role(UserRole.ADMIN)
+@Audience('cms')
 export class OwnerController {
   constructor(private readonly ownerService: OwnerService) {}
 
@@ -38,11 +40,13 @@ export class OwnerController {
     @User('role') adminRole: UserRole,
     @Param('userId', ParseIntPipe) userId: number,
     @Body() payload: UpdateOwnerStatusRequestDto,
+    @User('id') adminId: number,
   ): Promise<AdminOwnerResponseDto> {
     return await this.ownerService.updateOwnerStatus(
       adminRole,
       userId,
       payload,
+      adminId,
     );
   }
 }

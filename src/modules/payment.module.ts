@@ -11,7 +11,6 @@ import { TBBooking } from '@/entities/booking.entity';
 import { MailModule } from './mail.module';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
 import { TBUserProfile } from '@/entities/user/user_profile.entity';
-import { PayOSModule } from './payOS.module';
 
 import { PaymentRepository } from '@/repositories/payment.repository';
 import { TBRefundRequest } from '@/entities/refund_request.entity';
@@ -28,7 +27,6 @@ import { TBRefundRequest } from '@/entities/refund_request.entity';
     ]),
     AuthModule,
     MailModule,
-    PayOSModule,
   ],
   controllers: [PaymentController],
   providers: [PaymentService, PaymentRepository, PaymentPricingService],

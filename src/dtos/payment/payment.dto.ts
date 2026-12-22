@@ -1,4 +1,3 @@
-import { BookingStatus, PaymentStatus } from '@assets/enum/payment.enum';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
@@ -9,7 +8,6 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import { DateRangeDto } from '../dateRange.dto';
 import { CreatePayosPaymentLinkResponse } from './payos.dto';
 
 export class CheckoutPaymentRequestDto {
@@ -52,4 +50,27 @@ export class CheckoutPaymentRequestDto {
   note?: string;
 }
 
-export interface CheckoutPaymentResponseDto extends CreatePayosPaymentLinkResponse {}
+export class CheckoutPaymentResponseDto implements CreatePayosPaymentLinkResponse {
+  @ApiProperty()
+  orderCode: number;
+  @ApiProperty()
+  qrCode: string;
+  @ApiProperty()
+  bankName: string;
+  @ApiProperty()
+  accountName: string;
+  @ApiProperty()
+  accountNumber: string;
+  @ApiProperty({ description: 'Legacy gateway amount field, in VND' })
+  ammount: number;
+  @ApiProperty()
+  description: string;
+  @ApiPropertyOptional()
+  expiredAt?: number;
+  @ApiProperty({ description: 'Payment identifier used by the SSE endpoint' })
+  paymentId: number;
+  @ApiProperty()
+  depositAmount: number;
+  @ApiProperty()
+  holdExpiresAt: Date;
+}

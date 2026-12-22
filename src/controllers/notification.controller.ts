@@ -1,81 +1,171 @@
 import {
+  BadRequestException,
+  Body,
   Controller,
+  ForbiddenException,
   Get,
+  MessageEvent,
   Param,
   ParseIntPipe,
   Patch,
+  Post,
   Query,
   Sse,
-  UnauthorizedException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
-import { JwtService } from '@nestjs/jwt';
-import { ApiTags } from '@nestjs/swagger';
-import { fromEvent, map, Observable } from 'rxjs';
+import {
+  ApiCreatedResponse,
+  ApiExtraModels,
+  ApiOkResponse,
+  ApiOperation,
+  ApiQuery,
+  ApiTags,
+  getSchemaPath,
+} from '@nestjs/swagger';
+import {
+  defer,
+  fromEvent,
+  map,
+  merge,
+  Observable,
+  switchMap,
+  takeUntil,
+  timer,
+} from 'rxjs';
 import { Public } from '@/common/decorators/public.decorator';
-import { JwtPayload } from '@/dtos/jwt.dto';
-import { NotificationResponseDto } from '@/dtos/notification.dto';
-import { NotificationService } from '@/services/notification.service';
 import { User } from '@/common/decorators/user.decorator';
+import { StreamAuthService } from '@/common/jwt/stream-auth.service';
+import {
+  type DeviceTokenResponseDto,
+  FcmDeviceRegistrationDto,
+  LegacyDeviceRegistrationDto,
+  NotificationListResponseDto,
+  NotificationResponseDto,
+  RegisterDeviceTokenDto,
+} from '@/dtos/notification.dto';
+import { UserDecoratorDtoResponse } from '@/dtos/user/user.dto';
+import { NotificationService } from '@/services/notification.service';
 
 @Controller('notifications')
 @ApiTags('Notifications')
+@ApiExtraModels(
+  NotificationResponseDto,
+  NotificationListResponseDto,
+  FcmDeviceRegistrationDto,
+  LegacyDeviceRegistrationDto,
+)
 export class NotificationController {
   constructor(
     private readonly notificationService: NotificationService,
     private readonly eventEmitter: EventEmitter2,
-    private readonly jwtService: JwtService,
+    private readonly streamAuthService: StreamAuthService,
   ) {}
 
   @Get('me')
+  @ApiQuery({ name: 'includeUnreadCount', required: false, type: Boolean })
+  @ApiOkResponse({
+    schema: {
+      oneOf: [
+        {
+          type: 'array',
+          items: { $ref: getSchemaPath(NotificationResponseDto) },
+        },
+        { $ref: getSchemaPath(NotificationListResponseDto) },
+      ],
+    },
+  })
   public async getCurrentUserNotifications(
     @User('id') userId: number,
-  ): Promise<NotificationResponseDto[]> {
-    return await this.notificationService.getCurrentUserNotifications(userId);
+    @Query('includeUnreadCount') includeUnreadCount?: string,
+  ): Promise<NotificationResponseDto[] | NotificationListResponseDto> {
+    if (
+      includeUnreadCount !== undefined &&
+      includeUnreadCount !== 'true' &&
+      includeUnreadCount !== 'false'
+    ) {
+      throw new BadRequestException('includeUnreadCount must be true or false');
+    }
+    return this.notificationService.getCurrentUserNotifications(
+      userId,
+      includeUnreadCount === 'true',
+    );
+  }
+
+  @Post('device-token')
+  @ApiOperation({ summary: 'Register or update a push device' })
+  @ApiCreatedResponse({
+    schema: {
+      oneOf: [
+        { $ref: getSchemaPath(FcmDeviceRegistrationDto) },
+        { $ref: getSchemaPath(LegacyDeviceRegistrationDto) },
+      ],
+    },
+    description:
+      'FCM registration returns provider without a token. Legacy registration returns the token.',
+  })
+  public async registerDeviceToken(
+    @User() actor: UserDecoratorDtoResponse,
+    @Body() dto: RegisterDeviceTokenDto,
+  ): Promise<DeviceTokenResponseDto> {
+    return this.notificationService.registerDeviceToken(
+      actor.id,
+      dto,
+      actor.aud,
+      actor.role,
+    );
   }
 
   @Public()
   @Sse('stream/:userId')
-  public streamNotifications(
+  @ApiQuery({ name: 'audience', required: false, enum: ['client', 'cms'] })
+  @ApiOkResponse({
+    description:
+      'Each SSE data field contains a NotificationResponseDto JSON object.',
+    content: { 'text/event-stream': { schema: { type: 'string' } } },
+  })
+  public async streamNotifications(
     @Param('userId', ParseIntPipe) userId: number,
     @Query('token') token?: string,
-  ): Observable<MessageEvent> {
-    this.assertStreamToken(token, userId);
-
-    return fromEvent(this.eventEmitter, `notification.${userId}`).pipe(
-      map(
-        (data) =>
-          ({
-            data,
-          }) as MessageEvent,
+    @Query('audience') audience?: string,
+  ): Promise<Observable<MessageEvent>> {
+    if (audience !== undefined && audience !== 'client' && audience !== 'cms') {
+      throw new BadRequestException('audience must be client or cms');
+    }
+    const session = await this.streamAuthService.verifyNotificationSession(
+      token,
+      audience,
+    );
+    if (session.userId !== userId) {
+      throw new ForbiddenException('Cannot access this notification stream');
+    }
+    const revoked = this.streamAuthService.createRevocationSignal(
+      userId,
+      session.jti,
+    );
+    // takeUntil attaches the revocation listener before the persisted recheck.
+    return defer(() =>
+      this.streamAuthService.assertNotRevoked(session.jti),
+    ).pipe(
+      switchMap(() =>
+        fromEvent<NotificationResponseDto>(
+          this.eventEmitter,
+          'notification.' + userId,
+        ),
       ),
+      takeUntil(merge(revoked, timer(new Date(session.expiresAt)))),
+      map((data) => ({ data })),
     );
   }
 
   @Patch(':id/read')
+  @ApiOkResponse({ type: NotificationResponseDto })
   public async markCurrentUserNotificationRead(
     @User('id') userId: number,
     @Param('id', ParseIntPipe) notificationId: number,
   ): Promise<NotificationResponseDto> {
-    return await this.notificationService.markCurrentUserNotificationRead(
+    return this.notificationService.markCurrentUserNotificationRead(
       userId,
       notificationId,
     );
-  }
-
-  private assertStreamToken(token: string | undefined, userId: number): void {
-    if (!token) {
-      throw new UnauthorizedException('Missing stream token');
-    }
-
-    try {
-      const payload = this.jwtService.verify<JwtPayload>(token);
-
-      if (Number(payload.sub) !== userId) {
-        throw new UnauthorizedException('Invalid stream token');
-      }
-    } catch {
-      throw new UnauthorizedException('Invalid stream token');
-    }
   }
 }

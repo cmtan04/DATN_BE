@@ -83,14 +83,18 @@ export class CreateLocationServiceRequestDto {
 
   @ApiPropertyOptional({ example: 150000 })
   @IsOptional()
-  @ValidateIf((object) => object.isFree === false)
+  @ValidateIf(
+    (object: CreateLocationServiceRequestDto) => object.isFree === false,
+  )
   @Type(() => Number)
   @IsNumber()
   price?: number;
 
   @ApiPropertyOptional({ example: 'VND/tháng' })
   @IsOptional()
-  @ValidateIf((object) => object.isFree === false)
+  @ValidateIf(
+    (object: CreateLocationServiceRequestDto) => object.isFree === false,
+  )
   @IsString()
   @Trim()
   @IsNotEmpty({ message: 'Price is required when the product is not free' })
@@ -139,7 +143,7 @@ export class CreateLocationRequestDto {
 
   @ApiPropertyOptional({ example: 'Can ho day du tien nghi' })
   @IsOptional()
-  @Transform(({ value }) => {
+  @Transform(({ value }: { value: unknown }) => {
     if (typeof value !== 'string') {
       return value;
     }
@@ -163,6 +167,34 @@ export class CreateLocationRequestDto {
   @IsNotEmpty()
   @MaxLength(50)
   priceUnit: string;
+
+  @ApiPropertyOptional({ example: 150000 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  hourlyPrice?: number;
+
+  @ApiPropertyOptional({ example: 800000 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  nightlyPrice?: number;
+
+  @ApiPropertyOptional({ example: 2 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  minHours?: number;
+
+  @ApiPropertyOptional({ example: 30 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  bufferMinutes?: number;
 
   @ApiProperty({ example: 45 })
   @Type(() => Number)

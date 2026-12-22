@@ -1,16 +1,34 @@
+import { randomUUID } from 'node:crypto';
+import { ConfigService } from '@nestjs/config';
+import type { CreatePayosPaymentLinkResponse } from '@/dtos/payment/payos.dto';
+import { TBRefundRequest } from '@/entities/refund_request.entity';
+import { signQrTicketToken } from '@/utils/qr-ticket.util';
 import {
   Injectable,
+  Inject,
   Logger,
   BadRequestException,
+  BadGatewayException,
+  ConflictException,
   NotFoundException,
   InternalServerErrorException,
   HttpException,
   HttpStatus,
 } from '@nestjs/common';
-import { Cron, CronExpression } from '@nestjs/schedule';
-import { DataSource, In } from 'typeorm';
-import { PayOSService } from '@/services/payos.service';
-import { PaymentService } from '@/services/payment.service';
+import {
+  HOLD_SLOT_TTL_MS,
+  HoldSlotCacheService,
+} from './hold-slot-cache.service';
+import { DataSource } from 'typeorm';
+import {
+  PAYMENT_GATEWAY,
+  PAYMENT_GATEWAY_TIMEOUT_MS,
+  type IPaymentGateway,
+} from '@/common/interfaces/payment-gateway.interface';
+import {
+  PaymentService,
+  PAYOS_WEBHOOK_TEST_ORDER_CODE,
+} from '@/services/payment.service';
 import { BookingService } from '@/services/booking.service';
 import {
   CheckoutPaymentRequestDto,
@@ -20,483 +38,787 @@ import {
 } from '@/dtos/booking-process.dto';
 import {
   BookingStatus,
+  BookingType,
   PaymentStatus,
   RefundStatus,
 } from '@/assets/enum/payment.enum';
-import { getDateRange, formatDateString } from '@/utils/date.util';
 import { TBBooking } from '@/entities/booking.entity';
 import { TBPayment } from '@/entities/payment.entity';
 import { Webhook } from '@payos/node';
 import { UserService } from './user.service';
 import { User } from '@dtos/user/user.dto';
-import { Transactional } from 'typeorm-transactional';
+import {
+  IsolationLevel,
+  Transactional,
+  runOnTransactionCommit,
+} from 'typeorm-transactional';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { NotificationType } from '@/assets/enum/notification.enum';
+import { NotificationWriter } from '@/services/notification-writer.service';
 import { calculateRefundPercentage } from '@/utils/refund.util';
 @Injectable()
 export class BookingProcessService {
   private readonly logger = new Logger(BookingProcessService.name);
+  private readonly creatingLinks = new Map<
+    string,
+    Promise<CheckoutPaymentResponseDto>
+  >();
 
   constructor(
     private readonly dataSource: DataSource,
     private readonly bookingService: BookingService,
     private readonly paymentService: PaymentService,
-    private readonly payOSService: PayOSService,
+    @Inject(PAYMENT_GATEWAY) private readonly paymentGateway: IPaymentGateway,
     private readonly userService: UserService,
+    private readonly notificationWriter: NotificationWriter,
+    private readonly events: EventEmitter2,
+    private readonly holdSlots: HoldSlotCacheService,
+    private readonly config: ConfigService,
   ) {}
 
   // ─── Checkout Flow ──────────────────────────────
+  public async getPaymentOwnerId(paymentId: number): Promise<number | null> {
+    return await this.paymentService.getPaymentOwnerId(paymentId);
+  }
+
   public async createCheckout(
     userId: number,
     payload: CheckoutPaymentRequestDto,
   ): Promise<CheckoutPaymentResponseDto> {
-    // BƯỚC 1: Xử lý DB trong 1 Transaction ngắn (Tạo Payment tạm & Update Booking)
-    const { booking, payment, buyer } = await this.prepareCheckoutData(
+    const key = userId + ':' + payload.bookingCode;
+    let checkout = this.creatingLinks.get(key);
+    if (!checkout) {
+      checkout = this.checkoutOnce(userId, payload, true).finally(() =>
+        this.creatingLinks.delete(key),
+      );
+      this.creatingLinks.set(key, checkout);
+    }
+    return checkout;
+  }
+
+  private async checkoutOnce(
+    userId: number,
+    payload: CheckoutPaymentRequestDto,
+    allowReplacement: boolean,
+  ): Promise<CheckoutPaymentResponseDto> {
+    const { booking, payment } = await this.prepareCheckoutData(
       userId,
       payload,
     );
+    const holdExpiresAt = this.assertActiveHold(booking);
+    const details =
+      payment.checkoutDetails ??
+      (await this.createCheckoutLink(booking, payment, allowReplacement));
+    if (!details) return this.checkoutOnce(userId, payload, false);
+    return {
+      ...details,
+      paymentId: payment.id,
+      depositAmount: Number(payment.amount),
+      holdExpiresAt,
+    };
+  }
 
-    // BƯỚC 2: Transaction DB ĐÃ ĐÓNG! Bây giờ thoải mái gọi API PayOS (An toàn 100%)
+  private async createCheckoutLink(
+    booking: TBBooking,
+    payment: TBPayment,
+    allowReplacement: boolean,
+  ): Promise<CreatePayosPaymentLinkResponse | null> {
+    const [latest] = await this.paymentService.findPayments({ id: payment.id });
+    if (latest?.checkoutDetails && latest.status === PaymentStatus.UNPAID)
+      return latest.checkoutDetails;
+    if (!latest || latest.checkoutClaimId !== payment.checkoutClaimId)
+      throw new ConflictException(
+        'Liên kết thanh toán đang được tạo. Vui lòng thử lại.',
+      );
+    const buyer: User = await this.userService.getCurrentUser(booking.userId);
+    const returnUrl = this.paymentRedirectUrl('PAYOS_RETURN_URL');
+    const cancelUrl = this.paymentRedirectUrl('PAYOS_CANCEL_URL');
+    const holdExpiresAt = this.assertActiveHold(booking);
+    const orderCode = payment.payosOrderCode ?? payment.id;
+    let details: CreatePayosPaymentLinkResponse;
     try {
-      const payosResponse = await this.payOSService.createPaymentLink({
-        orderCode: payment.id,
+      details = await this.paymentGateway.createPaymentLink({
+        orderCode,
         amount: Number(payment.amount),
-        description: booking.bookingCode.replace('-', '').substring(0, 25),
+        description: booking.bookingCode
+          .replace(/[^A-Za-z0-9]/g, '')
+          .slice(0, 9),
         buyerName: buyer.profile?.fullName || 'Khách hàng',
         buyerEmail: buyer.email,
         buyerPhone: buyer.profile?.phoneNumber || '',
-        returnUrl: '',
-        cancelUrl: '',
+        returnUrl,
+        cancelUrl,
+        expiredAt: Math.floor(holdExpiresAt.getTime() / 1000),
         items: [
           {
-            name: `Thanh toán cọc (15%) - #${booking.bookingCode}`.substring(
-              0,
-              255,
-            ),
+            name: 'Thanh toán cọc (15%)',
             quantity: 1,
             price: Number(payment.amount),
           },
         ],
       });
-      await this.paymentService.updatePaymentCheckoutDetails(
-        payment.id,
-        payosResponse.orderCode,
-        payosResponse.qrCode,
-      );
-
-      return payosResponse;
     } catch (error) {
-      this.logger.error('Error creating PayOS payment link:', error);
-      if (error instanceof HttpException) {
-        throw error;
-      }
-      throw new InternalServerErrorException(
+      // Another instance may have registered the same PayOS order code.
+      const [current] = await this.paymentService.findPayments({
+        id: payment.id,
+      });
+      if (current?.checkoutDetails && current.status === PaymentStatus.UNPAID)
+        return current.checkoutDetails;
+      if (
+        allowReplacement &&
+        (await this.retireUnrecoverableLink(booking.id, payment, orderCode))
+      )
+        return null;
+      if (error instanceof HttpException) throw error;
+      throw new BadGatewayException(
         'Không thể kết nối với cổng thanh toán PayOS',
       );
     }
+    const result = await this.finalizeCheckout(booking.id, payment, details);
+    if (result === 'stale')
+      throw new ConflictException(
+        'Liên kết thanh toán đang được tạo. Vui lòng thử lại.',
+      );
+    if (result === 'closed') {
+      await this.paymentService.markLinkOpen(payment.id);
+      await this.closePaymentLink(
+        payment.id,
+        orderCode,
+        'Đơn đặt phòng không còn giữ chỗ',
+      );
+      throw new BadRequestException('Đơn đặt phòng không còn giữ chỗ');
+    }
+    return details;
   }
 
-  @Transactional()
+  private paymentRedirectUrl(
+    key: 'PAYOS_RETURN_URL' | 'PAYOS_CANCEL_URL',
+  ): string {
+    const configured = this.config.get<string>(key);
+    const value =
+      configured ||
+      (this.config.get<string>('NODE_ENV') === 'production'
+        ? ''
+        : 'http://localhost:5173/');
+    const url = URL.canParse(value) ? new URL(value) : null;
+    if (
+      !url ||
+      !['https:', 'http:'].includes(url.protocol) ||
+      url.username ||
+      url.password
+    ) {
+      throw new InternalServerErrorException(
+        'Invalid PayOS URL configuration: ' + key,
+      );
+    }
+    return url.href;
+  }
+
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   private async prepareCheckoutData(
     userId: number,
     payload: CheckoutPaymentRequestDto,
-  ): Promise<{ booking: TBBooking; payment: TBPayment; buyer: User }> {
-    const booking = await this.bookingService.findBooking({
+  ): Promise<{ booking: TBBooking; payment: TBPayment }> {
+    const reference = await this.bookingService.findBooking({
       bookingCode: payload.bookingCode,
-      userId: userId,
+      userId,
     });
-
-    if (
-      booking.status !== BookingStatus.CREATED &&
-      booking.status !== BookingStatus.PENDING_PAYMENT
-    ) {
+    const booking = await this.bookingService.lockBooking(reference.id);
+    if (!booking || booking.userId !== userId)
+      throw new NotFoundException('Booking not found');
+    if (!this.isAwaitingPayment(booking.status))
       throw new BadRequestException(
         'Booking không ở trạng thái có thể thanh toán',
       );
+    this.assertActiveHold(booking);
+    const existing = await this.paymentService.findExistingUnpaidPayment(
+      booking.id,
+    );
+    if (existing) {
+      if (!existing.checkoutDetails) {
+        const leaseMs = 4 * PAYMENT_GATEWAY_TIMEOUT_MS;
+        if (
+          existing.updatedAt &&
+          existing.updatedAt.getTime() > Date.now() - leaseMs
+        ) {
+          throw new ConflictException(
+            'Liên kết thanh toán đang được tạo. Vui lòng thử lại.',
+          );
+        }
+        existing.updatedAt = new Date();
+        existing.checkoutClaimId = randomUUID();
+        await this.paymentService.savePayment(existing);
+      }
+      return { booking, payment: existing };
     }
-
+    const [pendingClosure] = await this.paymentService.findPendingLinkClosures(
+      booking.id,
+    );
+    if (pendingClosure)
+      throw new ConflictException(
+        'Liên kết thanh toán cũ đang được đóng. Vui lòng thử lại.',
+      );
     const depositAmount = await this.paymentService.getBookingDeposit(booking);
-    if (!depositAmount || depositAmount <= 0) {
+    if (depositAmount <= 0)
       throw new BadRequestException('Số tiền đặt cọc không hợp lệ');
-    }
-
-    const buyer = await this.userService.getCurrentUser(userId);
-
     await this.bookingService.updateBookingStatus(
       booking.id,
       BookingStatus.PENDING_PAYMENT,
       payload.note,
     );
-
     const payment = await this.paymentService.createPayment(
       userId,
       booking,
       depositAmount,
     );
-
-    return { booking, payment, buyer };
+    // Assign the PayOS order before the provider can call back.
+    payment.payosOrderCode = payment.id;
+    payment.updatedAt = new Date();
+    payment.checkoutClaimId = randomUUID();
+    await this.paymentService.savePayment(payment);
+    return { booking, payment };
   }
+
+  private async retireUnrecoverableLink(
+    bookingId: number,
+    payment: TBPayment,
+    orderCode: number,
+  ): Promise<boolean> {
+    let status: string;
+    try {
+      status = (await this.paymentGateway.retrievePaymentLink(orderCode))
+        .status;
+    } catch {
+      return false;
+    }
+    if (!['PENDING', 'CANCELLED', 'EXPIRED', 'FAILED'].includes(status))
+      return false;
+    // Fence the old attempt before cancelling remotely. A replacement must wait for linkClosedAt.
+    if (!(await this.retireUnpaidAttempt(bookingId, payment))) return false;
+    if (status === 'PENDING') {
+      return this.closePaymentLink(
+        payment.id,
+        orderCode,
+        'Tạo lại liên kết thanh toán',
+      );
+    }
+    await this.paymentService.markLinkClosed(payment.id);
+    return true;
+  }
+
+  @Transactional()
+  private async retireUnpaidAttempt(
+    bookingId: number,
+    claim: TBPayment,
+  ): Promise<boolean> {
+    const booking = await this.bookingService.lockBooking(bookingId);
+    if (!booking || !this.isAwaitingPayment(booking.status)) return false;
+    const [payment] = await this.paymentService.findPayments({
+      id: claim.id,
+      bookingId,
+      status: PaymentStatus.UNPAID,
+    });
+    if (
+      !payment ||
+      payment.checkoutDetails ||
+      payment.checkoutClaimId !== claim.checkoutClaimId
+    )
+      return false;
+    await this.paymentService.updatePaymentStatus(
+      { id: claim.id },
+      PaymentStatus.CANCELLED,
+    );
+    return true;
+  }
+
+  @Transactional()
+  private async finalizeCheckout(
+    bookingId: number,
+    claim: TBPayment,
+    details: CreatePayosPaymentLinkResponse,
+  ): Promise<'saved' | 'closed' | 'stale'> {
+    const booking = await this.bookingService.lockBooking(bookingId);
+    const [payment] = await this.paymentService.findPayments({
+      id: claim.id,
+      bookingId,
+    });
+    if (!payment || payment.checkoutClaimId !== claim.checkoutClaimId)
+      return 'stale';
+    if (
+      !booking ||
+      booking.status === BookingStatus.CANCELLED ||
+      (this.isAwaitingPayment(booking.status) &&
+        this.holdDeadline(booking).getTime() <= Date.now())
+    )
+      return 'closed';
+    const awaiting =
+      this.isAwaitingPayment(booking.status) &&
+      payment.status === PaymentStatus.UNPAID;
+    const paid =
+      booking.status === BookingStatus.CONFIRMED &&
+      payment.status === PaymentStatus.PAID;
+    if (!awaiting && !paid) return 'stale';
+    await this.paymentService.updatePaymentCheckoutDetails(claim.id, details);
+    return 'saved';
+  }
+
   // ─── Webhook Flow ──────────────────────────────
 
-  public async handleWebhook(webhookBody: Webhook): Promise<any> {
-    // 1. Verify webhook từ payOS
+  public async handleWebhook(
+    webhookBody: Webhook,
+  ): Promise<{ message: string }> {
     try {
-      const webhookData = await this.payOSService.verifyWebhook(webhookBody);
-
-      // 2. Xử lý Webhook Test từ Dashboard payOS
-      if (webhookData.orderCode === 123) {
+      const data = await this.paymentGateway.verifyWebhook(webhookBody);
+      if (data.orderCode === PAYOS_WEBHOOK_TEST_ORDER_CODE) {
         return { message: 'Webhook test received successfully' };
       }
 
-      // 3. Kiểm tra trùng lặp Webhook (Idempotency Key)
-      const transactionTime = webhookData.transactionDateTime;
-      const payosEventKey = `${webhookData.orderCode}_${transactionTime}`;
-
-      const existingEvent =
-        await this.paymentService.findWebhookEvent(payosEventKey);
-      if (existingEvent) {
-        return { message: 'Webhook already processed' };
-      }
-
-      // 4. Tìm Payment & Booking
+      const eventKey = data.orderCode + '_' + data.transactionDateTime;
       const payment = await this.paymentService.findPaymentByOrderCode(
-        webhookData.orderCode,
+        data.orderCode,
       );
-      if (!payment) {
-        return { message: 'Payment not found, skipping' };
-      }
+      if (!payment) return { message: 'Payment not found, skipping' };
 
-      const booking = await this.bookingService.findBooking({
-        id: payment.bookingId,
-      });
-      if (!booking) {
-        throw new NotFoundException('Booking not found');
-      }
-
-      const isSuccess = webhookData.code === '00';
-
-      // 5. THỰC THI TRANSACTION (Sạch vẽ, không cần entityManager!)
-      await this.processWebhookTransaction(
-        payosEventKey,
+      const result = await this.processWebhookTransaction(
+        eventKey,
         webhookBody.desc || 'payment_webhook',
-        isSuccess,
+        data.code === '00',
+        data.amount,
         payment,
-        booking,
       );
-
-      // 6. Xử lý Side-effects SAU KHI Transaction đã COMMIT thành công
-      const newPaymentStatus = isSuccess
-        ? PaymentStatus.PAID
-        : PaymentStatus.FAILED;
-      const newBookingStatus = isSuccess
-        ? BookingStatus.CONFIRMED
-        : BookingStatus.CANCELLED;
-
-      // Emit SSE event
-      this.paymentService.emitPaymentEvent(payment.id, {
-        paymentId: payment.id,
-        bookingId: booking.id,
-        paymentStatus: newPaymentStatus,
-        bookingStatus: newBookingStatus,
-      });
-
-      // Gửi email xác nhận
-      if (isSuccess) {
-        booking.status = BookingStatus.CONFIRMED;
-        this.paymentService.sendConfirmationEmailAsync(booking);
-      }
-
+      if (result === 'duplicate')
+        return { message: 'Webhook already processed' };
+      if (result) this.paymentService.emitPaymentEvent(payment.id, result);
       return { message: 'Webhook processed successfully' };
     } catch (error) {
-      this.logger.error(error);
-      throw new HttpException('Lỗi mẹ rồi', HttpStatus.BAD_REQUEST);
+      const code = (error as { code?: unknown } | null)?.code;
+      const reason =
+        typeof code === 'string' && /^ER_[A-Z_]+$/.test(code)
+          ? code
+          : error instanceof Error
+            ? error.name
+            : 'unknown';
+      this.logger.error('Could not process PayOS webhook: ' + reason);
+      throw new HttpException(
+        'Không thể xử lý webhook thanh toán',
+        HttpStatus.BAD_REQUEST,
+        { cause: error },
+      );
     }
   }
 
   @Transactional()
   private async processWebhookTransaction(
-    payosEventKey: string,
+    eventKey: string,
     description: string,
     isSuccess: boolean,
-    payment: TBPayment,
-    booking: TBBooking,
-  ): Promise<void> {
-    // Đánh dấu Webhook đã xử lý
-    await this.paymentService.createAndSaveWebhookEvent(
-      payosEventKey,
-      description,
+    amount: number,
+    paymentReference: TBPayment,
+  ): Promise<
+    | 'duplicate'
+    | {
+        paymentId: number;
+        bookingId: number;
+        paymentStatus: PaymentStatus;
+        bookingStatus: BookingStatus;
+      }
+    | null
+  > {
+    // All transitions take the booking lock before reading/writing its payment.
+    const booking = await this.bookingService.lockBooking(
+      paymentReference.bookingId,
     );
-    if (isSuccess) {
-      // Update payment status: PAID
-      await this.paymentService.updatePaymentStatus(
-        { id: payment.id },
-        PaymentStatus.PAID,
-      );
+    if (!booking) throw new NotFoundException('Booking not found');
 
-      // Update booking status: CONFIRMED
-      await this.bookingService.updateBookingStatus(
-        booking.id,
-        BookingStatus.CONFIRMED,
-      );
-    } else {
-      // Update payment status: FAILED
-      await this.paymentService.updatePaymentStatus(
-        { id: payment.id },
-        PaymentStatus.FAILED,
-      );
+    const [payment] = await this.paymentService.findPayments({
+      id: paymentReference.id,
+      bookingId: booking.id,
+    });
+    if (!payment) throw new NotFoundException('Payment not found');
+    const isPending =
+      this.isAwaitingPayment(booking.status) &&
+      this.holdDeadline(booking).getTime() > Date.now() &&
+      payment.status === PaymentStatus.UNPAID;
+    const wasSettled = [
+      PaymentStatus.PAID,
+      PaymentStatus.REFUND_PENDING,
+      PaymentStatus.REFUNDED,
+    ].includes(payment.status);
+    const lateSuccess = isSuccess && !isPending && !wasSettled;
+    const duplicateSuccess = isSuccess && wasSettled;
+    const amountMismatch = isSuccess && amount !== Number(payment.amount);
+    const inserted = await this.paymentService.tryInsertWebhookEvent(
+      eventKey,
+      lateSuccess
+        ? 'verified_late_payment_requires_reconciliation'
+        : amountMismatch
+          ? 'verified_amount_mismatch_requires_reconciliation'
+          : duplicateSuccess
+            ? 'verified_duplicate_payment_requires_reconciliation'
+            : description,
+      this.dataSource.manager,
+      { paymentId: payment.id, amount },
+    );
+    if (!inserted) return 'duplicate';
+    if (!isPending || amountMismatch) {
+      if (lateSuccess)
+        this.logger.warn(
+          'Late PayOS success recorded for booking ' + booking.id,
+        );
+      if (isSuccess) {
+        // The money is already in our account, so somebody has to act on it.
+        const admins = await this.notificationWriter.activeAdminIds();
+        await this.notificationWriter.stage(
+          admins.map((userId) => ({
+            userId,
+            type: NotificationType.GENERAL,
+            eventKey: 'payment:' + payment.id + ':reconcile:' + eventKey,
+            title: 'Thanh toán cần đối soát',
+            message:
+              `Đơn ${booking.bookingCode}: PayOS báo đã nhận ${amount} VND, ` +
+              `tiền cọc là ${Number(payment.amount)} VND. ` +
+              (lateSuccess
+                ? 'Tiền đến khi đơn không còn chờ thanh toán.'
+                : duplicateSuccess
+                  ? 'Đơn đã được thanh toán trước đó.'
+                  : 'Số tiền không khớp nên đơn chưa được xác nhận.'),
+          })),
+        );
+      }
+      return null;
+    }
 
-      // Update booking status: CANCELLED
-      await this.bookingService.updateBookingStatus(
-        booking.id,
-        BookingStatus.CANCELLED,
-        'Thanh toán thất bại',
-      );
+    const paymentStatus = isSuccess ? PaymentStatus.PAID : PaymentStatus.FAILED;
+    const bookingStatus = isSuccess
+      ? BookingStatus.CONFIRMED
+      : BookingStatus.CANCELLED;
+    await this.paymentService.updatePaymentStatus(
+      { id: payment.id },
+      paymentStatus,
+    );
+    await this.bookingService.updateBookingStatus(
+      booking.id,
+      bookingStatus,
+      isSuccess ? undefined : 'Thanh toán thất bại',
+    );
 
-      // Hoàn trả phòng
-      const dateStrings = getDateRange(booking.startDate, booking.endDate).map(
-        (d) => formatDateString(d),
-      );
-
-      await this.bookingService.restoreAvailabilities(
-        booking.locationId,
-        dateStrings,
-        booking.roomNumber,
+    if (isSuccess && !booking.qrTicketToken) {
+      const qrToken = signQrTicketToken({
+        bookingId: booking.id,
+        bookingCode: booking.bookingCode,
+        userId: booking.userId,
+        locationId: booking.locationId,
+      });
+      await this.dataSource.manager.update(
+        TBBooking,
+        { id: booking.id },
+        { qrTicketToken: qrToken },
       );
     }
+
+    runOnTransactionCommit(() => this.holdSlots.release(booking.id));
+    if (isSuccess) {
+      await this.paymentService.updatePaymentStatus(
+        { bookingId: booking.id, status: PaymentStatus.UNPAID },
+        PaymentStatus.CANCELLED,
+      );
+      const inserted = await this.notificationWriter.stage(
+        [
+          {
+            userId: booking.userId,
+            type: NotificationType.PAYMENT_SUCCEEDED,
+            eventKey: 'payment:' + payment.id + ':succeeded',
+            title: 'Thanh toán thành công',
+            message: 'Đặt phòng của bạn đã được xác nhận.',
+          },
+        ],
+        booking.userId,
+      );
+      if (inserted) {
+        runOnTransactionCommit(() => {
+          void Promise.resolve()
+            .then(() => this.events.emitAsync('payment.succeeded', booking.id))
+            .catch(() =>
+              this.logger.error(
+                'Could not dispatch payment confirmation for booking ' +
+                  booking.id,
+              ),
+            );
+        });
+      }
+    } else {
+      await this.bookingService.restoreBookingAvailabilities(
+        booking,
+        this.dataSource.manager,
+      );
+    }
+
+    return {
+      paymentId: payment.id,
+      bookingId: booking.id,
+      paymentStatus,
+      bookingStatus,
+    };
   }
 
-  // ─── Cancel Booking Flow ──────────────────────────────
   public async cancelBooking(
     payload: CancelBookingRequestDto,
     userId: number,
   ): Promise<CancelBookingResponseDto> {
-    // 1. Tìm Booking & Validate điều kiện
-    const booking = await this.bookingService.findBooking({
+    const reference = await this.bookingService.findBooking({
       bookingCode: payload.bookingCode,
       userId,
     });
-
-    this.bookingService.validateBookingCanBeCancelled(booking.status);
-
-    const dateStrings = getDateRange(booking.startDate, booking.endDate).map(
-      (d) => formatDateString(d),
-    );
-
-    // 2. Tìm Payment tương ứng
-    const payment = await this.paymentService.findPaymentByBookingId(
-      booking.id,
-    );
-
-    const isPaid =
-      booking.status === BookingStatus.CONFIRMED ||
-      payment?.status === PaymentStatus.PAID;
-
-    //Neu chua thanh toan: Hủy Booking + Hủy link PayOS
-    if (!isPaid) {
-      if (payment?.payosOrderCode) {
-        try {
-          await this.payOSService.cancelPaymentLink(
-            payment.payosOrderCode,
-            payload.reason || 'Khách hàng hủy đặt phòng',
-          );
-        } catch (error) {
-          console.warn('Không thể hủy link PayOS:', error.message);
-        }
-      }
-      return await this.handleUnpaidCancellation(
-        booking,
-        payment,
-        payload,
-        dateStrings,
-      );
-    }
-
-    // Neu da thanh toan: Tạo yêu cầu hoàn tiền
-    return await this.handlePaidCancellation(
-      booking,
-      payment,
-      payload,
+    const { response, unpaid } = await this.cancelLocked(
+      reference.id,
       userId,
-      dateStrings,
+      payload,
     );
+    let allClosed = true;
+    for (const attempt of unpaid) {
+      if (attempt.payosOrderCode) {
+        const closed = await this.closePaymentLink(
+          attempt.id,
+          attempt.payosOrderCode,
+          payload.reason || 'Khách hàng hủy đặt phòng',
+        );
+        allClosed = allClosed && closed;
+      }
+    }
+    if (!allClosed)
+      throw new BadGatewayException(
+        'Đơn đã hủy. Hệ thống sẽ thử đóng lại liên kết thanh toán.',
+      );
+    return response;
   }
 
-  /**
-   * TRANSACTION 1: Xử lý Hủy đơn chưa thanh toán
-   */
   @Transactional()
-  private async handleUnpaidCancellation(
-    booking: TBBooking,
-    payment: TBPayment | null,
+  private async cancelLocked(
+    id: number,
+    userId: number,
     payload: CancelBookingRequestDto,
-    dateStrings: string[],
-  ): Promise<CancelBookingResponseDto> {
+  ): Promise<{
+    response: CancelBookingResponseDto;
+    unpaid: TBPayment[];
+  }> {
+    const booking = await this.bookingService.lockBooking(id);
+    if (!booking || booking.userId !== userId)
+      throw new NotFoundException('Booking not found');
+    this.bookingService.validateBookingCanBeCancelled(booking.status);
+    const attempts = await this.paymentService.findPayments({ bookingId: id });
+    const paidPayment = attempts.find(
+      ({ status }) => status === PaymentStatus.PAID,
+    );
+    if (booking.status === BookingStatus.CONFIRMED && !paidPayment) {
+      throw new BadRequestException('Không tìm thấy khoản cọc đã thanh toán');
+    }
+    const refundPercentage = paidPayment
+      ? calculateRefundPercentage(
+          booking.startDate,
+          booking.bookingType === BookingType.HOURLY ? booking.startTime : null,
+        )
+      : 0;
+    const totalAmount = Number(paidPayment?.amount ?? 0);
+    const refundAmount = Math.round((totalAmount * refundPercentage) / 100);
+    const cancellationFee = totalAmount - refundAmount;
+    if (refundPercentage > 0) this.bookingService.validateBankDetails(payload);
+    const unpaid = attempts.filter(
+      ({ status }) => status === PaymentStatus.UNPAID,
+    );
+    const paymentStatus = paidPayment
+      ? refundPercentage > 0
+        ? PaymentStatus.REFUND_PENDING
+        : PaymentStatus.PAID
+      : PaymentStatus.CANCELLED;
     await this.bookingService.updateBookingStatus(
       booking.id,
       BookingStatus.CANCELLED,
-      payload.reason || 'Hủy bởi người dùng',
     );
-
-    if (payment) {
+    if (unpaid.length) {
       await this.paymentService.updatePaymentStatus(
-        { id: payment.id },
+        { bookingId: id, status: PaymentStatus.UNPAID },
         PaymentStatus.CANCELLED,
       );
     }
-
-    await this.bookingService.restoreAvailabilities(
-      booking.locationId,
-      dateStrings,
-      booking.roomNumber,
+    await this.bookingService.restoreBookingAvailabilities(
+      booking,
+      this.dataSource.manager,
     );
-
-    return {
-      bookingCode: booking.bookingCode,
-      bookingStatus: BookingStatus.CANCELLED,
-      paymentStatus: PaymentStatus.CANCELLED,
-      refundAmount: 0,
-      cancellationFee: 0,
-      refundPercentage: 0,
-      refundRequestId: null,
-      message: 'Hủy đặt phòng thành công.',
-    };
-  }
-
-  /**
-   * TRANSACTION 2: Xử lý Hủy đơn đã thanh toán (Tạo Request Hoàn Tiền)
-   */
-  @Transactional()
-  private async handlePaidCancellation(
-    booking: TBBooking,
-    payment: TBPayment | null,
-    payload: CancelBookingRequestDto,
-    userId: number,
-    dateStrings: string[],
-  ): Promise<CancelBookingResponseDto> {
-    this.bookingService.validateBankDetails(payload);
-
-    const refundPercentage = calculateRefundPercentage(booking.startDate);
-    const totalAmount = Number(booking.totalAmount || 0);
-    const refundAmount = Math.round((totalAmount * refundPercentage) / 100);
-    const cancellationFee = totalAmount - refundAmount;
-
-    const paymentStatus =
-      refundPercentage > 0
-        ? PaymentStatus.REFUND_PENDING
-        : PaymentStatus.CANCELLED;
-
-    await this.bookingService.updateBookingStatus(
-      booking.id,
-      BookingStatus.CANCELLED,
-      payload.reason || 'Hủy bởi người dùng (Đã thanh toán)',
-    );
-
-    if (payment) {
+    runOnTransactionCommit(() => this.holdSlots.release(booking.id));
+    let refundRequest: TBRefundRequest | null = null;
+    if (paidPayment && refundPercentage > 0) {
       await this.paymentService.updatePaymentStatus(
-        { id: payment.id },
-        paymentStatus,
+        { id: paidPayment.id },
+        PaymentStatus.REFUND_PENDING,
+      );
+      refundRequest = await this.paymentService.createAndSaveRefundRequest({
+        userId: booking.userId,
+        bookingId: booking.id,
+        paymentId: paidPayment.id,
+        totalAmount,
+        refundAmount,
+        cancellationFee,
+        refundPercentage,
+        bankName: payload.bankName,
+        accountNumber: payload.accountNumber,
+        accountHolder: payload.accountHolder,
+        reason: payload.reason,
+        status: RefundStatus.PENDING,
+      });
+    }
+    const hasRefund = refundRequest !== null;
+    const items = await this.notificationWriter.bookingNotifications(
+      NotificationType.BOOKING_CANCELLED,
+      booking,
+      this.dataSource.manager,
+      hasRefund,
+    );
+    if (refundRequest) {
+      const refundId = refundRequest.id;
+      const admins = await this.notificationWriter.activeAdminIds();
+      items.push(
+        ...admins.map((userId) => ({
+          userId,
+          type: NotificationType.REFUND_REQUESTED,
+          eventKey: 'refund-request:' + refundId + ':pending',
+          title: 'Có yêu cầu hoàn tiền',
+          message: 'Một yêu cầu hoàn tiền đang chờ xử lý.',
+        })),
       );
     }
-
-    await this.bookingService.restoreAvailabilities(
-      booking.locationId,
-      dateStrings,
-      booking.roomNumber,
-    );
-
-    const refundRequest = await this.paymentService.createAndSaveRefundRequest({
-      userId,
-      bookingId: booking.id,
-      paymentId: payment ? payment.id : 0,
-      totalAmount,
-      refundAmount,
-      cancellationFee,
-      refundPercentage,
-      bankName: payload.bankName,
-      accountNumber: payload.accountNumber,
-      accountHolder: payload.accountHolder,
-      reason: payload.reason,
-      status: RefundStatus.PENDING,
-    });
-
-    const message =
-      refundPercentage > 0
-        ? `Hủy đặt phòng thành công. Yêu cầu hoàn tiền ${refundPercentage}% (${refundAmount.toLocaleString('vi-VN')} VND) đã được ghi nhận và đang chờ xử lý.`
-        : 'Hủy đặt phòng thành công. Booking hủy dưới 1 ngày / trong ngày check-in không thuộc diện hoàn tiền.';
+    await this.notificationWriter.stage(items, booking.userId);
 
     return {
-      bookingCode: booking.bookingCode,
-      bookingStatus: BookingStatus.CANCELLED,
-      paymentStatus,
-      refundAmount,
-      cancellationFee,
-      refundPercentage,
-      refundRequestId: refundRequest.id,
-      message,
+      unpaid,
+      response: {
+        bookingCode: booking.bookingCode,
+        bookingStatus: BookingStatus.CANCELLED,
+        paymentStatus,
+        refundAmount,
+        cancellationFee,
+        refundPercentage,
+        refundRequestId: refundRequest?.id ?? null,
+        message: hasRefund
+          ? 'Hủy đặt phòng thành công. Yêu cầu hoàn tiền đang chờ xử lý.'
+          : paidPayment
+            ? 'Hủy đặt phòng thành công. Đơn không thuộc diện hoàn tiền.'
+            : 'Hủy đặt phòng thành công.',
+      },
     };
   }
 
-  // ─── Cron: Handle Expired Bookings ──────────────────────────────
-
-  @Cron(CronExpression.EVERY_MINUTE)
   async handleExpiredBookings(): Promise<void> {
-    const expirationTime = new Date(Date.now() - 17 * 60 * 1000);
-    const expiredBookings =
-      await this.bookingService.findExpiredBookings(expirationTime);
-
-    if (!expiredBookings || expiredBookings.length === 0) {
-      return;
-    }
-
-    let successCount = 0;
-    let failCount = 0;
-
-    // Lặp qua từng booking và xử lý ĐỘC LẬP
-    for (const booking of expiredBookings) {
+    const now = new Date();
+    const cutoff = new Date(now.getTime() - HOLD_SLOT_TTL_MS);
+    const candidates = await this.bookingService.findExpiredBookings(
+      cutoff,
+      now,
+    );
+    for (const candidate of candidates) {
       try {
-        // Mỗi lần gọi hàm này là MỘT TRANSACTION RIÊNG BIỆT
-        await this.expireSingleBooking(booking);
-        successCount++;
-      } catch (error) {
-        failCount++;
-        // Ghi log lỗi của đơn này nhưng KHÔNG LÀM CHẾT vòng lặp
-        this.logger.error(
-          `Lỗi khi hủy đơn hết hạn ID #${booking.id} (Mã: ${booking.bookingCode}): ${error.message}`,
-        );
+        await this.expireSingleBooking(candidate.id, cutoff);
+      } catch {
+        this.logger.error('Could not expire booking ' + candidate.id);
       }
     }
-
-    this.logger.log(
-      `Quét đơn hết hạn hoàn tất: ${successCount} thành công, ${failCount} thất bại.`,
-    );
   }
 
-  /**
-   * TRANSACTION RIÊNG CHO TỪNG BOOKING:
-   * Nếu đơn này lỗi, chỉ rollback đúng 1 đơn này,
-   * KHÔNG ảnh hưởng đến các đơn khác trong danh sách!
-   */
   @Transactional()
-  private async expireSingleBooking(booking: TBBooking): Promise<void> {
-    // 1. Update Booking -> EXPIRED
+  private async expireSingleBooking(id: number, cutoff: Date): Promise<void> {
+    const booking = await this.bookingService.lockBooking(id, true);
+    if (
+      !booking ||
+      !this.isAwaitingPayment(booking.status) ||
+      this.holdDeadline(booking).getTime() > cutoff.getTime() + HOLD_SLOT_TTL_MS
+    ) {
+      return;
+    }
+    const [paidAttempt] = await this.paymentService.findPayments({
+      bookingId: id,
+      status: PaymentStatus.PAID,
+    });
+    if (paidAttempt) return;
+
     await this.bookingService.updateBookingStatus(
-      booking.id,
+      id,
       BookingStatus.CANCELLED,
       'Hết hạn thời gian thanh toán',
     );
-
-    // 2. Update Payment -> CANCELLED
     await this.paymentService.updatePaymentStatus(
-      { bookingId: booking.id },
+      { bookingId: id, status: PaymentStatus.UNPAID },
       PaymentStatus.EXPIRED,
     );
+    await this.bookingService.restoreBookingAvailabilities(
+      booking,
+      this.dataSource.manager,
+    );
+    runOnTransactionCommit(() => this.holdSlots.release(booking.id));
+    const items = await this.notificationWriter.bookingNotifications(
+      NotificationType.HOLD_EXPIRED,
+      booking,
+    );
+    await this.notificationWriter.stage(items, booking.userId);
+  }
 
-    // 3. Hoàn lại số lượng phòng
-    const dates = getDateRange(booking.startDate, booking.endDate);
-    const dateStrings = dates.map((d) => formatDateString(d));
+  public async retryPaymentLinkClosures(): Promise<void> {
+    const pending = await this.paymentService.findPendingLinkClosures();
+    for (const payment of pending) {
+      if (payment.payosOrderCode)
+        await this.closePaymentLink(
+          payment.id,
+          payment.payosOrderCode,
+          'Đơn đặt phòng đã đóng',
+        );
+    }
+  }
 
-    await this.bookingService.restoreAvailabilities(
-      booking.locationId,
-      dateStrings,
-      booking.roomNumber,
+  private async closePaymentLink(
+    paymentId: number,
+    orderCode: number,
+    reason: string,
+  ): Promise<boolean> {
+    try {
+      const status = (
+        await this.paymentGateway.cancelPaymentLink(orderCode, reason)
+      )?.status;
+      const current =
+        status ??
+        (await this.paymentGateway.retrievePaymentLink(orderCode)).status;
+      if (['CANCELLED', 'EXPIRED', 'FAILED'].includes(current)) {
+        await this.paymentService.markLinkClosed(paymentId);
+        return true;
+      }
+    } catch (error) {
+      if (error instanceof NotFoundException) {
+        await this.paymentService.markLinkClosed(paymentId);
+        return true;
+      }
+    }
+    this.logger.warn('Payment link closure pending for payment ' + paymentId);
+    return false;
+  }
+
+  private assertActiveHold(booking: TBBooking): Date {
+    const deadline = this.holdDeadline(booking);
+    if (deadline.getTime() <= Date.now()) {
+      throw new BadRequestException(
+        'Đơn đặt phòng đã hết thời gian giữ chỗ 10 phút',
+      );
+    }
+    return deadline;
+  }
+
+  private holdDeadline(booking: TBBooking): Date {
+    return (
+      booking.holdExpiresAt ??
+      new Date(booking.createdAt.getTime() + HOLD_SLOT_TTL_MS)
+    );
+  }
+
+  private isAwaitingPayment(status: BookingStatus): boolean {
+    return (
+      status === BookingStatus.CREATED ||
+      status === BookingStatus.PENDING_PAYMENT
     );
   }
 }

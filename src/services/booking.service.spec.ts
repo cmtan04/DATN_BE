@@ -1,0 +1,339 @@
+jest.mock('@/utils/nanoID.util', () => ({ generateCode: () => 'CODE123456' }));
+
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import { HoldSlotCacheService } from './hold-slot-cache.service';
+import { BookingService } from './booking.service';
+import { BookingRepository } from '@/repositories/booking.repository';
+import { DataSource } from 'typeorm';
+import { NotificationWriter } from '@/services/notification-writer.service';
+import { BookingType } from '@/assets/enum/payment.enum';
+
+describe('BookingService - getAvailableRooms (UC-03.3)', () => {
+  let service: BookingService;
+  let bookingRepository: jest.Mocked<BookingRepository>;
+
+  const activeLocation = {
+    id: 1,
+    quantity: 5,
+    price: 800000,
+    hourlyPrice: 150000,
+    nightlyPrice: 800000,
+    minHours: 2,
+    bufferMinutes: 30,
+    isActive: true,
+    isLocked: false,
+  };
+
+  beforeEach(() => {
+    bookingRepository = {
+      findLocationForAvailability: jest.fn(),
+      getAvailableRooms: jest.fn(),
+    } as unknown as jest.Mocked<BookingRepository>;
+
+    service = new BookingService(
+      bookingRepository,
+      {} as DataSource,
+      {} as NotificationWriter,
+      new HoldSlotCacheService(),
+    );
+  });
+
+  it('computes HOURLY availability, ceil durationUnits, estimatedTotal for roomCount, and 15% depositAmount', async () => {
+    bookingRepository.findLocationForAvailability.mockResolvedValue(
+      activeLocation,
+    );
+    bookingRepository.getAvailableRooms.mockResolvedValue(3);
+
+    const startTime = new Date(Date.now() + 24 * 3_600_000);
+    const endTime = new Date(startTime.getTime() + 2.5 * 3_600_000); // 2.5h -> ceil 3
+
+    const res = await service.getAvailableRooms({
+      locationId: 1,
+      bookingType: BookingType.HOURLY,
+      startTime,
+      endTime,
+      roomCount: 2,
+    });
+
+    expect(res).toEqual({
+      availableRooms: 3,
+      bookingType: BookingType.HOURLY,
+      unitPrice: 150000,
+      durationUnits: 3,
+      roomCount: 2,
+      estimatedTotal: 900000,
+      depositAmount: 135000,
+    });
+  });
+
+  it('computes NIGHTLY availability defaulting roomCount to 1 and supports sold-out 0 rooms', async () => {
+    bookingRepository.findLocationForAvailability.mockResolvedValue(
+      activeLocation,
+    );
+    bookingRepository.getAvailableRooms.mockResolvedValue(0);
+
+    const startDate = new Date(Date.now() + 5 * 86_400_000);
+    const endDate = new Date(Date.now() + 7 * 86_400_000); // 2 nights
+
+    const res = await service.getAvailableRooms({
+      locationId: 1,
+      bookingType: BookingType.NIGHTLY,
+      startDate,
+      endDate,
+    });
+
+    expect(res).toEqual({
+      availableRooms: 0,
+      bookingType: BookingType.NIGHTLY,
+      unitPrice: 800000,
+      durationUnits: 2,
+      roomCount: 1,
+      estimatedTotal: 1600000,
+      depositAmount: 240000,
+    });
+  });
+
+  it('rejects missing, inactive, or locked location with NotFoundException', async () => {
+    const startDate = new Date(Date.now() + 5 * 86_400_000);
+    const endDate = new Date(Date.now() + 6 * 86_400_000);
+
+    bookingRepository.findLocationForAvailability.mockResolvedValue(null);
+    await expect(
+      service.getAvailableRooms({
+        locationId: 99,
+        bookingType: BookingType.NIGHTLY,
+        startDate,
+        endDate,
+      }),
+    ).rejects.toThrow(NotFoundException);
+
+    bookingRepository.findLocationForAvailability.mockResolvedValue({
+      ...activeLocation,
+      isActive: false,
+    });
+    await expect(
+      service.getAvailableRooms({
+        locationId: 1,
+        bookingType: BookingType.NIGHTLY,
+        startDate,
+        endDate,
+      }),
+    ).rejects.toThrow(NotFoundException);
+
+    bookingRepository.findLocationForAvailability.mockResolvedValue({
+      ...activeLocation,
+      isLocked: true,
+    });
+    await expect(
+      service.getAvailableRooms({
+        locationId: 1,
+        bookingType: BookingType.NIGHTLY,
+        startDate,
+        endDate,
+      }),
+    ).rejects.toThrow(NotFoundException);
+  });
+
+  it('rejects past time/date, sub-minHours hourly duration, and unsupported pricing mode with BadRequestException', async () => {
+    bookingRepository.findLocationForAvailability.mockResolvedValue({
+      ...activeLocation,
+      hourlyPrice: null,
+    });
+
+    // Past HOURLY
+    await expect(
+      service.getAvailableRooms({
+        locationId: 1,
+        bookingType: BookingType.HOURLY,
+        startTime: new Date(Date.now() - 3_600_000),
+        endTime: new Date(Date.now() + 3_600_000),
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    // Past NIGHTLY
+    await expect(
+      service.getAvailableRooms({
+        locationId: 1,
+        bookingType: BookingType.NIGHTLY,
+        startDate: new Date('2020-01-01'),
+        endDate: new Date('2020-01-02'),
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    // Unsupported hourlyPrice
+    const futureStart = new Date(Date.now() + 24 * 3_600_000);
+    await expect(
+      service.getAvailableRooms({
+        locationId: 1,
+        bookingType: BookingType.HOURLY,
+        startTime: futureStart,
+        endTime: new Date(futureStart.getTime() + 2 * 3_600_000),
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    // Below minHours (1h < minHours 2)
+    bookingRepository.findLocationForAvailability.mockResolvedValue(
+      activeLocation,
+    );
+    await expect(
+      service.getAvailableRooms({
+        locationId: 1,
+        bookingType: BookingType.HOURLY,
+        startTime: futureStart,
+        endTime: new Date(futureStart.getTime() + 1 * 3_600_000),
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+});
+
+describe('UC-04 booking creation', () => {
+  const now = new Date('2030-01-01T00:00:00Z');
+  const request = {
+    locationId: 1,
+    roomNumber: 1,
+    bookingType: BookingType.HOURLY,
+    startTime: new Date('2030-01-02T04:00:00Z'),
+    endTime: new Date('2030-01-02T06:30:00Z'),
+    totalAmount: 1,
+    currency: 'vnd',
+    note: 'Quiet room',
+  };
+  const location = {
+    id: 1,
+    quantity: 1,
+    ownerId: 2,
+    isActive: true,
+    isLocked: false,
+    hourlyPrice: 100000,
+    nightlyPrice: 300000,
+    minHours: 2,
+  };
+  const manager = { findOne: jest.fn(), save: jest.fn() };
+  const repository = {
+    seedLocationAvailabilities: jest.fn(),
+    lockLocationAvailabilities: jest.fn(),
+    getAvailableRooms: jest.fn(),
+    updateAvailabilities: jest.fn(),
+  };
+  const notifications = {
+    bookingNotifications: jest.fn(),
+    record: jest.fn(),
+    publish: jest.fn(),
+  };
+  let service: BookingService;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers({ now });
+    manager.findOne.mockResolvedValue(location);
+    manager.save.mockImplementation((_entity, record: object) =>
+      Promise.resolve({ id: 42, ...record }),
+    );
+    repository.getAvailableRooms.mockResolvedValue(1);
+    notifications.record.mockResolvedValue(['notification']);
+    const transaction = async (
+      _level: string,
+      work: (value: typeof manager) => Promise<unknown>,
+    ) => {
+      const result = await work(manager);
+      expect(notifications.publish).not.toHaveBeenCalled();
+      return result;
+    };
+    service = new BookingService(
+      repository as unknown as BookingRepository,
+      { manager: { transaction } } as unknown as DataSource,
+      notifications as unknown as NotificationWriter,
+      new HoldSlotCacheService(),
+    );
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it('prices hourly from the server, persists note and a ten-minute hold, and publishes after commit', async () => {
+    await expect(service.createBooking(1, request)).resolves.toMatchObject({
+      id: 42,
+      note: 'Quiet room',
+      totalAmount: 300000,
+      depositAmount: 45000,
+      holdExpiresAt: new Date(now.getTime() + 600000),
+    });
+    expect(notifications.publish).toHaveBeenCalledWith(['notification']);
+    await expect(service.createBooking(1, request)).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(repository.lockLocationAvailabilities).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases the cache reservation if the DB rejects the booking', async () => {
+    repository.getAvailableRooms.mockResolvedValueOnce(0);
+    await expect(service.createBooking(1, request)).rejects.toThrow(
+      BadRequestException,
+    );
+    await expect(service.createBooking(1, request)).resolves.toMatchObject({
+      id: 42,
+    });
+  });
+
+  it('rejects self-booking, inactive or locked locations, past starts and short stays', async () => {
+    await expect(service.createBooking(2, request)).rejects.toThrow(
+      ForbiddenException,
+    );
+    manager.findOne
+      .mockResolvedValueOnce({ ...location, isActive: false })
+      .mockResolvedValueOnce({ ...location, isLocked: true });
+    await expect(service.createBooking(1, request)).rejects.toThrow(
+      NotFoundException,
+    );
+    await expect(service.createBooking(1, request)).rejects.toThrow(
+      NotFoundException,
+    );
+    await expect(
+      service.createBooking(1, { ...request, startTime: new Date(0) }),
+    ).rejects.toThrow(BadRequestException);
+    await expect(
+      service.createBooking(1, {
+        ...request,
+        endTime: new Date('2030-01-02T05:00:00Z'),
+      }),
+    ).rejects.toThrow(BadRequestException);
+    expect(manager.save).not.toHaveBeenCalled();
+  });
+});
+
+it('maps nullable joined fields, preserving payment status zero', async () => {
+  const holdExpiresAt = new Date();
+  const raw = {
+    holdExpiresAt,
+    paymentStatus: 0,
+    depositAmount: '15000',
+    paidAt: null,
+    refundStatus: 'PENDING',
+    refundAmount: '7500',
+  };
+  const repo = {
+    getUserBookings: jest.fn().mockResolvedValue({
+      data: [raw],
+      totalCount: 1,
+      summary: { pendingCount: 1 },
+    }),
+  };
+  const service = new BookingService(
+    repo as unknown as BookingRepository,
+    {} as DataSource,
+    {} as NotificationWriter,
+    new HoldSlotCacheService(),
+  );
+  const result = await service.getUserBookings(1, {});
+  expect(result.data[0]).toMatchObject({
+    holdExpiresAt,
+    paymentStatus: 0,
+    depositAmount: 15000,
+    paidAt: null,
+    refundStatus: 'PENDING',
+    refundAmount: 7500,
+  });
+  expect(result.summary.pendingCount).toBe(1);
+});

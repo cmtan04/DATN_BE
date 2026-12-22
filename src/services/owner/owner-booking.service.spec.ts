@@ -1,0 +1,82 @@
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Repository } from 'typeorm';
+import { TBBooking } from '@/entities/booking.entity';
+import { TBLocation } from '@/entities/location/location.entity';
+import { TBPayment } from '@/entities/payment.entity';
+import { TBRefundRequest } from '@/entities/refund_request.entity';
+import { OwnerBookingService } from './owner-booking.service';
+
+describe('OwnerBookingService', () => {
+  let service: OwnerBookingService;
+  let bookingRepo: jest.Mocked<Repository<TBBooking>>;
+  let locationRepo: jest.Mocked<Repository<TBLocation>>;
+  let paymentRepo: jest.Mocked<Repository<TBPayment>>;
+  let refundRepo: jest.Mocked<Repository<TBRefundRequest>>;
+
+  beforeEach(() => {
+    bookingRepo = {
+      findOne: jest.fn(),
+    } as unknown as jest.Mocked<Repository<TBBooking>>;
+    locationRepo = {
+      findOne: jest.fn(),
+      createQueryBuilder: jest.fn(),
+    } as unknown as jest.Mocked<Repository<TBLocation>>;
+    paymentRepo = {
+      findOne: jest.fn().mockResolvedValue(null),
+    } as unknown as jest.Mocked<Repository<TBPayment>>;
+    refundRepo = {
+      findOne: jest.fn().mockResolvedValue(null),
+    } as unknown as jest.Mocked<Repository<TBRefundRequest>>;
+
+    service = new OwnerBookingService(
+      bookingRepo,
+      locationRepo,
+      paymentRepo,
+      refundRepo,
+    );
+  });
+
+  it('throws NotFoundException when bookingCode does not exist', async () => {
+    bookingRepo.findOne.mockResolvedValue(null);
+    await expect(
+      service.getOwnerBookingDetail(1, 'BK-MISSING'),
+    ).rejects.toThrow(NotFoundException);
+  });
+
+  it('throws ForbiddenException when booking belongs to another owner', async () => {
+    bookingRepo.findOne.mockResolvedValue({
+      id: 10,
+      bookingCode: 'BK-OTHER',
+      locationId: 5,
+    } as TBBooking);
+    locationRepo.findOne.mockResolvedValue({
+      id: 5,
+      ownerId: 99,
+      name: 'Other Villa',
+    } as TBLocation);
+    await expect(service.getOwnerBookingDetail(1, 'BK-OTHER')).rejects.toThrow(
+      ForbiddenException,
+    );
+  });
+
+  it('returns empty bookings when owner has no locations in calendar query', async () => {
+    const qb = {
+      select: jest.fn().mockReturnThis(),
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      getMany: jest.fn().mockResolvedValue([]),
+    };
+    locationRepo.createQueryBuilder.mockReturnValue(qb as never);
+
+    const res = await service.getOwnerCalendar(1, {
+      fromDate: '2030-05-01',
+      toDate: '2030-05-31',
+    });
+    expect(res).toEqual({
+      fromDate: '2030-05-01',
+      toDate: '2030-05-31',
+      locations: [],
+      bookings: [],
+    });
+  });
+});

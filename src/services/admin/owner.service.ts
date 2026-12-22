@@ -1,111 +1,164 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { Transactional } from 'typeorm-transactional';
+import { NotificationType } from '@/assets/enum/notification.enum';
+import {
+  OwnerApplicationStatus,
+  OwnerRequestStatus,
+  UserRole,
+} from '@/assets/enum/user.enum';
 import { UserRepository } from '@/repositories/user.repository';
+import { OwnerApplicationRepository } from '@/repositories/owner-application.repository';
+import { NotificationWriter } from '@/services/notification-writer.service';
 import {
   AdminOwnerListQueryDto,
   AdminOwnerListResponseDto,
   AdminOwnerResponseDto,
-  AdminOwnerStatusQuery,
   UpdateOwnerStatusRequestDto,
 } from '@/dtos/admin/owner.dto';
-import { NotificationService } from '../notification.service';
-import { OwnerRequestStatus, UserRole } from '@assets/enum/user.enum';
 
 @Injectable()
 export class OwnerService {
   constructor(
     private readonly userRepository: UserRepository,
-    private readonly notificationService: NotificationService,
+    private readonly applications: OwnerApplicationRepository,
+    private readonly notifications: NotificationWriter,
   ) {}
 
   public async getOwners(
-    adminRole: UserRole,
+    role: UserRole,
     query: AdminOwnerListQueryDto,
   ): Promise<AdminOwnerListResponseDto> {
-    this.assertAdmin(adminRole);
-
-    return await this.userRepository.findOwners(query);
+    this.assertAdmin(role);
+    const list = await this.userRepository.findOwners(query);
+    const userIds = list.data.map((item) => item.id);
+    const appMap = await this.applications.findLatestByUserIds(userIds);
+    return {
+      ...list,
+      data: list.data.map((item) => {
+        const app = appMap.get(item.id);
+        return {
+          ...item,
+          application: app
+            ? {
+                id: app.id,
+                businessName: app.businessName,
+                businessAddress: app.businessAddress,
+                identityDocUrl: app.identityDocUrl ?? null,
+                description: app.description ?? null,
+                status: app.status,
+                rejectReason: app.rejectReason ?? null,
+                reviewedBy: app.reviewedBy ?? null,
+                reviewedAt: app.reviewedAt ?? null,
+              }
+            : null,
+        };
+      }),
+    };
   }
 
+  @Transactional()
   public async updateOwnerStatus(
-    adminRole: UserRole,
+    role: UserRole,
     userId: number,
     payload: UpdateOwnerStatusRequestDto,
+    adminId: number,
   ): Promise<AdminOwnerResponseDto> {
-    this.assertAdmin(adminRole);
-
-    const target = await this.userRepository.findById(userId);
-    if (!target) {
-      throw new NotFoundException('User not found');
-    }
-
-    if (target.userRole === UserRole.ADMIN) {
+    this.assertAdmin(role);
+    const user = await this.userRepository.lockOwnerRequestUser(userId);
+    if (!user) throw new NotFoundException('User not found');
+    if (Number(user.userRole) === Number(UserRole.ADMIN)) {
       throw new BadRequestException('Cannot update admin owner status');
     }
 
-    const ownerRequestStatus = this.mapUpdateStatus(payload.status);
-    const userRole =
-      ownerRequestStatus === OwnerRequestStatus.APPROVED
-        ? UserRole.OWNER
-        : UserRole.USER;
+    const approved = payload.status === 'approved';
+    if (!approved && !payload.rejectReason?.trim()) {
+      throw new BadRequestException(
+        'Vui long nhap ly do tu choi ho so Chu co so',
+      );
+    }
+    const desired = approved
+      ? OwnerRequestStatus.APPROVED
+      : OwnerRequestStatus.REJECTED;
+    if (user.ownerRequestStatus !== Number(desired)) {
+      if (user.ownerRequestStatus !== Number(OwnerRequestStatus.PENDING)) {
+        throw new ConflictException(
+          'Only a pending owner application can be decided',
+        );
+      }
 
-    await this.userRepository.updateOwnerRequest(userId, {
-      ownerRequestStatus,
-      userRole,
-    });
+      const application = await this.applications.findLatestByUserId(userId);
+      if (application) {
+        const changed = await this.applications.resolvePending(
+          application.id,
+          approved
+            ? OwnerApplicationStatus.APPROVED
+            : OwnerApplicationStatus.REJECTED,
+          adminId,
+          payload.rejectReason?.trim() ?? null,
+        );
+        if (!changed)
+          throw new ConflictException(
+            'Owner application has already been decided',
+          );
+      }
 
-    await this.notifyOwnerStatusUpdated(userId, ownerRequestStatus);
-
-    const updatedUser = await this.userRepository.findById(userId);
-    if (!updatedUser) {
-      throw new NotFoundException('User not found');
+      await this.userRepository.updateOwnerRequest(userId, {
+        ownerRequestStatus: desired,
+        userRole: approved ? UserRole.OWNER : UserRole.USER,
+      });
+      await this.notifications.stage(
+        [
+          {
+            userId,
+            type: NotificationType.OWNER_APPLICATION_DECIDED,
+            eventKey:
+              'owner-application:' +
+              (application?.id ?? 'legacy:' + userId) +
+              ':decided',
+            title: approved
+              ? 'Hồ sơ Chủ cơ sở đã được duyệt'
+              : 'Hồ sơ Chủ cơ sở bị từ chối',
+            message: approved
+              ? 'Hồ sơ của bạn đã được phê duyệt.'
+              : `Hồ sơ của bạn chưa được phê duyệt. Lý do: ${payload.rejectReason?.trim() ?? ''}`,
+          },
+        ],
+        userId,
+      );
     }
 
-    const profile = updatedUser.userProfileId
-      ? await this.userRepository.findProfileById(updatedUser.userProfileId)
+    const updated = await this.userRepository.findById(userId);
+    if (!updated) throw new NotFoundException('User not found');
+    const profile = updated.userProfileId
+      ? await this.userRepository.findProfileById(updated.userProfileId)
       : null;
-
-    return this.userRepository.mapToAdminOwnerResponse(updatedUser, profile);
+    const latestApp = await this.applications.findLatestByUserId(userId);
+    return {
+      ...this.userRepository.mapToAdminOwnerResponse(updated, profile),
+      application: latestApp
+        ? {
+            id: latestApp.id,
+            businessName: latestApp.businessName,
+            businessAddress: latestApp.businessAddress,
+            identityDocUrl: latestApp.identityDocUrl ?? null,
+            description: latestApp.description ?? null,
+            status: latestApp.status,
+            rejectReason: latestApp.rejectReason ?? null,
+            reviewedBy: latestApp.reviewedBy ?? null,
+            reviewedAt: latestApp.reviewedAt ?? null,
+          }
+        : null,
+    };
   }
 
   private assertAdmin(role: UserRole): void {
-    if (role !== UserRole.ADMIN) {
+    if (role !== UserRole.ADMIN)
       throw new ForbiddenException('Only admin can manage owners');
-    }
-  }
-
-  private mapUpdateStatus(status: string): OwnerRequestStatus {
-    if (status === 'approved') {
-      return OwnerRequestStatus.APPROVED;
-    }
-
-    if (status === 'rejected') {
-      return OwnerRequestStatus.REJECTED;
-    }
-
-    throw new BadRequestException('Invalid owner status');
-  }
-
-  private async notifyOwnerStatusUpdated(
-    userId: number,
-    status: OwnerRequestStatus,
-  ): Promise<void> {
-    const isApproved = status === OwnerRequestStatus.APPROVED;
-
-    await this.notificationService.createMany([
-      {
-        userId,
-        title: isApproved
-          ? 'Yeu cau chu phong da duoc duyet'
-          : 'Yeu cau chu phong bi tu choi',
-        message: isApproved
-          ? 'Yeu cau dang ki chu phong cua ban da duoc duyet. Truy cap CMS de bat dau dang phong.'
-          : 'Yeu cau dang ki chu phong cua ban da bi tu choi. Vui long kiem tra lai thong tin ho so.',
-      },
-    ]);
   }
 }

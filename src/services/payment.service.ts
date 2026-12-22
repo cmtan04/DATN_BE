@@ -1,31 +1,26 @@
+import type { CreatePayosPaymentLinkResponse } from '@/dtos/payment/payos.dto';
 import {
-  BadRequestException,
   Injectable,
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
-import { EventEmitter2 } from '@nestjs/event-emitter';
-import { ConfigService } from '@nestjs/config';
+import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { EntityManager, DataSource, FindOptionsWhere } from 'typeorm';
 import { BookingStatus, PaymentStatus } from '@/assets/enum/payment.enum';
-import { CheckoutPaymentResponseDto } from '@/dtos/payment/payment.dto';
 import { PaymentRepository } from '@/repositories/payment.repository';
 import { PaymentPricingService } from '@/services/payment-pricing.service';
 import { TBPayment } from '@/entities/payment.entity';
 import { TBBooking } from '@/entities/booking.entity';
 import { TBRefundRequest } from '@/entities/refund_request.entity';
-import { PayOSService } from '@/services/payos.service';
 import { MailService } from '@/services/mail.service';
-import { getBankNameByBin } from '@/utils/vietqr-bank.util';
-import type { CreatePaymentLinkResponse } from '@payos/node';
+
+export const PAYOS_WEBHOOK_TEST_ORDER_CODE = 123;
 
 @Injectable()
 export class PaymentService {
   constructor(
     private readonly paymentRepository: PaymentRepository,
     private readonly pricingService: PaymentPricingService,
-    private readonly configService: ConfigService,
-    private readonly payOSService: PayOSService,
     private readonly mailService: MailService,
     private readonly eventEmitter: EventEmitter2,
     private readonly dataSource: DataSource,
@@ -33,10 +28,20 @@ export class PaymentService {
 
   // ─── Lookup methods (wrap repo) ──────────────────────────────
 
+  public async findPayments(
+    where: FindOptionsWhere<TBPayment>,
+  ): Promise<TBPayment[]> {
+    return this.paymentRepository.findPayments(where);
+  }
+
   public async findExistingUnpaidPayment(
     bookingId: number,
   ): Promise<TBPayment | null> {
     return await this.paymentRepository.findExistingUnpaidPayment(bookingId);
+  }
+
+  public async getPaymentOwnerId(paymentId: number): Promise<number | null> {
+    return await this.paymentRepository.findPaymentOwnerId(paymentId);
   }
 
   /**
@@ -78,10 +83,6 @@ export class PaymentService {
     return await this.paymentRepository.findBookingById(bookingId);
   }
 
-  public async findWebhookEvent(payosEventKey: string): Promise<any | null> {
-    return await this.paymentRepository.findWebhookEvent(payosEventKey);
-  }
-
   // ─── Write methods (wrap repo) ──────────────────────────────
 
   public async updatePaymentStatus(
@@ -90,7 +91,7 @@ export class PaymentService {
   ): Promise<void> {
     try {
       await this.paymentRepository.updatePayment(where, status);
-    } catch (error) {
+    } catch {
       throw new InternalServerErrorException('Error updating payment status');
     }
   }
@@ -102,28 +103,49 @@ export class PaymentService {
     return await this.paymentRepository.savePayment(payment, manager);
   }
 
-  public async createAndSaveWebhookEvent(
+  public async tryInsertWebhookEvent(
     payosEventKey: string,
     type: string,
-  ): Promise<void> {
-    await this.paymentRepository.createAndSaveWebhookEvent(payosEventKey, type);
+    manager?: EntityManager,
+    details: { paymentId?: number; amount?: number } = {},
+  ): Promise<boolean> {
+    return this.paymentRepository.tryInsertWebhookEvent(
+      payosEventKey,
+      type,
+      manager,
+      details,
+    );
   }
 
   public async updatePaymentCheckoutDetails(
     paymentId: number,
-    payosOrderCode: number,
-    payosQrCode: string,
+    checkoutDetails: CreatePayosPaymentLinkResponse,
   ): Promise<void> {
     await this.paymentRepository.updatePaymentCheckoutDetails(
       paymentId,
-      payosOrderCode,
-      payosQrCode,
+      checkoutDetails,
     );
+  }
+
+  public async findPendingLinkClosures(
+    bookingId?: number,
+  ): Promise<TBPayment[]> {
+    return this.paymentRepository.findPendingLinkClosures(bookingId);
+  }
+
+  public async markLinkOpen(paymentId: number): Promise<void> {
+    await this.paymentRepository.markLinkOpen(paymentId);
+  }
+
+  public async markLinkClosed(paymentId: number): Promise<void> {
+    await this.paymentRepository.markLinkClosed(paymentId);
   }
 
   // ─── Business logic methods ──────────────────
 
   public async getBookingDeposit(booking: TBBooking): Promise<number> {
+    if (booking.quotedDepositAmount != null) return booking.quotedDepositAmount;
+    // Legacy bookings could store a client-supplied total. Use server pricing for those rows.
     const location = await this.paymentRepository.findLocationById(
       booking.locationId,
     );
@@ -137,6 +159,13 @@ export class PaymentService {
       booking.startDate,
       booking.endDate,
       booking.roomNumber,
+      {
+        bookingType: booking.bookingType,
+        hourlyPrice: location.hourlyPrice,
+        nightlyPrice: location.nightlyPrice,
+        startTime: booking.startTime,
+        endTime: booking.endTime,
+      },
     );
     return Math.round(calculatedTotal);
   }
@@ -156,10 +185,21 @@ export class PaymentService {
       amount: depositAmount,
       status: PaymentStatus.UNPAID,
     };
+    const payment = await repo.save({ ...pendingPayment });
+    if (payment.id !== PAYOS_WEBHOOK_TEST_ORDER_CODE) return payment;
+
+    // The dashboard uses 123 for signed test callbacks. It must stay unassigned.
+    await repo.delete(payment.id);
     return await repo.save(pendingPayment);
   }
 
-  public async sendConfirmationEmailAsync(booking: TBBooking): Promise<void> {
+  @OnEvent('payment.succeeded', { async: true })
+  public async handlePaymentSucceeded(bookingId: number): Promise<void> {
+    const booking = await this.findBookingById(bookingId);
+    if (booking) await this.sendConfirmationEmailAsync(booking);
+  }
+
+  private async sendConfirmationEmailAsync(booking: TBBooking): Promise<void> {
     try {
       const userEmail = await this.paymentRepository.findUserEmail(
         booking.userId,
@@ -194,8 +234,10 @@ export class PaymentService {
         '[Ownerings] Xác nhận đặt phòng thành công',
         htmlContent,
       );
-    } catch (error) {
-      console.error('Error sending confirmation email:', error);
+    } catch {
+      console.error(
+        'Could not send confirmation email for booking ' + booking.id,
+      );
     }
   }
 
@@ -221,7 +263,7 @@ export class PaymentService {
       return await this.paymentRepository.createAndSaveRefundRequest(
         refundRequest,
       );
-    } catch (error) {
+    } catch {
       throw new InternalServerErrorException('Lỗi khi tạo yêu cầu hoàn tiền');
     }
   }

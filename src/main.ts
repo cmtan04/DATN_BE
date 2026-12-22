@@ -18,6 +18,10 @@ async function bootstrap(): Promise<void> {
   initializeTransactionalContext();
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
+  // Real client IP behind a proxy on this machine (ngrok, nginx). The header is
+  // ignored from anywhere else, otherwise clients could fake their IP.
+  app.set('trust proxy', 'loopback');
+
   app.useGlobalPipes(
     new ValidationPipe({
       transform: true, // để dùng @Type

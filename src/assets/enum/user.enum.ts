@@ -16,3 +16,15 @@ export enum OwnerRequestStatus {
   APPROVED = 2,
   REJECTED = 3,
 }
+
+export enum OtpPurpose {
+  REG = 'REG',
+  RESET = 'RESET',
+  OWN = 'OWN',
+}
+
+export enum OwnerApplicationStatus {
+  PENDING = 'PENDING',
+  APPROVED = 'APPROVED',
+  REJECTED = 'REJECTED',
+}
