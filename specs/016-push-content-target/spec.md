@@ -70,7 +70,7 @@ Thông báo cho khách về một đơn mang mã đơn đó. Thông báo câu h�
 - **FR-005**: Mỗi thông báo MUST lưu được mã đơn và mã địa điểm, cả hai không bắt buộc.
 - **FR-006**: Thông báo của khách về đơn của mình MUST có mã đơn, gồm mọi loại ở US2 kịch bản 1.
 - **FR-007**: Thông báo của Chủ cơ sở và Quản trị viên MUST NOT có mã đơn trong trường điều hướng.
-- **FR-008**: Thông báo câu hỏi được trả lời MUST có mã địa điểm.
+- **FR-008**: Thông báo câu hỏi được trả lời và thông báo đánh giá có phản hồi MUST có mã địa điểm.
 - **FR-009**: Danh sách thông báo, luồng trực tiếp và phản hồi đánh dấu đã đọc MUST trả hai mã; thông báo đẩy MUST mang mã khi có và bỏ hẳn trường khi trống.
 - **FR-010**: Danh sách loại được đẩy, người nhận, và chống gửi trùng MUST NOT thay đổi.
 - **FR-011**: Nhật ký MUST NOT chứa tiêu đề, nội dung, mã đơn hoặc mã thiết bị.
