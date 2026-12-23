@@ -150,6 +150,7 @@ export class LocationReviewService {
           eventKey: 'review:' + review.id + ':first-reply',
           title: 'Đánh giá có phản hồi',
           message: 'Chủ cơ sở đã phản hồi đánh giá của bạn.',
+          locationId: review.locationId,
         },
       ]);
     }

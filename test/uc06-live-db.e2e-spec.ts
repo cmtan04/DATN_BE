@@ -237,6 +237,12 @@ describeLive('UC-06 live MySQL migrations & HTTP flow', () => {
       (replyRes.body as { repliedAt: string | null }).repliedAt,
     ).toBeTruthy();
 
+    const [replyNotices] = await conn.execute(
+      'SELECT locationId FROM tb_notification WHERE type = ?',
+      ['REVIEW_REPLIED'],
+    );
+    expect(replyNotices).toEqual([{ locationId }]);
+
     // UC-06.2 filter hasReply=true
     const repliedRes = await request(app.getHttpServer())
       .get(`/location-reviews/location/${locationId}?hasReply=true`)

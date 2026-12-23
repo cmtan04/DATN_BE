@@ -27,6 +27,6 @@ Cả hai luôn có mặt; `null` khi không có.
 
 ## Client
 
-- `mobile-app`: `PAYMENT_SUCCEEDED` có mã → vé; loại khác có mã → chi tiết đơn; `QUESTION_ANSWERED` có `locationId` → trang địa điểm; còn lại → danh sách thông báo hoặc màn đang có.
+- `mobile-app`: `PAYMENT_SUCCEEDED` có mã → vé; loại khác có mã → chi tiết đơn; `QUESTION_ANSWERED`, `REVIEW_REPLIED` có `locationId` → trang địa điểm; còn lại → danh sách thông báo hoặc màn đang có.
 - `cms-datn`, `fe-datn`: không cần sửa.
 - Bản mobile cũ: vẫn chạy, vì chỉ thêm trường.

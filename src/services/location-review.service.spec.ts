@@ -204,6 +204,14 @@ describe('LocationReviewService', () => {
       const res = await service.replyReview(7, 1, { ownerReply: 'Cam on!' });
       expect(res.ownerReply).toBe('Cam on!');
       expect(res.repliedAt).toBeInstanceOf(Date);
+      // Clients open the place from the notification.
+      expect(notificationWriter.stage).toHaveBeenCalledWith([
+        expect.objectContaining({
+          userId: 5,
+          type: NotificationType.REVIEW_REPLIED,
+          locationId: 20,
+        }),
+      ]);
     });
 
     it('throws ForbiddenException when user is not location owner', async () => {
