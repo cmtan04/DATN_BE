@@ -100,7 +100,7 @@ describe('BookingClosureService', () => {
       booking.noShowAt!.getTime() + 24 * HOUR,
     );
     expect(notifications.stage).toHaveBeenCalledWith(
-      [expect.objectContaining({ userId: 11 })],
+      [expect.objectContaining({ userId: 11, bookingCode: 'BK' })],
       11,
     );
     expect(emails.stage).toHaveBeenCalledTimes(1);
@@ -175,6 +175,17 @@ describe('BookingClosureService', () => {
         noShowDecidedBy: 1,
         noShowDecisionNote: 'Có ảnh',
       });
+      const notices = (
+        notifications.stage.mock.calls as [
+          { type: string; userId: number; bookingCode: string | null }[],
+        ][]
+      ).map(([[{ type, userId, bookingCode }]]) => [type, userId, bookingCode]);
+      // Only the guest can open the booking in the app.
+      expect(notices).toEqual([
+        ...(guestStayed ? [['BOOKING_COMPLETED', 11, 'BK']] : []),
+        ['NO_SHOW_DECIDED', 11, 'BK'],
+        ['NO_SHOW_DECIDED', 9, null],
+      ]);
       if (guestStayed) expect(booking.checkedOutAt).toEqual(booking.endTime);
       expect(process.createOwnerPayout).toHaveBeenCalledTimes(payouts);
       if (payouts)

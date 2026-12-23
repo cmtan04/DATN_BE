@@ -461,6 +461,16 @@ describeLive('016 push content and tap targets (live MySQL)', () => {
     ],
   };
 
+  /** What the owner hears about the same event. */
+  const ownerHears: Record<string, string> = {
+    created: 'BOOKING_CREATED',
+    paid: 'PAYMENT_SUCCEEDED',
+    expired: 'HOLD_EXPIRED',
+    'cancelled by the guest': 'BOOKING_CANCELLED',
+    'cancelled by an admin': 'BOOKING_CANCELLED',
+    'absence decided': 'NO_SHOW_DECIDED',
+  };
+
   it.each(Object.keys(events))(
     'leads the guest to the booking when it is %s, and nobody else',
     async (name) => {
@@ -472,7 +482,15 @@ describeLive('016 push content and tap targets (live MySQL)', () => {
       for (const notice of mine)
         expect(notice).toMatchObject({ bookingCode: code, locationId: null });
 
-      const others = [...(await listOf(ownerId)), ...(await listOf(adminId))];
+      const owners = await listOf(ownerId);
+      if (ownerHears[name])
+        expect(owners.map((notice) => notice.type)).toContain(ownerHears[name]);
+      const admins = await listOf(adminId);
+      if (name === 'cancelled by the guest')
+        expect(admins.map((notice) => notice.type)).toContain(
+          'REFUND_REQUESTED',
+        );
+      const others = [...owners, ...admins];
       for (const notice of others)
         expect(notice).toMatchObject({ bookingCode: null, locationId: null });
 
