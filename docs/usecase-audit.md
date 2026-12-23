@@ -11,12 +11,12 @@
 
 | Status | Count | Use Cases |
 | :--- | :---: | :--- |
-| **`PASS`** | **46** | `UC-01.1`–`UC-10.4` (**100% Backend Complete!**) |
+| **`PASS`** | **47** | `UC-01.1`–`UC-10.4` (**100% Backend Complete!**), `UC-09.5` (chưa có trong SRS) |
 | **`PARTIAL`** | **0** | — |
 | **`MISMATCH`** | **0** | — |
 | **`MISSING`** | **0** | — |
 | **`N/A`** | **0** | — |
-| **Total** | **46** | All 46 Use Cases (`UC-01.1` – `UC-10.4`) |
+| **Total** | **47** | 46 Use Case của SRS và `UC-09.5` |
 
 Bản vá bảo mật và thanh toán ngày 2026-12-22 cho UC-01, UC-04 và UC-10: xem [bàn giao](task.md#vá-bảo-mật-và-thanh-toán--2026-12-22).
 
@@ -306,6 +306,12 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 ### `UC-09.3`–`UC-09.4`: Danh sách & duyệt / từ chối hồ sơ Chủ cơ sở
 - **Status**: `[PASS]`
 - **Main Flow**: `GET /admin/owners` joins latest `tb_owner_application` (`businessName`, `businessAddress`, `identityDocUrl`, `description`, `rejectReason`, `reviewedBy`, `reviewedAt`). `PATCH /admin/owners/:userId/status` enforces `rejectReason` on rejection (`400`) and persists it.
+
+### `UC-09.5`: Gỡ vai trò Chủ cơ sở (đề xuất bổ sung vào SRS)
+- **Status**: `[PASS]` · nhánh `021-revoke-owner-role`
+- **Contract**: [owner-revocation-api.md](../specs/021-revoke-owner-role/contracts/owner-revocation-api.md)
+- **Main Flow**: `GET /admin/owners/:userId/revocation` xem trước việc còn dở dang; `POST /admin/owners/:userId/revoke` (`reason` bắt buộc) đưa tài khoản về Khách hàng, ẩn địa điểm, thu hồi phiên, báo cho người đó. Còn đơn chưa kết thúc hoặc khoản chi trả trả được thì `409` kèm `blockers`.
+- **Verification Evidence**: `test/uc21-revoke-owner-live-db.e2e-spec.ts` (`27/27`); xem [bàn giao](task.md#gỡ-vai-trò-chủ-cơ-sở--2026-12-24).
 
 ---
 

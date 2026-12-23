@@ -2,7 +2,7 @@
 
 - **Updated**: `2026-12-23`
 - **Branch**: `fix/backend-review-round-8`
-- **Audit Doc**: [usecase-audit.md](usecase-audit.md) (`46 PASS / 0 PARTIAL / 0 MISMATCH / 0 MISSING` — **100% Backend Complete!**)
+- **Audit Doc**: [usecase-audit.md](usecase-audit.md) (`47 PASS / 0 PARTIAL / 0 MISMATCH / 0 MISSING` — **100% Backend Complete!**)
 - **Gap Doc**: [gap-analysis.md](gap-analysis.md)
 - **Constitution**: [constitution.md](../.specify/memory/constitution.md) (`v1.1.0`)
 
@@ -455,3 +455,25 @@ Phát hành backend trước.
 - 480 unit, 44 mocked E2E, live E2E `uc20`, `uc19`, `uc02-notifications-live` trên MySQL 8 local với schema tạm đều đạt. Build, lint 0 lỗi.
 - Review độc lập: 0 blocker, 2 góp ý; ghi chú điều kiện của TypeORM vào `research.md`.
 - Chưa kiểm: TiDB.
+
+## Gỡ vai trò Chủ cơ sở · 2026-12-24
+
+Nhánh `021-revoke-owner-role`, không có migration. Spec: [specs/021-revoke-owner-role](../specs/021-revoke-owner-role/), hợp đồng ở `contracts/owner-revocation-api.md`.
+
+- **Xem trước**. `GET /admin/owners/:userId/revocation` trả số đơn chưa kết thúc, các khoản chi trả còn lại và số địa điểm sẽ bị ẩn.
+- **Gỡ**. `POST /admin/owners/:userId/revoke` với `{ reason }`. Tài khoản về Khách hàng, hồ sơ thành `REVOKED`, mọi địa điểm bị ẩn, yêu cầu mở khóa đang chờ được đóng, mọi phiên bị thu hồi, người đó nhận một thông báo kèm lý do.
+- **Chặn**. Còn đơn chưa kết thúc, khoản đang chuyển, hoặc khoản chưa trả mà đã có tài khoản nhận tiền thì trả 409 kèm `blockers`. Khoản chưa trả của người chưa khai báo tài khoản không chặn và được giữ nguyên.
+- **Địa điểm**. Địa điểm của người không còn là Chủ cơ sở không hiển thị và không nhận đơn. Tạo hoặc sửa địa điểm, xin mở khóa và khai báo tài khoản nhận tiền đều kiểm tra lại vai trò trong transaction.
+- **Đăng ký lại**. Gửi hồ sơ mới như lần đầu; được duyệt thì tự bật lại địa điểm cũ, trừ địa điểm bị khóa.
+
+### Việc cho các repo khác
+
+- **NEXT -> `cms-datn`**: nút gỡ vai trò ở trang Chủ cơ sở, có bản xem trước và ô lý do; hiện `blockers` khi 409.
+- **Web, mobile**: không cần sửa.
+- **SRS**: bổ sung UC-09.5.
+
+### Kiểm chứng
+
+- 479 unit, mocked E2E và mọi bộ live E2E trên MySQL 8 local với schema tạm đều đạt, gồm `uc01-live-db` trên server tạm. Build, lint 0 lỗi. payOS, email, FCM dùng stub.
+- Review độc lập: 0 blocker, 4 góp ý, đã sửa. Riêng ca hủy đơn cùng lúc với gỡ chỉ chạy lặp, chưa ép được hai bên chồng nhau.
+- Chưa kiểm: TiDB, đẩy FCM thật.
