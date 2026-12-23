@@ -1,4 +1,8 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { RefundStatus } from '@/assets/enum/payment.enum';
 import { TBBooking } from '@/entities/booking.entity';
@@ -37,7 +41,7 @@ describe('OwnerBookingService', () => {
     );
   });
 
-  it('shows the current Vietnam month by default', async () => {
+  it('completes the month of the one date it is given', async () => {
     const none = {
       select: () => none,
       where: () => none,
@@ -57,6 +61,15 @@ describe('OwnerBookingService', () => {
         fromDate: '2026-03-01',
         toDate: '2026-03-31',
       });
+      expect(
+        await service.getOwnerCalendar(1, { fromDate: '2026-06-10' }),
+      ).toMatchObject({ fromDate: '2026-06-10', toDate: '2026-06-30' });
+      expect(
+        await service.getOwnerCalendar(1, { toDate: '2026-01-20' }),
+      ).toMatchObject({ fromDate: '2026-01-01', toDate: '2026-01-20' });
+      await expect(
+        service.getOwnerCalendar(1, { fromDate: '2026-02-30' }),
+      ).rejects.toThrow(BadRequestException);
     } finally {
       jest.useRealTimers();
     }
