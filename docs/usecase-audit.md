@@ -170,7 +170,7 @@ Khớp SRS và chi trả phí hủy ngày 2026-12-22 cho UC-04.3, 05.2, 05.3, 07
 
 - **Status**: `[PASS]`
 - Checkout kiểm tra hạn trước khi gọi PayOS, giữ giá cọc đã chốt và tái sử dụng một giao dịch khi khách thử lại. Phản hồi gồm VietQR, `paymentId`, tiền cọc và hạn giữ chỗ.
-- Webhook xác thực chữ ký, ghi `paidAt`, xác nhận đơn và phát sự kiện sau commit. Live E2E kiểm chứng 20/20 callback trùng lặp trả HTTP 200 với đúng một lần xác nhận. Tiền đến sau khi đơn đóng được ghi để đối soát.
+- Webhook xác thực chữ ký, ghi `paidAt`, xác nhận đơn và phát sự kiện sau commit. Live E2E kiểm chứng 20/20 callback trùng lặp trả HTTP 200 với đúng một lần xác nhận. Tiền đến sau khi đơn đóng sinh yêu cầu hoàn 100%; mất webhook thì hệ thống tự hỏi payOS trước khi hủy đơn.
 - SSE xác thực phiên và quyền sở hữu. Vé QR chuyển sang UC-05 theo Q-01.
 
 ### `UC-04.3`: Hủy đặt phòng
