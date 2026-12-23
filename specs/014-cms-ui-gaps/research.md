@@ -8,14 +8,15 @@ Khảo sát trên `develop` @ `d1cfe83`; client đọc ở `origin/develop` củ
 - **Alternatives**: Route riêng cho Admin: thêm hai route và phải sửa CMS. Trả khác nhau theo token: khó đoán, dễ sai khi có cache.
 
 ## R2. Sửa và xóa tiện ích
-- **Decision**: `PATCH` và `DELETE /services/:id` trong `ServiceController`, `ADMIN` + audience `cms`. Đổi tên dùng `lockFirstRow` như lúc tạo. Xóa hẳn dòng.
+- **Decision**: `PATCH` và `DELETE /services/:id` trong `ServiceController`, `ADMIN` + audience `cms`. Tạo và đổi tên dùng `lockFirstRow`, trùng tên trả `409` (đổi `findOrCreateByName` hiện trả mục cũ). Xóa hẳn dòng.
 - **Rationale**: Đúng đường dẫn CMS đang gọi. `tb_service` không có cột xóa mềm và chỉ xóa được khi chưa ai dùng.
 - **Alternatives**: `/admin/services`: phải sửa CMS mà không thêm lợi ích.
+- DTO có trường khai báo sẵn bằng `undefined`, nên kiểm body rỗng và chép giá trị chỉ xét trường khác `undefined`. Áp dụng cả cho `updateLocationType`, nơi `Object.assign` làm phản hồi thiếu tên và mã. `icon: null` bị từ chối.
 - Xóa `AdminUpdateServiceDto` vì không nơi nào dùng.
 
 ## R3. Gắn mục đã tắt vào địa điểm
-- **Decision**: Một hàm chung trong `LocationRepository` cho tạo và sửa: khóa đọc các dòng `tb_service` được yêu cầu (theo `id` tăng dần), từ chối nếu thiếu, hoặc đã tắt mà địa điểm chưa dùng. Loại hình: chỉ kiểm khi tạo hoặc khi đổi sang loại khác.
-- **Rationale**: Khóa đọc giữ tới hết giao dịch, còn lệnh xóa khóa ghi rồi mới đếm liên kết, nên không còn liên kết tới tiện ích đã xóa. Thứ tự khóa luôn là địa điểm rồi tiện ích; lệnh xóa không khóa địa điểm nên không khóa chéo.
+- **Decision**: Một hàm chung trong `LocationRepository` cho tạo và sửa: khóa ghi (`pessimistic_write`) các dòng `tb_service` được yêu cầu theo `id` tăng dần, từ chối nếu thiếu, hoặc đã tắt mà địa điểm chưa dùng. Loại hình: chỉ kiểm khi tạo hoặc khi đổi sang loại khác.
+- **Rationale**: Khóa giữ tới hết giao dịch, còn lệnh xóa cũng khóa dòng rồi mới đếm liên kết, nên không còn liên kết tới tiện ích đã xóa. Thứ tự khóa luôn là địa điểm rồi tiện ích; lệnh xóa không khóa địa điểm nên không khóa chéo. Không dùng khóa chia sẻ vì TiDB không có và `src/data-source.spec.ts` cấm. Đổi lại, hai Chủ cơ sở gắn cùng tiện ích chờ nhau trong chốc lát.
 - **Alternatives**: Khóa ngoại: dữ liệu cũ có thể vi phạm, làm migration lỗi.
 
 ## R4. Giữ liên kết tới tiện ích đã tắt khi sửa địa điểm
@@ -27,9 +28,9 @@ Khảo sát trên `develop` @ `d1cfe83`; client đọc ở `origin/develop` củ
 - **Rationale**: Hai nơi duy nhất đưa tiện ích của địa điểm ra ngoài.
 
 ## R6. Danh sách khoản hoàn
-- **Decision**: Thêm `search`, `sortBy` (`date` | `amount`), `sortOrder`. Nối thêm `tb_location` qua đơn. Tìm bằng `contains` và `ANY_CASE`; sắp phụ theo `rf.id`.
+- **Decision**: Thêm `search`, `sortBy` (`date` | `amount`), `sortOrder`. `amount` là `rf.refundAmount`. Nối thêm `tb_location` qua đơn. Tìm bằng `contains` và `ANY_CASE`; sắp phụ theo `rf.id`.
 - **Rationale**: Cùng kiểu tham số với `GET /admin/bookings`, CMS đã có sẵn cách gửi.
-- `checkInAt`: tách mốc 14:00 giờ Việt Nam đang nằm trong `calculateRefundPercentage` thành hàm `refundCheckInAt`, dùng ở cả hai nơi để FR-011 không lệch.
+- `checkInAt`: tách mốc 14:00 giờ Việt Nam đang nằm trong `calculateRefundPercentage` thành hàm `refundCheckInAt(booking)`, dùng ở cả hai nơi để FR-011 không lệch. Chỉ dùng `startTime` khi `bookingType = HOURLY`, như lúc hủy đang làm; đơn theo đêm cũ có `startTime` lệch giờ.
 - `cancelledAt` lấy từ `tb_booking.cancelledAt`, có thể `null`.
 
 ## R7. Lọc trạng thái địa điểm
@@ -41,9 +42,9 @@ Khảo sát trên `develop` @ `d1cfe83`; client đọc ở `origin/develop` củ
 - **Decision**: Chỉ thêm `sortOrder`. Giao diện chỉ sắp theo ngày tham gia.
 
 ## R9. Số lượt đánh giá
-- **Decision**: Một truy vấn `COUNT` gộp theo các `locationId` của trang, cùng cách với `getThumbnails`. Điều kiện giống `recalculateLocationAverageRating`.
+- **Decision**: Một truy vấn `COUNT` qua `dataSource.getRepository(TBLocationReview)` gộp theo các `locationId` của trang, cùng cách với `getThumbnails`. Điều kiện giống `recalculateLocationAverageRating`.
 - **Rationale**: Không thêm cột phải đồng bộ. Chỉ mục `(locationId, isHidden)` đã có.
 
 ## R10. Migration
 - **Decision**: `1798502400000-catalog-status`: ba cột mới, có mặc định, kiểm tra `hasColumn` như migration 013. `down` xóa cột.
-- **Rationale**: Chỉ thêm cột có mặc định nên bản cũ vẫn chạy được trên schema mới. `down` làm mất trạng thái tắt và biểu tượng.
+- **Rationale**: Chỉ thêm cột có mặc định nên bản cũ vẫn chạy được trên schema mới. Bốn bộ live cũ giả định migration cuối là `store-times-in-utc`, nên phải sửa để hoàn tác tới đúng migration cần theo tên. `down` làm mất trạng thái tắt và biểu tượng.
