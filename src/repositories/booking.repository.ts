@@ -496,6 +496,7 @@ export class BookingRepository {
           FROM tb_location_media thumbnail
           WHERE thumbnail.locationId = location.id
             AND thumbnail.deletedAt IS NULL
+            AND thumbnail.type <> 'video'
           ORDER BY thumbnail.displayOrder ASC, thumbnail.id ASC
           LIMIT 1
         )`,

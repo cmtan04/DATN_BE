@@ -18,6 +18,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import {
+  IsLocationMedia,
   MAX_BUFFER_MINUTES,
   MAX_INT,
   OptionalNotNull,
@@ -189,6 +190,7 @@ export class UpdateLocationRequestDto {
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(8)
+  @IsLocationMedia()
   @ValidateNested({ each: true })
   @Type(() => CreateLocationMediaRequestDto)
   media?: CreateLocationMediaRequestDto[];
