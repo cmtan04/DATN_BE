@@ -44,6 +44,7 @@ export class LocationUnlockService {
       admins.map((userId) => ({
         userId,
         type: NotificationType.LOCATION_UNLOCK_REQUESTED,
+        audience: 'cms',
         eventKey: `unlock-request:${request.id}:created`,
         title: 'Yêu cầu mở khóa địa điểm',
         message: `Chủ cơ sở xin mở khóa "${location.name}".`,
@@ -97,6 +98,7 @@ export class LocationUnlockService {
         {
           userId: request.ownerId,
           type: NotificationType.LOCATION_UNLOCK_REJECTED,
+          audience: 'cms',
           eventKey: `unlock-request:${id}:rejected`,
           title: 'Yêu cầu mở khóa bị từ chối',
           message: `Địa điểm "${location?.name ?? ''}" vẫn bị khóa. Lý do: ${reason}`,

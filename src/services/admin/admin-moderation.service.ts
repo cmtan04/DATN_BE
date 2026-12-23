@@ -111,6 +111,7 @@ export class AdminModerationService {
           {
             userId: location.ownerId,
             type: NotificationType.GENERAL,
+            audience: 'cms',
             eventKey: `location-lock:${location.id}:${dto.isLocked}:${Date.now()}`,
             title: dto.isLocked
               ? 'Địa điểm đã bị khóa'
@@ -636,7 +637,17 @@ export class AdminModerationService {
     });
     const bookingCode = booking?.bookingCode ?? null;
     await this.notifications.stage(
-      [{ userId, type, eventKey, title, message, bookingCode }],
+      [
+        {
+          userId,
+          type,
+          eventKey,
+          title,
+          message,
+          bookingCode,
+          audience: 'client',
+        },
+      ],
       userId,
     );
     this.emails.stage({

@@ -107,6 +107,7 @@ export class LocationQuestionService {
         {
           userId: location.ownerId,
           type: NotificationType.QUESTION_CREATED,
+          audience: 'cms',
           eventKey: `question:${id}:created`,
           title: 'Có câu hỏi mới',
           message: `Khách vừa đặt câu hỏi về "${location.name}".`,
@@ -151,6 +152,7 @@ export class LocationQuestionService {
           {
             userId: question.userId,
             type: NotificationType.QUESTION_ANSWERED,
+            audience: 'client',
             eventKey: `question:${id}:answered`,
             title: 'Câu hỏi đã được trả lời',
             message: `Chủ cơ sở "${location.name}" đã trả lời câu hỏi của bạn.`,

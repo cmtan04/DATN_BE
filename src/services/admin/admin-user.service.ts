@@ -152,6 +152,7 @@ export class AdminUserService {
         {
           userId: targetUserId,
           type: NotificationType.GENERAL,
+          audience: null,
           eventKey: `user-status:${targetUserId}:${payload.status}:${Date.now()}`,
           title: {
             [UserStatus.ACTIVE]: 'Tài khoản đã được kích hoạt lại',

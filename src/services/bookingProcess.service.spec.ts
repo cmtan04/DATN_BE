@@ -153,6 +153,7 @@ describe('UC-02 booking transitions', () => {
         expect.objectContaining({
           type: NotificationType.PAYMENT_SUCCEEDED,
           userId: 9,
+          audience: 'cms',
           eventKey: 'payment:7:succeeded:owner',
           message: expect.stringContaining('TEST-BOOKING') as string,
         }),
@@ -164,6 +165,7 @@ describe('UC-02 booking transitions', () => {
         expect.objectContaining({
           type: NotificationType.PAYMENT_SUCCEEDED,
           userId: booking.userId,
+          audience: 'client',
           eventKey: 'payment:7:succeeded',
           bookingCode: 'TEST-BOOKING',
         }),
@@ -200,6 +202,7 @@ describe('UC-02 booking transitions', () => {
     expect(writer.stage).toHaveBeenCalledWith([
       expect.objectContaining({
         userId: 4,
+        audience: 'cms',
         eventKey: 'payment:7:reconcile:723_2026-12-17 19:05:00',
         message: expect.stringContaining('TEST-BOOKING') as string,
       }),
@@ -230,6 +233,7 @@ describe('UC-02 booking transitions', () => {
         expect.objectContaining({
           userId: booking.userId,
           type: NotificationType.REFUND_BANK_INFO_REQUIRED,
+          audience: 'client',
           bookingCode: 'TEST-BOOKING',
         }),
       ],

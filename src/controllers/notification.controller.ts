@@ -26,6 +26,7 @@ import {
 } from '@nestjs/swagger';
 import {
   defer,
+  filter,
   fromEvent,
   map,
   merge,
@@ -35,6 +36,7 @@ import {
   takeUntil,
   timer,
 } from 'rxjs';
+import type { TokenAudience } from '@/common/decorators/audience.decorator';
 import { Public } from '@/common/decorators/public.decorator';
 import { User } from '@/common/decorators/user.decorator';
 import { keepAlive } from '@/utils/sse.util';
@@ -86,6 +88,7 @@ export class NotificationController {
   })
   public async getCurrentUserNotifications(
     @User('id') userId: number,
+    @User('aud') audience: TokenAudience,
     @Query('includeUnreadCount') includeUnreadCount?: string,
     @Query('page', new DefaultValuePipe(1), ParseIntPipe) page = 1,
   ): Promise<NotificationResponseDto[] | NotificationListResponseDto> {
@@ -100,6 +103,7 @@ export class NotificationController {
       throw new BadRequestException('page is out of range');
     return this.notificationService.getCurrentUserNotifications(
       userId,
+      audience,
       includeUnreadCount === 'true',
       page,
     );
@@ -166,6 +170,7 @@ export class NotificationController {
           'notification.' + userId,
         ),
       ),
+      filter((row) => !row.audience || row.audience === session.aud),
       map((data): MessageEvent => ({ data })),
       mergeWith(keepAlive()),
       takeUntil(merge(revoked, timer(new Date(session.expiresAt)))),
@@ -176,11 +181,13 @@ export class NotificationController {
   @ApiOkResponse({ type: NotificationResponseDto })
   public async markCurrentUserNotificationRead(
     @User('id') userId: number,
+    @User('aud') audience: TokenAudience,
     @Param('id', ParseIntPipe) notificationId: number,
   ): Promise<NotificationResponseDto> {
     return this.notificationService.markCurrentUserNotificationRead(
       userId,
       notificationId,
+      audience,
     );
   }
 }

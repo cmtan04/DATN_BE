@@ -292,7 +292,13 @@ describe('AdminModerationService refunds', () => {
       expect.objectContaining({ where: { id: 5 } }),
     );
     expect(notifications.stage).toHaveBeenCalledWith(
-      [expect.objectContaining({ userId: 8, bookingCode })],
+      [
+        expect.objectContaining({
+          userId: 8,
+          bookingCode,
+          audience: 'client',
+        }),
+      ],
       8,
     );
   });

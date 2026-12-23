@@ -94,6 +94,7 @@ export class BookingClosureService {
       admins.map((adminId) => ({
         userId: adminId,
         type: NotificationType.NO_SHOW_DISPUTED,
+        audience: 'cms',
         eventKey: `booking:${booking.id}:no-show-disputed`,
         title: 'Khách báo đã đến ở',
         message: `Đơn ${booking.bookingCode} bị ghi nhận là khách không đến nhưng khách báo đã đến. Vui lòng xem và kết luận.`,
@@ -132,6 +133,7 @@ export class BookingClosureService {
             {
               userId,
               type: NotificationType.NO_SHOW_DECIDED,
+              audience: userId === booking.userId ? 'client' : 'cms',
               eventKey: `booking:${booking.id}:no-show-decided`,
               title: 'Đã có kết luận về đơn đặt phòng',
               message: `Quản trị viên kết luận ${verdict} với đơn ${booking.bookingCode}. Lý do: ${note}`,
@@ -225,6 +227,7 @@ export class BookingClosureService {
         {
           userId: booking.userId,
           type: NotificationType.BOOKING_NO_SHOW,
+          audience: 'client',
           eventKey: `booking:${booking.id}:no-show`,
           title,
           message,

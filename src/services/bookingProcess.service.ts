@@ -541,6 +541,7 @@ export class BookingProcessService {
           admins.map((userId) => ({
             userId,
             type: NotificationType.GENERAL,
+            audience: 'cms',
             eventKey: 'payment:' + payment.id + ':reconcile:' + eventKey,
             title: 'Thanh toán cần đối soát',
             message:
@@ -594,6 +595,7 @@ export class BookingProcessService {
           {
             userId: booking.userId,
             type: NotificationType.PAYMENT_SUCCEEDED,
+            audience: 'client',
             eventKey: 'payment:' + payment.id + ':succeeded',
             title: 'Thanh toán thành công',
             message: 'Đặt phòng của bạn đã được xác nhận.',
@@ -612,6 +614,7 @@ export class BookingProcessService {
             {
               userId: location.ownerId,
               type: NotificationType.PAYMENT_SUCCEEDED,
+              audience: 'cms',
               eventKey: 'payment:' + payment.id + ':succeeded:owner',
               title: 'Có đơn đặt phòng mới đã trả cọc',
               message: `Đơn ${booking.bookingCode} đã trả cọc và được xác nhận.`,
@@ -684,6 +687,7 @@ export class BookingProcessService {
         {
           userId: booking.userId,
           type: NotificationType.REFUND_BANK_INFO_REQUIRED,
+          audience: 'client',
           eventKey: 'payment:' + payment.id + ':late-refund',
           title,
           message,
@@ -908,6 +912,7 @@ export class BookingProcessService {
         ...admins.map((userId) => ({
           userId,
           type: NotificationType.REFUND_REQUESTED,
+          audience: 'cms' as const,
           eventKey: 'refund-request:' + refundId + ':pending',
           title: 'Có yêu cầu hoàn tiền',
           message: 'Một yêu cầu hoàn tiền đang chờ xử lý.',
@@ -956,6 +961,7 @@ export class BookingProcessService {
           type: refundAmount
             ? NotificationType.REFUND_BANK_INFO_REQUIRED
             : NotificationType.BOOKING_CANCELLED,
+          audience: 'client',
           eventKey,
           title,
           message,
@@ -980,6 +986,7 @@ export class BookingProcessService {
         {
           userId: location.ownerId,
           type: NotificationType.BOOKING_CANCELLED,
+          audience: 'cms',
           eventKey,
           title,
           message: `Quản trị viên đã hủy đơn ${booking.bookingCode}${refundAmount ? ' và hoàn cọc cho khách' : ''}. Lý do: ${reason}.`,
@@ -1028,6 +1035,7 @@ export class BookingProcessService {
       admins.map((adminId) => ({
         userId: adminId,
         type: NotificationType.REFUND_REQUESTED,
+        audience: 'cms',
         eventKey: `refund-request:${refund.id}:updated:${round}`,
         title: 'Khách đã cập nhật tài khoản nhận tiền hoàn',
         message: `Yêu cầu hoàn tiền #${refund.id} đang chờ duyệt lại.`,
@@ -1074,6 +1082,7 @@ export class BookingProcessService {
         {
           userId: ownerId,
           type: NotificationType.OWNER_PAYOUT,
+          audience: 'cms',
           eventKey: `payout:${payout.id}:created`,
           title: noShow
             ? 'Bạn được chia tiền cọc khách không đến'
