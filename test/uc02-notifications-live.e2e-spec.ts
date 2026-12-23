@@ -25,6 +25,7 @@ import { NotificationRepository } from '@/repositories/notification.repository';
 import { CreateNotifications1780300000000 } from '@/migrations/1780300000000-create-notifications';
 import { CreateUserDeviceToken1785000000000 } from '@/migrations/1785000000000-create-user-device-token';
 import { Uc02NotificationDelivery1797465600000 } from '@/migrations/1797465600000-uc02-notification-delivery';
+import { NotificationTarget1798675200000 } from '@/migrations/1798675200000-notification-target';
 
 const describeLive =
   process.env.UC02_MYSQL_E2E === '1' ? describe : describe.skip;
@@ -75,6 +76,7 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
     runner = dataSource.createQueryRunner();
     await new CreateNotifications1780300000000().up(runner);
     await new CreateUserDeviceToken1785000000000().up(runner);
+    await new NotificationTarget1798675200000().up(runner);
     await runner.query(
       'CREATE TABLE tb_booking (' +
         'id int NOT NULL PRIMARY KEY, createdAt timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP, ' +

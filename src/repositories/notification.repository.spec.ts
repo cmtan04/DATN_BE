@@ -38,7 +38,12 @@ describe('NotificationRepository', () => {
   it('reads only active items for the user with a stable tie break and maps old data', async () => {
     find.mockResolvedValue([item]);
     expect(await repository.findByUserId(2)).toEqual([
-      { ...item, type: NotificationType.GENERAL },
+      {
+        ...item,
+        type: NotificationType.GENERAL,
+        bookingCode: null,
+        locationId: null,
+      },
     ]);
     expect(find).toHaveBeenCalledWith({
       where: { userId: 2 },
@@ -46,6 +51,12 @@ describe('NotificationRepository', () => {
       skip: 0,
       take: 100,
     });
+  });
+
+  it('returns where the notification leads', async () => {
+    const target = { bookingCode: 'ABC123', locationId: 4 };
+    find.mockResolvedValue([{ ...item, ...target }]);
+    expect((await repository.findByUserId(2))[0]).toMatchObject(target);
   });
 
   it('scopes mark-read to unread, active rows of the same account', async () => {
