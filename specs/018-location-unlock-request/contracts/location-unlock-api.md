@@ -21,7 +21,12 @@ Mọi API cần token audience `cms`. Sai vai trò: `403`. Id sai kiểu: `400`.
 }
 ```
 
-Ba trường này là `null` khi địa điểm không bị khóa. `unlockRequest` là yêu cầu mới nhất của lần khóa hiện tại, `null` nếu chưa gửi. `isFavourite` luôn `false`. `404`: không có địa điểm. `403`: chủ cơ sở xem địa điểm của người khác.
+Khác với API công khai để có thể gửi lại qua `PATCH`:
+
+- `services[]` thêm `serviceId`, và gồm cả dịch vụ đang tắt ở địa điểm này (`isActive: false`). Dịch vụ bị ngừng toàn hệ thống không có trong danh sách; `PATCH` tự giữ chúng.
+- `address` thêm `province`, `district`, `country`.
+
+`lockReason`, `lockedAt`, `unlockRequest` là `null` khi địa điểm không bị khóa. `unlockRequest` là yêu cầu mới nhất của lần khóa hiện tại, `null` nếu chưa gửi. `isFavourite` luôn `false`. `404`: không có địa điểm. `403`: chủ cơ sở xem địa điểm của người khác.
 
 ## `POST /owner/location/:id/unlock-requests` (OWNER)
 
@@ -70,10 +75,14 @@ Giữ nguyên body và kết quả. Thêm: khóa thì lưu lý do; mở khóa th
 
 Thêm quy tắc khi có gửi `media`: ít nhất 1 `image`, tối đa 1 `video`; sai thì `400`. `thumbnailMedia` ở mọi danh sách không còn là video.
 
+## `PATCH /owner/location/:id` (đang có)
+
+Kết quả là bản ghi địa điểm nên có thêm `lockReason`, `lockedAt`; chỉ chủ cơ sở nhận được.
+
 ## Thông báo
 
 | `type` | Người nhận | Khi nào |
 |---|---|---|
 | `LOCATION_UNLOCK_REQUESTED` | Quản trị viên đang hoạt động | Có yêu cầu mới |
-| `LOCATION_UNLOCK_REJECTED` | Chủ cơ sở | Yêu cầu bị từ chối, có lý do |
+| `LOCATION_UNLOCK_REJECTED` | Chủ cơ sở, có đẩy tới điện thoại | Yêu cầu bị từ chối, có lý do |
 | `GENERAL` (đang có) | Chủ cơ sở | Khóa, mở khóa |

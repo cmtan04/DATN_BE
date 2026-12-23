@@ -75,6 +75,8 @@ src/
 ├── services/admin/admin-moderation.service.ts           # lưu lý do, chấp nhận yêu cầu
 ├── controllers/{owner,admin}/location.controller.ts     # GET :id
 ├── controllers/{owner/owner-unlock,admin/admin-unlock}.controller.ts  # mới
+├── services/notification-push.service.ts (+ .spec.ts)   # đẩy loại thông báo mới
+├── modules/admin.module.ts                              # import module mới
 └── modules/location-unlock.module.ts                    # mới
 test/uc17-location-unlock-live-db.e2e-spec.ts            # mới
 docs/{task.md,usecase-audit.md}
