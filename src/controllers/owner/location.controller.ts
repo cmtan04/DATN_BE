@@ -8,7 +8,7 @@ import {
 } from '@/dtos/location/createLocation.dto';
 import { UpdateLocationRequestDto } from '@/dtos/location/updateLocation.dto';
 import {
-  GetLocationsQueryDto,
+  ManagedLocationsQueryDto,
   GetLocationsResponseDto,
 } from '@/dtos/location/getLocations.dto';
 import { TBLocation } from '@/entities/location/location.entity';
@@ -39,7 +39,7 @@ export class LocationController {
 
   @Get()
   public async getOwnerLocations(
-    @Query() query: GetLocationsQueryDto,
+    @Query() query: ManagedLocationsQueryDto,
     @User('id') ownerId: number,
   ): Promise<GetLocationsResponseDto> {
     return await this.locationService.getOwnerLocations(ownerId, query);

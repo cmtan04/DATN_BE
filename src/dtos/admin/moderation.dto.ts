@@ -96,6 +96,13 @@ export class AdminUpdateLocationTypeDto {
   @OptionalNotNull()
   @IsBoolean()
   canHaveMultiRoom?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'false: no longer offered to other locations',
+  })
+  @OptionalNotNull()
+  @IsBoolean()
+  isActive?: boolean;
 }
 
 export class AdminReviewReportsQueryDto {
@@ -158,6 +165,29 @@ export class AdminRefundsQueryDto {
   @IsOptional()
   @IsEnum(RefundStatus)
   status?: RefundStatus;
+
+  @ApiPropertyOptional({
+    description:
+      'Booking code, guest name or email, location, bank or account number',
+  })
+  @IsOptional()
+  @Trim()
+  @IsString()
+  search?: string;
+
+  @ApiPropertyOptional({
+    enum: ['date', 'amount'],
+    default: 'date',
+    description: 'amount is the refund amount',
+  })
+  @IsOptional()
+  @IsIn(['date', 'amount'])
+  sortBy?: 'date' | 'amount';
+
+  @ApiPropertyOptional({ enum: ['ASC', 'DESC'], default: 'DESC' })
+  @IsOptional()
+  @IsIn(['ASC', 'DESC'])
+  sortOrder?: 'ASC' | 'DESC';
 }
 
 export class RequestBankUpdateDto {
@@ -197,21 +227,4 @@ export class AdminUpdateRefundDto {
   @IsString()
   @MaxLength(500)
   adminNote?: string;
-}
-
-export class AdminUpdateServiceDto {
-  @ApiPropertyOptional()
-  @IsOptional()
-  @Trim()
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(100)
-  name?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @Trim()
-  @IsString()
-  @MaxLength(255)
-  description?: string;
 }

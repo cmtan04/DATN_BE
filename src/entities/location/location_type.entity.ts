@@ -34,4 +34,12 @@ export class TBLocationType extends BaseEntity {
     comment: 'Có thể có nhiều phòng',
   })
   canHaveMultiRoom: boolean;
+
+  @Column({
+    type: 'boolean',
+    nullable: false,
+    default: true,
+    comment: 'Còn chọn được cho địa điểm mới',
+  })
+  isActive: boolean;
 }

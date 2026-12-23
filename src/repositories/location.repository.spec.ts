@@ -20,6 +20,15 @@ function createMockQueryBuilder() {
   return qb;
 }
 
+/** Three visible reviews for location 10. */
+function createReviewQb() {
+  const qb = createMockQueryBuilder();
+  qb.addSelect = jest.fn(() => qb);
+  qb.groupBy = jest.fn(() => qb);
+  qb.getRawMany.mockResolvedValue([{ locationId: 10, total: '3' }]);
+  return qb;
+}
+
 describe('LocationRepository', () => {
   let repository: LocationRepository;
   let locationQb: ReturnType<typeof createMockQueryBuilder>;
@@ -63,7 +72,10 @@ describe('LocationRepository', () => {
         if (entity === 'tb_user_default') {
           return { createQueryBuilder: jest.fn(() => userDefaultQb) };
         }
-        return { exists: jest.fn() };
+        return {
+          exists: jest.fn(),
+          createQueryBuilder: jest.fn(createReviewQb),
+        };
       }),
     };
 

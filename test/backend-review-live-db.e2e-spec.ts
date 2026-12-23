@@ -12,6 +12,7 @@ import { ThrottlerStorage } from '@nestjs/throttler';
 import { createConnection, type Connection } from 'mysql2/promise';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
+import { undoDownTo } from './undo-down-to';
 import { StoreTimesInUtc1798416000000 } from '@/migrations/1798416000000-store-times-in-utc';
 import { AuthRepository } from '@/repositories/auth.repository';
 import { AuthService } from '@/services/auth.service';
@@ -672,12 +673,12 @@ describeLive('Backend review round 2 live MySQL regressions', () => {
     await insert("INSERT INTO tb_service (name) VALUES ('Có sẵn')");
     const services = await Promise.all(
       Array.from({ length: 5 }, () =>
-        admin('post', '/services', { name: 'Wifi hai lần' }).expect(201),
+        admin('post', '/services', { name: 'Wifi hai lần' }),
       ),
     );
-    expect(
-      new Set(services.map((r) => (r.body as { id: number }).id)).size,
-    ).toBe(1);
+    expect(services.map((r) => r.status).sort()).toEqual([
+      201, 409, 409, 409, 409,
+    ]);
     const types = await Promise.all(
       Array.from({ length: 5 }, () =>
         admin('post', '/admin/location-types', type),
@@ -1079,15 +1080,10 @@ describeLive('Backend review round 2 live MySQL regressions', () => {
       password: process.env.DB_PASSWORD,
       database: schema,
       synchronize: false,
-      migrations: [
-        'dist/migrations/*lowercase-user-email.js',
-        'dist/migrations/*booking-closure.js',
-        'dist/migrations/*store-times-in-utc.js',
-      ],
+      migrations: ['dist/migrations/*.js'],
     }).initialize();
     try {
-      await lowercase.undoLastMigration(); // store-times-in-utc
-      await lowercase.undoLastMigration(); // booking-closure
+      await undoDownTo(lowercase, 'LowercaseUserEmail');
       await lowercase.undoLastMigration();
       await conn.query(
         'ALTER TABLE tb_user_default MODIFY email varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL',
@@ -1146,14 +1142,7 @@ describeLive('Backend review round 2 live MySQL regressions', () => {
       password: process.env.DB_PASSWORD,
       database: schema,
       synchronize: false,
-      // Everything from the tested migration on, so undo can reach it.
-      migrations: [
-        'dist/migrations/*unique-user-email.js',
-        'dist/migrations/*booking-closure.js',
-        'dist/migrations/*store-times-in-utc.js',
-        'dist/migrations/*bank-transfer.js',
-        'dist/migrations/*lowercase-user-email.js',
-      ],
+      migrations: ['dist/migrations/*.js'],
     }).initialize();
     const indexes = async () =>
       (
@@ -1164,10 +1153,7 @@ describeLive('Backend review round 2 live MySQL regressions', () => {
       ).length;
     try {
       expect(await indexes()).toBe(2);
-      await ds.undoLastMigration(); // store-times-in-utc
-      await ds.undoLastMigration(); // booking-closure
-      await ds.undoLastMigration(); // lowercase-user-email
-      await ds.undoLastMigration(); // bank-transfer
+      await undoDownTo(ds, 'UniqueUserEmail');
       await ds.undoLastMigration();
       expect(await indexes()).toBe(0);
       const twin = await insert(
