@@ -24,6 +24,8 @@ const toResponse = (service: TBService): ServiceResponseDto => ({
   isActive: Boolean(service.isActive),
 });
 
+const normalName = (name: string): string => name.trim().toLowerCase();
+
 @Injectable()
 export class ServiceRepository {
   constructor(
@@ -66,7 +68,11 @@ export class ServiceRepository {
       throw new BadRequestException('Không có thông tin nào để cập nhật');
     if (changes.name !== undefined) await lockFirstRow(this.serviceRepository);
     const service = await this.lockService(id);
-    if (changes.name !== undefined)
+    // Old data may hold a name twice; keeping one's own name is no rename.
+    if (
+      changes.name !== undefined &&
+      normalName(changes.name) !== normalName(service.name)
+    )
       await this.assertNameIsFree(changes.name, id);
     return toResponse(
       await this.serviceRepository.save(Object.assign(service, changes)),
@@ -102,7 +108,7 @@ export class ServiceRepository {
     const taken = await this.serviceRepository
       .createQueryBuilder('service')
       .where('LOWER(TRIM(service.name)) = :name COLLATE utf8mb4_bin', {
-        name: name.trim().toLowerCase(),
+        name: normalName(name),
       })
       .andWhere('service.id <> :exceptId', { exceptId })
       .getExists();

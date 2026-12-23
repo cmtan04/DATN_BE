@@ -9,7 +9,7 @@ const COLUMNS = [
 export class CatalogStatus1798502400000 implements MigrationInterface {
   name = 'CatalogStatus1798502400000';
 
-  // Columns may already exist where TYPEORM_SYNC was on, hence the check.
+  // MySQL commits every ALTER, so both ways must survive a second attempt.
   public async up(queryRunner: QueryRunner): Promise<void> {
     for (const [table, name, type] of COLUMNS)
       if (!(await queryRunner.hasColumn(table, name)))
@@ -20,8 +20,9 @@ export class CatalogStatus1798502400000 implements MigrationInterface {
 
   public async down(queryRunner: QueryRunner): Promise<void> {
     for (const [table, name] of COLUMNS)
-      await queryRunner.query(
-        `ALTER TABLE \`${table}\` DROP COLUMN \`${name}\``,
-      );
+      if (await queryRunner.hasColumn(table, name))
+        await queryRunner.query(
+          `ALTER TABLE \`${table}\` DROP COLUMN \`${name}\``,
+        );
   }
 }
