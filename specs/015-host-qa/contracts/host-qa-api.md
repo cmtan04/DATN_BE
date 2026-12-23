@@ -14,7 +14,7 @@ Body `{ locationId, content }`. `201` → dòng như trên.
 
 ### `GET /booking/:bookingCode/ticket` (đã có)
 Thêm `owner: { fullName: string | null, phoneNumber: string | null } | null` và `contactOpensAt: string`.
-`phoneNumber` là `null` khi chưa tới `contactOpensAt` hoặc hồ sơ không có số.
+`phoneNumber` là `null` khi chưa tới `contactOpensAt`, đã qua giờ trả phòng, hoặc hồ sơ không có số.
 
 ### `GET /locations/:id` (đã có)
 `owner` bỏ `phoneNumber`.
