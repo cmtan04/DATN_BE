@@ -49,7 +49,7 @@ Dựa trên code ở `origin/develop` (`e41847c`).
 ## R9. Quy tắc bộ tệp
 
 - **Decision**: Một decorator dùng chung cho `media` ở DTO tạo và sửa: ít nhất 1 `image`, tối đa 1 `video`. `ArrayMaxSize(8)` giữ nguyên.
-- **Ảnh bìa**: Hai nơi thật sự chọn ảnh bìa (`LocationRepository.getThumbnails` và truy vấn đơn trong `booking.repository.ts`) thêm điều kiện khác `video` ngay trong câu SQL. Truy vấn địa điểm liên quan có một phép nối ảnh không dùng tới (ảnh lấy từ `getThumbnails`): bỏ phép nối đó. Dữ liệu cũ viết `VIDEO` vẫn khớp vì collation không phân biệt hoa thường; ca kiểm thử dùng chữ hoa để chắc chắn.
+- **Ảnh bìa**: Hai nơi thật sự chọn ảnh bìa (`LocationRepository.getThumbnails` và truy vấn đơn trong `booking.repository.ts`) thêm điều kiện khác `video` ngay trong câu SQL. Truy vấn địa điểm liên quan có một phép nối ảnh không dùng tới (ảnh lấy từ `getThumbnails`): bỏ phép nối đó. Điều kiện liệt kê cả `video` và `VIDEO`, vì TiDB phân biệt hoa thường còn MySQL thì không.
 
 ## R10. Tải video
 

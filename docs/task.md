@@ -382,7 +382,7 @@ Nhánh `017-admin-report-filters`, không có migration. Spec: [specs/017-admin-
 
 ### Việc cho các repo khác
 
-- **NEXT -> `cms-datn`**: thêm bộ lọc loại hình, tỉnh và hai số tài khoản mới vào màn thống kê Admin (UC-08.2).
+- **CMS**: đã thêm bộ lọc và hai số tài khoản mới vào màn thống kê Admin (UC-08.2).
 - **Web, mobile**: không cần sửa.
 
 ### Kiểm chứng
@@ -390,3 +390,26 @@ Nhánh `017-admin-report-filters`, không có migration. Spec: [specs/017-admin-
 - 475 unit, 42 mocked E2E, live E2E `uc08`, `uc13`, `uc15` 56/56 trên MySQL 8 local với schema tạm; build, lint 0 lỗi. Các suite live khác không chạy lại.
 - Review độc lập: 0 blocker, 1 góp ý (tên tỉnh hiện ra có thể là bản gõ thiếu dấu) và vài lỗ hổng test. Đã sửa hết; bản sửa chưa được review lại.
 - Chưa kiểm: TiDB.
+
+## Yêu cầu mở khóa và sửa địa điểm đang bị khóa · 2026-12-23
+
+Nhánh `018-location-unlock-request`, migration `1798761600000-location-unlock-request`. Spec: [specs/018-location-unlock-request](../specs/018-location-unlock-request/), hợp đồng ở `contracts/location-unlock-api.md`.
+
+- **Chi tiết quản lý**. `GET /owner/location/:id`, `GET /admin/locations/:id` trả cả địa điểm đang ẩn hoặc bị khóa, kèm lý do khóa và yêu cầu mới nhất. Có `serviceId`, dịch vụ đang tắt và đủ địa chỉ để sửa rồi lưu lại mà không mất dữ liệu.
+- **Yêu cầu mở khóa**. Chủ cơ sở gửi lời nhắn, mỗi địa điểm một yêu cầu đang chờ. Quản trị viên từ chối kèm lý do, hoặc mở khóa bằng API đang có; mở khóa tự chấp nhận yêu cầu. Mở khóa xong địa điểm vẫn ẩn cho tới khi chủ cơ sở bật lại.
+- **Ảnh và video**. Khi gửi `media`: ít nhất 1 ảnh, tối đa 1 video. Ảnh bìa không bao giờ là video.
+
+### Trước khi phát hành
+
+Chạy migration trước khi khởi động bản mới. Thiếu hai cột của `tb_location` thì đọc địa điểm và đặt phòng đều lỗi.
+
+### Việc cho các repo khác
+
+- **NEXT -> `cms-datn`**: hiện lý do khóa, gửi yêu cầu mở khóa, hàng đợi của Quản trị viên, sửa địa điểm đang ẩn hoặc bị khóa, chọn video.
+- **Web, mobile**: không cần sửa.
+
+### Kiểm chứng
+
+- 478 unit, 42 mocked E2E, live E2E trên MySQL 8 local với schema tạm: 19 ca mới và mọi suite khác đều đạt, trừ `uc01-live-db` không chạy vì cần server đang bật trên schema chính. Build, lint 0 lỗi. payOS, email, FCM dùng stub.
+- Review độc lập: 0 blocker, 5 góp ý. Đã sửa hết; bản sửa chưa được review lại.
+- Chưa kiểm: TiDB, tải video thật lên Cloudinary, đẩy FCM thật.

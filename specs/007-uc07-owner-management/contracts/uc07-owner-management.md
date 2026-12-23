@@ -2,6 +2,8 @@
 
 > Thay đổi ngày 2026-12-22, [contract 011](../../011-srs-alignment/contracts/srs-alignment-api.md) thắng khi khác nội dung dưới đây: sửa `address`, quy tắc giảm `quantity` và các trường mới của `GET /owner/location`.
 
+> Thay đổi ngày 2026-12-23, [contract 018](../../018-location-unlock-request/contracts/location-unlock-api.md) thắng khi khác nội dung dưới đây: chi tiết địa điểm đang ẩn hoặc bị khóa, yêu cầu mở khóa, quy tắc ảnh và video.
+
 ## Endpoints (`@Role(UserRole.OWNER) @Audience('cms')`)
 
 ### 1. `POST /owner/location` (`UC-07.1`, `UC-07.2`)
