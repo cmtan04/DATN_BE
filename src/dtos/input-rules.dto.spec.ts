@@ -7,6 +7,13 @@ import {
   GetOwnerCalendarQueryDto,
 } from './owner/owner-booking.dto';
 import { AdminReportQueryDto, ReportQueryDto } from './report.dto';
+import { CreateLocationRequestDto } from './location/createLocation.dto';
+import { UpdateLocationRequestDto } from './location/updateLocation.dto';
+import {
+  CreateUnlockRequestDto,
+  GetUnlockRequestsDto,
+  RejectUnlockRequestDto,
+} from './location-unlock.dto';
 import { UpdateCurrentUserRequestDto } from './user/user.dto';
 
 const invalidFields = (dto: new () => object, input: object) =>
@@ -70,4 +77,43 @@ it('checks the place filters of an admin report', () => {
     expect(check({ locationTypeId })).toEqual(['locationTypeId']);
   for (const province of ['', '  ', 'x'.repeat(256), ['Hà Nội', 'Huế']])
     expect(check({ province })).toEqual(['province']);
+});
+
+it('needs an image and takes one video at most', () => {
+  const image = { type: 'image', url: 'https://example.test/a.jpg' };
+  const video = { type: 'video', url: 'https://example.test/a.mp4' };
+  const check = (media: unknown) =>
+    invalidFields(UpdateLocationRequestDto, { media });
+  expect(check([image])).toEqual([]);
+  expect(check([video, image, image])).toEqual([]);
+  expect(invalidFields(UpdateLocationRequestDto, {})).toEqual([]);
+  for (const media of [
+    [],
+    [video],
+    [image, video, video],
+    [null],
+    'x',
+    Array(9).fill(image),
+  ])
+    expect(check(media)).toEqual(['media']);
+  expect(invalidFields(CreateLocationRequestDto, { media: [video] })).toContain(
+    'media',
+  );
+});
+
+it('checks unlock requests and their filters', () => {
+  const message = (value: unknown) =>
+    invalidFields(CreateUnlockRequestDto, { message: value });
+  const reason = (value: unknown) =>
+    invalidFields(RejectUnlockRequestDto, { reason: value });
+  expect(message(' x '.repeat(300))).toEqual([]);
+  expect(reason('x'.repeat(500))).toEqual([]);
+  for (const value of [undefined, '', '  ', 1, 'x'.repeat(1001)])
+    expect(message(value)).toEqual(['message']);
+  for (const value of [undefined, '', '  ', 1, 'x'.repeat(501)])
+    expect(reason(value)).toEqual(['reason']);
+  const query = (input: object) => invalidFields(GetUnlockRequestsDto, input);
+  expect(query({ status: 'PENDING', page: '2', limit: '50' })).toEqual([]);
+  expect(query({ status: 'pending' })).toEqual(['status']);
+  expect(query({ limit: '51' })).toEqual(['limit']);
 });
