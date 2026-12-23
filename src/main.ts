@@ -32,6 +32,9 @@ async function bootstrap(): Promise<void> {
   app.enableCors({
     origin: '*', // Cho phép tất cả các domain (an toàn trong dev/ngrok)
     credentials: true, // Cần thiết cho cookies, auth headers
+    // Otherwise browsers ask again before almost every request, and ngrok
+    // counts those too. Chrome caps this at 2 hours.
+    maxAge: 86_400,
   });
 
   setupSwagger(app);
