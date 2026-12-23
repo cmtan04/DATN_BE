@@ -57,6 +57,11 @@ export class NotificationListResponseDto {
   unreadCount: number;
 }
 
+export class MarkAllReadResponseDto {
+  @ApiProperty({ minimum: 0, description: 'How many were unread until now' })
+  updated: number;
+}
+
 export class RegisterDeviceTokenDto {
   @ApiProperty({
     description: 'Native push registration token',

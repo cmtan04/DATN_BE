@@ -31,7 +31,11 @@ export const NOTIFICATION_PAGE_SIZE = 100;
 
 const visibleTo = (
   audience: TokenAudience,
-  where: { userId: number; isRead?: boolean },
+  where: {
+    userId: number;
+    isRead?: boolean;
+    deletedAt?: ReturnType<typeof IsNull>;
+  },
 ) => [
   { ...where, audience },
   { ...where, audience: IsNull() },
@@ -128,6 +132,18 @@ export class NotificationRepository {
       { id, userId, isRead: false, deletedAt: IsNull() },
       { isRead: true },
     );
+  }
+
+  public async markAllRead(
+    userId: number,
+    audience: TokenAudience,
+  ): Promise<number> {
+    const { affected } = await this.notification.update(
+      // Unlike find(), update() does not skip deleted rows by itself.
+      visibleTo(audience, { userId, isRead: false, deletedAt: IsNull() }),
+      { isRead: true },
+    );
+    return affected ?? 0;
   }
 
   public async upsertDeviceToken(

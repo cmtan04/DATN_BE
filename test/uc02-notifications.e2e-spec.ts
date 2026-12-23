@@ -25,6 +25,7 @@ import { NotificationService } from '@/services/notification.service';
 const jwt = new JwtService({ secret: 'uc02-e2e-fixture-only' });
 const events = new EventEmitter2();
 const markRead = jest.fn();
+const markAllRead = jest.fn();
 const now = new Date();
 const roles = { 1: UserRole.USER, 2: UserRole.ADMIN, 3: UserRole.OWNER };
 const token = (id = 1, aud = 'client', jti = 'fixture') =>
@@ -127,6 +128,7 @@ describe('UC-02 Notifications HTTP', () => {
               read = true;
               return Promise.resolve();
             }),
+            markAllRead,
             mapResponse: (row: unknown) => row,
             upsertDeviceToken: ({
               userId,
@@ -160,6 +162,7 @@ describe('UC-02 Notifications HTTP', () => {
     read = false;
     blacklist.clear();
     markRead.mockClear();
+    markAllRead.mockReset().mockResolvedValue(4);
   });
   afterAll(async () => {
     if (app) await app.close();
@@ -206,6 +209,23 @@ describe('UC-02 Notifications HTTP', () => {
       .auth(token(), { type: 'bearer' })
       .expect(200);
     expect(result.body).toMatchObject({ unreadCount: 0 });
+  });
+
+  it('marks everything of the account and side in the token', async () => {
+    await api().patch('/notifications/read-all').expect(401);
+    expect(markAllRead).not.toHaveBeenCalled();
+    const legacy = jwt.sign({ sub: 3 }, { jwtid: 'legacy', expiresIn: '10m' });
+    for (const jwtToken of [token(3, 'client'), token(3, 'cms'), legacy])
+      await api()
+        .patch('/notifications/read-all?userId=1&audience=cms')
+        .send({ userId: 1, audience: 'cms' })
+        .auth(jwtToken, { type: 'bearer' })
+        .expect(200, { updated: 4 });
+    expect(markAllRead.mock.calls).toEqual([
+      [3, 'client'],
+      [3, 'cms'],
+      [3, 'client'],
+    ]);
   });
 
   it('takes the side from the token, in the list, in mark-read and in the stream', async () => {

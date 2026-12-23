@@ -88,4 +88,19 @@ describe('NotificationRepository', () => {
     expect(criteria.deletedAt).toBeDefined();
     expect(update).toHaveBeenCalledWith(criteria, { isRead: true });
   });
+
+  it('marks every unread, active row of one side and the shared ones at once', async () => {
+    update.mockResolvedValue({ affected: 12 });
+    expect(await repository.markAllRead(2, 'cms')).toBe(12);
+    const own = { userId: 2, isRead: false, deletedAt: IsNull() };
+    expect(update.mock.calls).toEqual([
+      [
+        [
+          { ...own, audience: 'cms' },
+          { ...own, audience: IsNull() },
+        ],
+        { isRead: true },
+      ],
+    ]);
+  });
 });
