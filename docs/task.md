@@ -295,3 +295,30 @@ Nhánh `fix/backend-review-round-9` và `fix/check-in-code-and-seed-ratings`, kh
 
 - Dữ liệu demo đang có vẫn lệch điểm sao cho tới khi chạy lại `src/seed/demo.ts`.
 - Người đã đổi mật khẩu có khoảng trắng ở đầu hoặc cuối trước bản này thì đăng nhập bằng mật khẩu bỏ khoảng trắng đó.
+
+## Bổ sung backend cho giao diện hiện tại · 2026-12-23
+
+Nhánh `014-cms-ui-gaps`, migration `1798502400000-catalog-status`. Spec và API: [specs/014-cms-ui-gaps](../specs/014-cms-ui-gaps/), hợp đồng ở `contracts/ui-gaps-api.md`.
+
+- **Tiện ích**. `PATCH` và `DELETE /services/:id`, thêm `icon` và `isActive`. Trùng tên trả 409, kể cả khi tạo. Tiện ích đang được dùng thì không xóa được, chỉ tắt được.
+- **Loại hình**. Có `isActive`. Mục đã tắt vẫn nằm trong danh sách, nhưng địa điểm mới không chọn được.
+- **Tiện ích đã tắt**. Ẩn khỏi chi tiết địa điểm và bộ lọc. Bật lại thì hiện như cũ, kể cả khi chủ cơ sở đã sửa địa điểm.
+- **Hoàn tiền**. `GET /admin/refunds` có `search`, `sortBy`, `sortOrder`; trả thêm `locationName`, `cancelledAt`, `checkInAt`.
+- **Địa điểm**. `GET /admin/locations` và `GET /owner/location` lọc theo `status=active|hidden|locked`. Danh sách của Quản trị viên có thêm giá, ngày tạo, tỉnh, quận.
+- **Người dùng**. `GET /admin/users` có `sortOrder` theo ngày tham gia.
+- **Đánh giá**. Danh sách, chi tiết và địa điểm liên quan có `reviewCount`.
+
+### Trước khi phát hành
+
+Dừng máy chủ, sao lưu cơ sở dữ liệu, chạy migration rồi mới khởi động bản mới. Khởi động trước khi có cột mới thì các truy vấn tiện ích và loại hình đều lỗi.
+
+### Việc cho các repo khác
+
+- **CMS**: nối màn danh mục, hoàn tiền và người dùng với các tham số mới; bỏ bộ lọc "Chờ duyệt" (gửi lên sẽ bị 400) và nút tạo tiện ích của Chủ cơ sở.
+- **CMS, web, mobile**: ẩn mục có `isActive = false` khỏi các ô chọn. Web và mobile hiện `reviewCount`.
+
+### Kiểm chứng
+
+- 388 unit, 42 mocked E2E, 136 live E2E trên MySQL 8 local, đều dùng schema tạm; build, lint, typecheck 0 lỗi. payOS, email, FCM dùng stub.
+- Review độc lập: 0 blocker, 5 góp ý. Đã sửa hết; bản sửa chưa được review lại.
+- Chưa kiểm: TiDB.

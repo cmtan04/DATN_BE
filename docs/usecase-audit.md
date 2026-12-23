@@ -310,7 +310,7 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 
 ### `UC-10.1`–`UC-10.4`: Khóa địa điểm, danh mục, xử lý báo cáo đánh giá & hoàn tiền
 - **Status**: `[PASS]`
-- **Main Flow**: `PATCH /admin/locations/:id/status` (requires `lockReason` when locking, sets `isActive=false`, notifies owner), `POST /services` guarded ADMIN+CMS + `POST/PATCH/DELETE /admin/location-types`, `GET/PATCH /admin/review-reports` (optional `hideReview` recalculating `averageRating`), `GET/PATCH /admin/refunds` (rejects non-`PENDING` `409`, syncs `TBPayment.status = REFUNDED` on `COMPLETED`, notifies customer).
+- **Main Flow**: `PATCH /admin/locations/:id/status` (requires `lockReason` when locking, sets `isActive=false`, notifies owner), `POST/PATCH/DELETE /services` guarded ADMIN+CMS (duplicate name or amenity in use `409`) + `POST/PATCH/DELETE /admin/location-types`, both with `isActive`, `GET/PATCH /admin/review-reports` (optional `hideReview` recalculating `averageRating`), `GET/PATCH /admin/refunds` (`search`, `sortBy`, `sortOrder`; rejects non-`PENDING` `409`, syncs `TBPayment.status = REFUNDED` on `COMPLETED`, notifies customer).
 
 ## Kiểm chứng UC-02 · 2026-12-18
 
