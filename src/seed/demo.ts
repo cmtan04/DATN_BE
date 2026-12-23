@@ -25,6 +25,7 @@ import { TBPayment } from '@/entities/payment.entity';
 import { TBRefundRequest } from '@/entities/refund_request.entity';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
 import { TBUserProfile } from '@/entities/user/user_profile.entity';
+import { LocationReviewRepository } from '@/repositories/location-review.repository';
 import { splitCancellationFee } from '@/utils/refund.util';
 import { assertLocalDatabase } from './assert-local-db';
 import { planDemoBookings } from './demo-bookings';
@@ -69,6 +70,19 @@ const CANCEL_REASONS = [
   'Đã chọn chỗ ở khác',
 ];
 
+/** Places keep their average rating in a column of their own. */
+async function refreshRatings(
+  manager: EntityManager,
+  reviews: Pick<TBLocationReview, 'locationId'>[],
+): Promise<void> {
+  const repository = new LocationReviewRepository(
+    manager.getRepository(TBLocationReview),
+    manager.getRepository(TBLocation),
+  );
+  for (const id of new Set(reviews.map(({ locationId }) => locationId)))
+    await repository.recalculateLocationAverageRating(id);
+}
+
 async function removeDemo(manager: EntityManager): Promise<number> {
   const guests = await manager.find(TBUserDefault, {
     where: { email: Like(`%${DEMO_DOMAIN}`) },
@@ -104,6 +118,7 @@ async function removeDemo(manager: EntityManager): Promise<number> {
     reviewId: In(reviews.map(({ id }) => id)),
   });
   await manager.delete(TBLocationReview, { bookingId });
+  await refreshRatings(manager, reviews);
   await manager.delete(TBOwnerPayout, { bookingId });
   await manager.delete(TBRefundRequest, { bookingId });
   await manager.delete(TBPayment, { bookingId });
@@ -168,6 +183,7 @@ async function addDemo(manager: EntityManager): Promise<number> {
     new Map(availability.map(({ k, n }) => [k, Number(n)])),
   );
 
+  const reviews: TBLocationReview[] = [];
   let reviewCount = 0;
   let openRefunds = 0;
   for (const [i, item] of plan.entries()) {
@@ -293,6 +309,7 @@ async function addDemo(manager: EntityManager): Promise<number> {
       repliedAt: replied ? reviewedAt : null,
       createdAt: reviewedAt,
     });
+    reviews.push(review);
     if (rating === 3 && reviewCount % 4 === 1)
       await manager.save(TBReviewReport, {
         reviewId: review.id,
@@ -302,6 +319,7 @@ async function addDemo(manager: EntityManager): Promise<number> {
         createdAt: reviewedAt,
       });
   }
+  await refreshRatings(manager, reviews);
   return plan.length;
 }
 
