@@ -46,6 +46,7 @@ import {
   ownerNoShowStats,
 } from '@/utils/booking-closure.util';
 import { isDuplicateKey } from '@/utils/db-error.util';
+import { assertIsOwner } from '@/utils/owner.util';
 import { getBankNameByBin } from '@/utils/vietqr-bank.util';
 
 type BankFields = Pick<
@@ -71,8 +72,8 @@ const sameAccount = (
  * expire: only the admin knows whether the money already left the bank.
  *
  * Every write below locks its row in the first query under READ COMMITTED.
- * claim() locks payout then account; an account change locks only the account,
- * so the two cannot deadlock.
+ * claim() locks payout then account; an account change locks the user, whom
+ * claim() never locks, then the account, so the two cannot deadlock.
  */
 @Injectable()
 export class PayoutService {
@@ -109,6 +110,8 @@ export class PayoutService {
   @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   private async saveBankAccount(ownerId: number, next: BankFields) {
     const manager = this.dataSource.manager;
+    // Removing the role depends on whether an account exists, so take turns.
+    await assertIsOwner(manager, ownerId, { lock: true });
     const current = await manager.findOne(TBOwnerBankAccount, {
       where: { ownerId },
       lock: { mode: 'pessimistic_write' },

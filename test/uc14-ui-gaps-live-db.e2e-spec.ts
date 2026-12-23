@@ -648,8 +648,13 @@ describeLive('014 backend gaps of the current UI (live MySQL)', () => {
         isActive: 0,
         isLocked: 1,
       });
+      // Only places of an owner are public.
+      const otherOwnerId = await insert(
+        "INSERT INTO tb_user_default (email, password, userRole, status, isEmailVerified, userProfileId, createdAt) VALUES (?, '', 1, 0, 1, 0, '2026-01-01 00:00:00')",
+        ['e2e-uc14-other-owner@example.test'],
+      );
       places.foreign = await seedPlace('UC14S foreign', {
-        ownerId: customerId,
+        ownerId: otherOwnerId,
       });
     });
 
