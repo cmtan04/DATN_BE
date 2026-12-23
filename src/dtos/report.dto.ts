@@ -1,27 +1,17 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import {
-  IsDateString,
-  IsIn,
-  IsInt,
-  IsOptional,
-  Matches,
-  Min,
-} from 'class-validator';
-
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
+import { IsIn, IsInt, IsOptional, Min } from 'class-validator';
+import { IsCalendarDay } from '@/common/validators/validators';
 
 export class ReportQueryDto {
   @ApiPropertyOptional({ example: '2026-01-01' })
   @IsOptional()
-  @IsDateString()
-  @Matches(DAY)
+  @IsCalendarDay()
   fromDate?: string;
 
   @ApiPropertyOptional({ example: '2026-12-31' })
   @IsOptional()
-  @IsDateString()
-  @Matches(DAY)
+  @IsCalendarDay()
   toDate?: string;
 
   @ApiPropertyOptional()

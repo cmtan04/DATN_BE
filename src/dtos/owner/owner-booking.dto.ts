@@ -1,14 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import {
-  IsDateString,
-  IsIn,
-  IsInt,
-  IsOptional,
-  IsString,
-  Max,
-  Min,
-} from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, Max, Min } from 'class-validator';
+import { IsCalendarDay } from '@/common/validators/validators';
 import { BookingStatus } from '@/assets/enum/payment.enum';
 import { UserStatus } from '@/assets/enum/user.enum';
 
@@ -55,12 +48,12 @@ export class GetOwnerBookingsQueryDto {
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsDateString()
+  @IsCalendarDay()
   fromDate?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsDateString()
+  @IsCalendarDay()
   toDate?: string;
 
   @ApiPropertyOptional({ enum: ['date', 'amount'], default: 'date' })
@@ -122,11 +115,11 @@ export class GetOwnerCalendarQueryDto {
 
   @ApiPropertyOptional({ example: '2030-05-01' })
   @IsOptional()
-  @IsDateString()
+  @IsCalendarDay()
   fromDate?: string;
 
   @ApiPropertyOptional({ example: '2030-05-31' })
   @IsOptional()
-  @IsDateString()
+  @IsCalendarDay()
   toDate?: string;
 }

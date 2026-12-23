@@ -2,6 +2,8 @@ import { Transform } from 'class-transformer';
 import { applyDecorators } from '@nestjs/common';
 import {
   IsAscii,
+  IsDateString,
+  Matches,
   registerDecorator,
   ValidationOptions,
   ValidationArguments,
@@ -23,6 +25,14 @@ export const MAX_BUFFER_MINUTES = 1440;
 export const OptionalNotNull = () =>
   ValidateIf((_: object, value: unknown) => value !== undefined);
 
+/** A real calendar day, YYYY-MM-DD. MySQL refuses dates such as 2026-02-30. */
+export const IsCalendarDay = () =>
+  applyDecorators(
+    Matches(/^\d{4}-\d{2}-\d{2}$/),
+    IsDateString({ strict: true }),
+  );
+
+/** Not for passwords: sign-up and sign-in compare them exactly as typed. */
 export function Trim() {
   return Transform(({ value }: { value: unknown }): unknown =>
     typeof value === 'string' ? value.trim() : value,
