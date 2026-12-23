@@ -497,6 +497,40 @@ describeLive('UC-08 live MySQL reports, dashboards & CSV export', () => {
     await get(adminToken, '/admin/bookings?sortBy=password', 400);
   });
 
+  it('sorts the bookings of an owner', async () => {
+    type Page = { data: { totalAmount: number; createdAt: string }[] };
+    const list = async (query: string) =>
+      (await get<Page>(ownerToken, `/owner/bookings?limit=100&${query}`)).data;
+    const ascending = <T>(values: T[]) =>
+      [...values].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+
+    const amounts = (await list('sortBy=amount&sortOrder=ASC')).map(
+      (b) => b.totalAmount,
+    );
+    expect(new Set(amounts).size).toBeGreaterThan(1);
+    expect(amounts).toEqual(ascending(amounts));
+    expect(
+      (await list('sortBy=amount&sortOrder=DESC')).map((b) => b.totalAmount),
+    ).toEqual(ascending(amounts).reverse());
+
+    // The oldest row becomes the newest booking: ids alone cannot sort this.
+    await conn.query(
+      `UPDATE tb_booking SET createdAt = createdAt + INTERVAL 1 MINUTE
+       WHERE locationId = ? ORDER BY id LIMIT 1`,
+      [villaId],
+    );
+    const dates = (await list('sortBy=date&sortOrder=ASC')).map(
+      (b) => b.createdAt,
+    );
+    expect(new Set(dates).size).toBeGreaterThan(1);
+    expect(dates).toEqual(ascending(dates));
+    // Newest first unless asked otherwise.
+    expect((await list('')).map((b) => b.createdAt)).toEqual(
+      ascending(dates).reverse(),
+    );
+    await get(ownerToken, '/owner/bookings?sortBy=password', 400);
+  });
+
   it('exports the same figures and keeps roles apart', async () => {
     const csv = async (token: string, role: string) => {
       const res = await request(app.getHttpServer())

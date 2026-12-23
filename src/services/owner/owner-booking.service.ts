@@ -188,8 +188,11 @@ export class OwnerBookingService {
         'b.noShowState AS noShowState',
         'b.noShowAt AS noShowAt',
       ])
-      .orderBy('b.createdAt', 'DESC')
-      .addOrderBy('b.id', 'DESC')
+      .orderBy(
+        query.sortBy === 'amount' ? 'b.totalAmount' : 'b.createdAt',
+        query.sortOrder ?? 'DESC',
+      )
+      .addOrderBy('b.id', query.sortOrder ?? 'DESC')
       .offset((page - 1) * limit)
       .limit(limit)
       .getRawMany<RawOwnerBookingRow>();
