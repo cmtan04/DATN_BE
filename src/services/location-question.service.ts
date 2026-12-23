@@ -154,6 +154,7 @@ export class LocationQuestionService {
             eventKey: `question:${id}:answered`,
             title: 'Câu hỏi đã được trả lời',
             message: `Chủ cơ sở "${location.name}" đã trả lời câu hỏi của bạn.`,
+            locationId: question.locationId,
           },
         ],
         question.userId,

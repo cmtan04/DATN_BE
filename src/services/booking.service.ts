@@ -704,6 +704,7 @@ export class BookingService {
           eventKey: `booking:${booking.id}:checked-in`,
           title: 'Nhận phòng thành công',
           message: `Bạn đã nhận phòng tại ${location.name} (đơn ${booking.bookingCode}).`,
+          bookingCode: booking.bookingCode,
         },
       ]);
       guestId = booking.userId;

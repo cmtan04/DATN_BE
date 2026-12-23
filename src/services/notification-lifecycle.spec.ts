@@ -92,7 +92,7 @@ describe('NotificationWriter transaction boundary', () => {
   it('derives the booking recipient and the location owner from stored data', async () => {
     const items = await writer.bookingNotifications(
       NotificationType.BOOKING_CANCELLED,
-      { id: 3, userId: 2, locationId: 4 },
+      { id: 3, userId: 2, locationId: 4, bookingCode: 'ABC123' },
       manager as unknown as EntityManager,
       true,
     );
@@ -100,11 +100,13 @@ describe('NotificationWriter transaction boundary', () => {
       expect.objectContaining({
         userId: 2,
         message: expect.stringContaining('hoàn tiền'),
+        bookingCode: 'ABC123',
       }),
       expect.objectContaining({
         userId: 9,
         message: 'Có thay đổi trong lịch đặt phòng của cơ sở.',
       }),
     ]);
+    expect(items[1]).not.toHaveProperty('bookingCode');
   });
 });
