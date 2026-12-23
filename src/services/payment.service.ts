@@ -6,7 +6,11 @@ import {
 } from '@nestjs/common';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { EntityManager, DataSource, FindOptionsWhere } from 'typeorm';
-import { BookingStatus, PaymentStatus } from '@/assets/enum/payment.enum';
+import {
+  BookingStatus,
+  BookingType,
+  PaymentStatus,
+} from '@/assets/enum/payment.enum';
 import { PaymentRepository } from '@/repositories/payment.repository';
 import { PaymentPricingService } from '@/services/payment-pricing.service';
 import { TBPayment } from '@/entities/payment.entity';
@@ -14,6 +18,7 @@ import { TBBooking } from '@/entities/booking.entity';
 import { TBRefundRequest } from '@/entities/refund_request.entity';
 import { MailService } from '@/services/mail.service';
 import { escapeHtml } from '@/services/transaction-email.service';
+import { formatVnTime } from '@/utils/date.util';
 
 export const PAYOS_WEBHOOK_TEST_ORDER_CODE = 123;
 
@@ -215,6 +220,15 @@ export class PaymentService {
       const deposit = await this.getBookingDeposit(booking);
       const vnd = (amount: number) => amount.toLocaleString('vi-VN') + ' VND';
 
+      const [arrival, departure] =
+        booking.bookingType === BookingType.HOURLY &&
+        booking.startTime &&
+        booking.endTime
+          ? [booking.startTime, booking.endTime].map(formatVnTime)
+          : [booking.startDate, booking.endDate].map((date) =>
+              new Date(date).toLocaleDateString('vi-VN'),
+            );
+
       const htmlContent = `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #ddd; border-radius: 10px;">
           <h2 style="color: #4caf50; text-align: center;">ĐẶT PHÒNG THÀNH CÔNG</h2>
@@ -224,8 +238,8 @@ export class PaymentService {
             <li style="margin-bottom: 10px;"><b>Mã đặt phòng:</b> <span style="color: #1a73e8;">${booking.bookingCode}</span></li>
             <li style="margin-bottom: 10px;"><b>Địa điểm:</b> ${locationName}</li>
             <li style="margin-bottom: 10px;"><b>Số lượng phòng:</b> ${booking.roomNumber}</li>
-            <li style="margin-bottom: 10px;"><b>Ngày nhận phòng:</b> ${new Date(booking.startDate).toLocaleDateString('vi-VN')}</li>
-            <li style="margin-bottom: 10px;"><b>Ngày trả phòng:</b> ${new Date(booking.endDate).toLocaleDateString('vi-VN')}</li>
+            <li style="margin-bottom: 10px;"><b>Thời gian nhận phòng:</b> ${arrival}</li>
+            <li style="margin-bottom: 10px;"><b>Thời gian trả phòng:</b> ${departure}</li>
             <li style="margin-bottom: 10px;"><b>Tổng tiền phòng:</b> ${vnd(booking.totalAmount)}</li>
             <li style="margin-bottom: 10px;"><b>Đã thanh toán (tiền cọc):</b> ${vnd(deposit)}</li>
             <li style="margin-bottom: 10px;"><b>Còn lại trả tại cơ sở:</b> ${vnd(Math.max(0, booking.totalAmount - deposit))}</li>
@@ -237,7 +251,7 @@ export class PaymentService {
 
       await this.mailService.sendMail(
         userEmail,
-        '[Ownerings] Xác nhận đặt phòng thành công',
+        '[StayHub] Xác nhận đặt phòng thành công',
         htmlContent,
       );
     } catch {
