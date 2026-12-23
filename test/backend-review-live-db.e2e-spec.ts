@@ -11,6 +11,8 @@ import { Test } from '@nestjs/testing';
 import { createConnection, type Connection } from 'mysql2/promise';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
+import { StoreTimesInUtc1798416000000 } from '@/migrations/1798416000000-store-times-in-utc';
+import { AuthRepository } from '@/repositories/auth.repository';
 import { MailService } from '@/services/mail.service';
 import { initializeTransactionalContext } from 'typeorm-transactional';
 import { BookingStatus } from '@/assets/enum/payment.enum';
@@ -772,6 +774,121 @@ describeLive('Backend review round 2 live MySQL regressions', () => {
     await conn.query('DELETE FROM tb_booking WHERE locationId = ?', [id]);
   });
 
+  // MySQL compares "a" and "á" as equal: the code went to the look-alike
+  // address, and then changed the password of the real one.
+  it('never takes a look-alike email for the account of somebody else', async () => {
+    const victim = `e2e-review2-customer-${tag}@example.test`;
+    for (const email of [
+      victim.replace('review2', 'réview2'),
+      victim.replace('example', 'éxample'),
+    ]) {
+      const send = (path: string, body: object) =>
+        http()
+          .post(path)
+          .send({ email, ...body });
+      for (const purpose of ['RESET', 'REG', 'OWN'])
+        await send('/otp/send', { purpose }).expect(400);
+      await send('/auth/sign-in', { password, audience: 'client' }).expect(400);
+      expect(await app.get(AuthRepository).findByEmail(email)).toBeNull();
+    }
+    expect((await app.get(AuthRepository).findByEmail(victim))?.id).toBe(
+      customerId,
+    );
+  });
+
+  it('reads the times written by the database as the current time', async () => {
+    const id = await insert(
+      "INSERT INTO tb_notification (userId, title, message, type, eventKey) VALUES (?, 'x', 'x', 'GENERAL', 'clock')",
+      [customerId],
+    );
+    const { body } = await http()
+      .get('/notifications/me')
+      .set(bearer(customerToken))
+      .expect(200);
+    const { createdAt } = (body as { id: number; createdAt: string }[]).find(
+      (n) => n.id === id,
+    )!;
+    expect(Math.abs(Date.parse(createdAt) - Date.now())).toBeLessThan(60_000);
+    const zones = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        app
+          .get(DataSource)
+          .query<{ z: string }[]>('SELECT @@session.time_zone z, SLEEP(0.1)'),
+      ),
+    );
+    expect(zones.map(([{ z }]) => z)).toEqual(Array(5).fill('+00:00'));
+  });
+
+  it('moves times stored in the server time zone to UTC once, and back', async () => {
+    const written = new Date('2026-03-01T03:00:00Z');
+    const hold = new Date('2026-03-01T03:10:00Z');
+    const runner = app.get(DataSource).createQueryRunner();
+    try {
+      // As the previous version wrote them: UTC text in a +07:00 session.
+      await runner.query("SET time_zone = '+07:00'");
+      const [wrong, right] = await Promise.all([
+        seedCompletedBooking(locationId),
+        seedCompletedBooking(locationId),
+      ]);
+      const application = (
+        (await runner.query(
+          "INSERT INTO tb_owner_application (userId, businessName, businessAddress, status, reviewedAt, updatedAt) VALUES (?, 'x', 'x', 2, ?, '2026-03-02 00:00:00')",
+          [customerId, written],
+        )) as { insertId: number }
+      ).insertId;
+      await runner.query(
+        'UPDATE tb_booking SET createdAt = ?, holdExpiresAt = ? WHERE id = ?',
+        [written, hold, wrong],
+      );
+      await runner.query("SET time_zone = '+00:00'");
+      await runner.query(
+        'UPDATE tb_booking SET createdAt = ?, holdExpiresAt = ? WHERE id = ?',
+        [written, hold, right],
+      );
+      const read = async () => {
+        const [a] = (await runner.query(
+          'SELECT reviewedAt, updatedAt FROM tb_owner_application WHERE id = ?',
+          [application],
+        )) as { reviewedAt: Date; updatedAt: Date }[];
+        const b = (await runner.query(
+          'SELECT createdAt FROM tb_booking WHERE id IN (?, ?) ORDER BY id = ? DESC',
+          [wrong, right, wrong],
+        )) as { createdAt: Date }[];
+        return [a.reviewedAt, a.updatedAt, ...b.map((x) => x.createdAt)].map(
+          (d) => d.toISOString().slice(0, 16),
+        );
+      };
+      const before = [
+        '2026-02-28T20:00',
+        '2026-03-01T17:00',
+        '2026-02-28T20:00',
+        '2026-03-01T03:00',
+      ];
+      expect(await read()).toEqual(before);
+      const migration = new StoreTimesInUtc1798416000000();
+      // `conn` still follows the server, so it shows the real offset.
+      const [{ m }] = await rows<{ m: number }>(
+        'SELECT ROUND(TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), NOW()) / 60) m',
+      );
+      expect(await migration.serverOffsetMinutes(runner)).toBe(Number(m));
+      migration.serverOffsetMinutes = () => Promise.resolve(420);
+      await migration.up(runner);
+      const after = [
+        '2026-03-01T03:00',
+        '2026-03-01T17:00',
+        '2026-03-01T03:00',
+        '2026-03-01T03:00',
+      ];
+      expect(await read()).toEqual(after);
+      // A server already on UTC has nothing to move.
+      migration.serverOffsetMinutes = () => Promise.resolve(0);
+      await migration.up(runner);
+      expect(await read()).toEqual(after);
+    } finally {
+      await runner.release();
+    }
+  });
+
   // TiDB creates text columns as utf8mb4_bin, which tells "A" from "a".
   it('ignores letter case on a database with case-sensitive columns', async () => {
     const lowercase = await new DataSource({
@@ -785,9 +902,11 @@ describeLive('Backend review round 2 live MySQL regressions', () => {
       migrations: [
         'dist/migrations/*lowercase-user-email.js',
         'dist/migrations/*booking-closure.js',
+        'dist/migrations/*store-times-in-utc.js',
       ],
     }).initialize();
     try {
+      await lowercase.undoLastMigration(); // store-times-in-utc
       await lowercase.undoLastMigration(); // booking-closure
       await lowercase.undoLastMigration();
       await conn.query(
@@ -851,6 +970,7 @@ describeLive('Backend review round 2 live MySQL regressions', () => {
       migrations: [
         'dist/migrations/*unique-user-email.js',
         'dist/migrations/*booking-closure.js',
+        'dist/migrations/*store-times-in-utc.js',
         'dist/migrations/*bank-transfer.js',
         'dist/migrations/*lowercase-user-email.js',
       ],
@@ -864,6 +984,7 @@ describeLive('Backend review round 2 live MySQL regressions', () => {
       ).length;
     try {
       expect(await indexes()).toBe(2);
+      await ds.undoLastMigration(); // store-times-in-utc
       await ds.undoLastMigration(); // booking-closure
       await ds.undoLastMigration(); // lowercase-user-email
       await ds.undoLastMigration(); // bank-transfer
