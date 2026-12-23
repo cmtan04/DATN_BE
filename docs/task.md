@@ -435,4 +435,5 @@ Chạy migration trước khi khởi động bản mới. Thiếu cột thì đ�
 ### Kiểm chứng
 
 - 478 unit, 43 mocked E2E, mọi bộ live E2E trên MySQL 8 local với schema tạm đều đạt, gồm `uc01-live-db` trên server tạm. Build, lint 0 lỗi. payOS, email, FCM dùng stub.
+- Review độc lập: 0 blocker, 1 góp ý về độ phủ test, đã sửa.
 - Chưa kiểm: TiDB, đẩy FCM thật.

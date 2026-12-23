@@ -743,6 +743,7 @@ describeLive('019 notifications by audience (live MySQL)', () => {
       [null, owner, 'BOOKING_CANCELLED', `${gone}:cancelled`],
       [null, owner, 'BOOKING_CREATED', null],
       [null, owner, 'GENERAL', `user-status:${owner}:0:1`],
+      [null, owner, 'GENERAL', 'legacy:not-a-number:1'],
       [null, owner, 'GENERAL', null],
       [null, owner, 'GENERAL', null, { title: calendar }],
     ];
