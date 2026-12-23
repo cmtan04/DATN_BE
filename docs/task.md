@@ -322,3 +322,30 @@ Dừng máy chủ, sao lưu cơ sở dữ liệu, chạy migration rồi mới k
 - 388 unit, 42 mocked E2E, 136 live E2E trên MySQL 8 local, đều dùng schema tạm; build, lint, typecheck 0 lỗi. payOS, email, FCM dùng stub.
 - Review độc lập: 0 blocker, 5 góp ý. Đã sửa hết; bản sửa chưa được review lại.
 - Chưa kiểm: TiDB.
+
+## Hỏi đáp công khai và thông tin liên hệ · 2026-12-23
+
+Nhánh `015-host-qa`, migration `1798588800000-location-question`. Spec và API: [specs/015-host-qa](../specs/015-host-qa/), hợp đồng ở `contracts/host-qa-api.md`.
+
+- **Khách hỏi**. `POST /location-questions`; câu đã trả lời hiện công khai ở `GET /location-questions/location/:id`. Mỗi khách có tối đa 3 câu chờ trả lời ở một địa điểm.
+- **Chủ cơ sở trả lời**. `GET /owner/questions`, `PATCH /owner/questions/:id/answer`. Người hỏi nhận thông báo một lần.
+- **Quản trị viên**. `GET /admin/location-questions`, `PATCH /admin/location-questions/:id/visibility`.
+- **Lọc nội dung**. Câu hỏi và câu trả lời có số điện thoại, email hoặc liên kết bị từ chối. Số viết bằng chữ không bị bắt; Quản trị viên ẩn thủ công.
+- **Thông tin liên hệ**. Trang địa điểm không còn số của chủ cơ sở. Vé có `owner` và `contactOpensAt`. Hai bên thấy số của nhau khi đơn đã cọc và còn dưới 72 giờ tới giờ nhận phòng, hoặc đang lưu trú.
+- **Chủ cơ sở tìm kiếm**. Không tìm đơn và khách bằng email hoặc số điện thoại được nữa.
+
+### Trước khi phát hành
+
+1. Chạy migration trước khi khởi động bản mới.
+2. Phát hành web và mobile sát với backend. Từ lúc backend lên, nút gọi ở trang địa điểm biến mất; khách chỉ thấy số ở vé sau khi hai app được cập nhật.
+
+### Việc cho các repo khác
+
+- **CMS**: màn hỏi đáp của Chủ cơ sở (kèm số câu chưa trả lời) và của Quản trị viên. Email và số của khách có thể là `null`; hiện `contactOpensAt` thay vào đó. Sửa gợi ý ở ô tìm kiếm.
+- **Web và mobile**: mục hỏi đáp ở trang địa điểm; số của chủ cơ sở và thời điểm mở ở vé.
+
+### Kiểm chứng
+
+- 456 unit, 42 mocked E2E, 160 live E2E trên MySQL 8 local, đều dùng schema tạm; build, lint, typecheck 0 lỗi. payOS, email, FCM dùng stub.
+- Review độc lập: 1 blocker (bộ lọc bỏ sót số viết như `+84 912.345.678`), 4 góp ý. Đã sửa hết; bản sửa chưa được review lại.
+- Chưa kiểm: TiDB.
