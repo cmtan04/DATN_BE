@@ -30,7 +30,8 @@ import { THROTTLER_OPTIONS } from './common/throttle.config';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
-    EventEmitterModule.forRoot(),
+    // One listener per open stream: more than 10 is normal, not a leak.
+    EventEmitterModule.forRoot({ maxListeners: 0 }),
     ScheduleModule.forRoot(),
     ThrottlerModule.forRoot(THROTTLER_OPTIONS),
     TypeOrmModule.forRootAsync({
