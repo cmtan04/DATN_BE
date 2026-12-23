@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Not, Repository } from 'typeorm';
+import { And, In, LessThan, MoreThanOrEqual, Not, Repository } from 'typeorm';
 import { TBBooking } from '@/entities/booking.entity';
 import { TBLocation } from '@/entities/location/location.entity';
+import { TBLocationAddress } from '@/entities/location/location-address.entity';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
 import { TBRefundRequest } from '@/entities/refund_request.entity';
 import {
@@ -14,7 +15,8 @@ import {
 import { OwnerApplicationStatus, UserRole } from '@/assets/enum/user.enum';
 import { TBOwnerApplication } from '@/entities/user/owner_application.entity';
 import { TBOwnerPayout } from '@/entities/owner_payout.entity';
-import { ReportQueryDto } from '@/dtos/report.dto';
+import { AdminReportQueryDto, ReportQueryDto } from '@/dtos/report.dto';
+import { ANY_CASE } from '@/utils/search.util';
 import {
   buildSeries,
   countRoomDays,
@@ -113,17 +115,19 @@ export class ReportService {
     instant: string,
     amount: string,
     period: ReportPeriod,
-    filter: { ownerColumn?: string; ownerId?: number; locationId?: number },
+    filter: { ownerColumn?: string; ownerId?: number; locationIds?: number[] },
   ): Promise<MoneyRow[]> {
+    // SQL has no empty list, and no places is not the same as all places.
+    if (filter.locationIds?.length === 0) return [];
     const params: unknown[] = [period.start, period.end];
     let where = `${instant} >= ? AND ${instant} < ?`;
     if (filter.ownerColumn) {
       where += ` AND ${filter.ownerColumn} = ?`;
       params.push(filter.ownerId);
     }
-    if (filter.locationId) {
-      where += ' AND b.locationId = ?';
-      params.push(filter.locationId);
+    if (filter.locationIds) {
+      where += ' AND b.locationId IN (?)';
+      params.push(filter.locationIds);
     }
     const rows: Record<keyof MoneyRow, string | number>[] =
       await this.bookingRepo.query(
@@ -146,7 +150,7 @@ export class ReportService {
 
   private sumPayouts(
     period: ReportPeriod,
-    filter: { ownerId?: number; locationId?: number },
+    filter: { ownerId?: number; locationIds?: number[] },
   ): Promise<MoneyRow[]> {
     return this.sumMoney(
       'tb_owner_payout o JOIN tb_booking b ON b.id = o.bookingId AND o.deletedAt IS NULL',
@@ -169,6 +173,7 @@ export class ReportService {
     period: ReportPeriod,
     locationId?: number,
   ) {
+    const locationIds = locationId ? [locationId] : undefined;
     const [completed, cancelled] = await Promise.all([
       this.sumMoney(
         `(SELECT * FROM tb_booking WHERE status = ${BookingStatus.COMPLETED}
@@ -176,9 +181,9 @@ export class ReportService {
         "COALESCE(b.checkedOutAt, TIMESTAMP(b.endDate, '05:00:00'))",
         `b.totalAmount - ${DEPOSIT}`,
         period,
-        { ownerColumn: 'l.ownerId', ownerId, locationId },
+        { ownerColumn: 'l.ownerId', ownerId, locationIds },
       ),
-      this.sumPayouts(period, { ownerId, locationId }),
+      this.sumPayouts(period, { ownerId, locationIds }),
     ]);
     const sum = (rows: MoneyRow[]) =>
       rows.reduce((total, { amount }) => total + amount, 0);
@@ -236,6 +241,71 @@ export class ReportService {
       where: { ownerId, id: locationId },
       select: ['id', 'name', 'quantity', 'isActive', 'isLocked'],
     });
+  }
+
+  /**
+   * The places an administrator filters by; undefined means all of them.
+   * Deleted places are included: what they earned is still part of the total.
+   */
+  private async findLocationIds({
+    locationId,
+    locationTypeId,
+    province,
+  }: AdminReportQueryDto): Promise<number[] | undefined> {
+    if (!locationId && !locationTypeId && !province) return undefined;
+    const query = this.locationRepo
+      .createQueryBuilder('l')
+      .withDeleted()
+      .select('l.id', 'id');
+    if (locationId) query.andWhere('l.id = :locationId', { locationId });
+    if (locationTypeId)
+      query.andWhere('l.locationTypeId = :locationTypeId', { locationTypeId });
+    if (province)
+      query
+        .innerJoin(TBLocationAddress, 'a', 'a.id = l.locationAddressId')
+        .andWhere(`a.province = :province ${ANY_CASE}`, { province });
+    const rows = await query.getRawMany<{ id: number }>();
+    return rows.map(({ id }) => Number(id));
+  }
+
+  /** Provinces with places. Spellings that findLocationIds matches are one. */
+  public async getProvinces(): Promise<string[]> {
+    const rows = await this.locationRepo
+      .createQueryBuilder('l')
+      .innerJoin(TBLocationAddress, 'a', 'a.id = l.locationAddressId')
+      // In binary order the largest is the spelling with accents.
+      .select('MAX(a.province COLLATE utf8mb4_bin)', 'province')
+      .groupBy(`a.province ${ANY_CASE}`)
+      .getRawMany<{ province: string }>();
+    return rows
+      .map(({ province }) => province)
+      .sort((a, b) => a.localeCompare(b, 'vi'));
+  }
+
+  /** Customers who signed up, and owners who were approved, in the period. */
+  private async countNewAccounts({ start, end }: ReportPeriod) {
+    const [newUsers, owners] = await Promise.all([
+      this.userRepo.count({
+        where: {
+          // Whoever became an owner later was a new customer all the same.
+          userRole: Not(UserRole.ADMIN),
+          isEmailVerified: true,
+          createdAt: And(MoreThanOrEqual(start), LessThan(end)),
+        },
+      }),
+      this.ownerAppRepo
+        .createQueryBuilder('a')
+        .select('COUNT(DISTINCT a.userId)', 'count')
+        .where('a.status = :status', {
+          status: OwnerApplicationStatus.APPROVED,
+        })
+        .andWhere('a.reviewedAt >= :start AND a.reviewedAt < :end', {
+          start,
+          end,
+        })
+        .getRawOne<{ count: string }>(),
+    ]);
+    return { newUsers, newOwners: Number(owners?.count ?? 0) };
   }
 
   /** Room-days sold per day, out of `totalRooms` rooms. */
@@ -459,7 +529,7 @@ export class ReportService {
    * deposits of an earlier one. PayOS money that arrived twice or in the wrong
    * amount is not attached to a payment, so it is not counted here.
    */
-  private async getAdminMoney(period: ReportPeriod, locationId?: number) {
+  private async getAdminMoney(period: ReportPeriod, locationIds?: number[]) {
     const [deposits, refunds, payouts] = await Promise.all([
       this.sumMoney(
         `tb_payment pay JOIN tb_booking b ON b.id = pay.bookingId
@@ -467,7 +537,7 @@ export class ReportService {
         'COALESCE(pay.paidAt, pay.createdAt)',
         'pay.amount',
         period,
-        { locationId },
+        { locationIds },
       ),
       this.sumMoney(
         `tb_refund_request r JOIN tb_booking b ON b.id = r.bookingId
@@ -475,9 +545,9 @@ export class ReportService {
         'COALESCE(r.processedAt, r.updatedAt)',
         '-r.refundAmount',
         period,
-        { locationId },
+        { locationIds },
       ),
-      this.sumPayouts(period, { locationId }),
+      this.sumPayouts(period, { locationIds }),
     ]);
     const rows = [
       ...deposits,
@@ -493,21 +563,22 @@ export class ReportService {
     };
   }
 
-  /** Money, bookings and occupancy of the whole platform or one place. */
-  private async getAdminStats(period: ReportPeriod, locationId?: number) {
+  /** Money, bookings and occupancy of the whole platform or some places. */
+  private async getAdminStats(period: ReportPeriod, locationIds?: number[]) {
     const locations = await this.locationRepo.find({
-      where: { id: locationId },
+      where: { id: locationIds && In(locationIds) },
       select: ['id', 'quantity'],
     });
     const [money, { totalRooms, roomDays }, { statusCounts, bookingsByDay }] =
       await Promise.all([
-        this.getAdminMoney(period, locationId),
+        this.getAdminMoney(period, locationIds),
         this.getRoomDays(locations, period),
-        this.getBookingCounts(period, locationId ? [locationId] : undefined),
+        this.getBookingCounts(period, locationIds),
       ]);
     const { revenueByDay, ...totals } = money;
     return {
       totals,
+      totalLocations: locations.length,
       statusCounts,
       series: buildSeries(
         period,
@@ -519,19 +590,19 @@ export class ReportService {
     };
   }
 
-  public async getAdminDashboard(query: ReportQueryDto) {
+  public async getAdminDashboard(query: AdminReportQueryDto) {
     const period = resolveReportPeriod(query);
     const [
       totalUsers,
       totalOwners,
-      totalLocations,
+      newAccounts,
       pendingOwnerApplications,
       pendingRefunds,
       pendingPayouts,
     ] = await Promise.all([
       this.userRepo.count({ where: { userRole: UserRole.USER } }),
       this.userRepo.count({ where: { userRole: UserRole.OWNER } }),
-      this.locationRepo.count(),
+      this.countNewAccounts(period),
       this.ownerAppRepo.count({
         where: { status: OwnerApplicationStatus.PENDING },
       }),
@@ -551,13 +622,18 @@ export class ReportService {
       }),
     ]);
 
-    const [{ totals, statusCounts, series }, recentBookings] =
-      await Promise.all([this.getAdminStats(period), this.getRecentBookings()]);
+    const locationIds = await this.findLocationIds(query);
+    const [{ totals, totalLocations, statusCounts, series }, recentBookings] =
+      await Promise.all([
+        this.getAdminStats(period, locationIds),
+        this.getRecentBookings(locationIds),
+      ]);
 
     return {
       period: this.toPeriodView(period),
       totalUsers,
       totalOwners,
+      ...newAccounts,
       totalLocations,
       totalBookings: Object.values(statusCounts).reduce((a, b) => a + b, 0),
       totalRevenue: totals.totalRevenue,
@@ -572,15 +648,13 @@ export class ReportService {
     };
   }
 
-  public async getAdminOverviewReport(query: ReportQueryDto) {
+  public async getAdminOverviewReport(query: AdminReportQueryDto) {
     const period = resolveReportPeriod(query);
+    const locationIds = await this.findLocationIds(query);
     const [{ totals, statusCounts, series }, recentCustomers] =
       await Promise.all([
-        this.getAdminStats(period, query.locationId),
-        this.getRecentCustomers(
-          period,
-          query.locationId ? [query.locationId] : undefined,
-        ),
+        this.getAdminStats(period, locationIds),
+        this.getRecentCustomers(period, locationIds),
       ]);
     return {
       period: this.toPeriodView(period),
@@ -591,10 +665,12 @@ export class ReportService {
     };
   }
 
-  public async exportAdminReportCsv(query: ReportQueryDto): Promise<string> {
+  public async exportAdminReportCsv(
+    query: AdminReportQueryDto,
+  ): Promise<string> {
     const report = await this.getAdminMoney(
       resolveReportPeriod(query),
-      query.locationId,
+      await this.findLocationIds(query),
     );
     return toCsv(
       ['Location ID', 'Location Name', 'Booking Count', 'Total Revenue (VND)'],
