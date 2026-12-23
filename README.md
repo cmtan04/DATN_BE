@@ -356,6 +356,9 @@ npm run seed:run
 > For charts with data, add demo bookings around today. Run it again to refresh them, or with `--undo` to remove only them:
 > `npx ts-node -r tsconfig-paths/register src/seed/demo.ts [--undo]`
 >
+> To try notifications, replace **all** of them with a fresh set that opens real bookings, for every account you can sign in with. `--undo` removes the set; the old ones do not come back:
+> `npx ts-node -r tsconfig-paths/register src/seed/notifications.ts [--undo]`
+>
 > All seed commands refuse to run unless `DB_HOST` is this machine. Set `SEED_ALLOW_REMOTE=true` to override.
 
 ---
