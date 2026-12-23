@@ -1,0 +1,74 @@
+name: docker
+
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - docker-compose.yml
+      - docker/**
+      - package*.json
+      - src/**
+      - .github/workflows/docker.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      # The compose file expects the three repositories side by side.
+      - uses: actions/checkout@v4
+        with:
+          path: be-datn
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: cmtan04/DATN_FE
+          ref: develop
+          path: fe-datn
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: cmtan04/DATN_CMS
+          ref: develop
+          path: cms-datn
+          persist-credentials: false
+
+      # Throwaway values: nothing here can reach payOS, mail or Cloudinary.
+      - name: Write a test .env
+        working-directory: be-datn
+        run: |
+          {
+            for key in DB_PASSWORD JWT_ACCESS_SECRET JWT_REFRESH_SECRET QR_TICKET_SECRET; do
+              echo "$key=$(openssl rand -hex 24)"
+            done
+            for key in PAYOS_CLIENT_ID PAYOS_API_KEY PAYOS_CHECKSUM_KEY CLOUDINARY_CLOUD_NAME CLOUDINARY_API_KEY CLOUDINARY_API_SECRET; do
+              echo "$key=ci-dummy"
+            done
+          } > .env
+
+      - name: Build and start everything
+        working-directory: be-datn
+        run: docker compose up --build --detach
+
+      - name: Check the backend and both web apps
+        run: |
+          get() { curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors "$1"; }
+          get http://localhost:8080/auth/health | tee /dev/stderr | grep -q '"status":"OK"'
+          get 'http://localhost:8080/locations?page=1&limit=5' | tee /dev/stderr | jq -e . > /dev/null
+          for port in 5173 5174; do
+            get "http://localhost:$port/" | grep -q '<div id="root"'
+            get "http://localhost:$port/any/deep/link" | grep -q '<div id="root"'
+          done
+
+      - name: Show state and logs
+        if: always()
+        working-directory: be-datn
+        run: |
+          docker compose ps --all
+          docker compose images
+          docker compose logs --no-color --tail=80 migrate backend
