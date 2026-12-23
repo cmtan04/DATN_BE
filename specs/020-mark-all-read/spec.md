@@ -86,6 +86,6 @@ Chủ cơ sở vừa đặt phòng trên web vừa quản lý trên CMS. Đánh 
 
 | ID | Type | Content | Decision / Assumption | Status | Source | Impact |
 |---|---|---|---|---|---|---|
-| A-01 | GAP | Thông báo vừa đến, màn hình chưa hiện | Tính vào "tất cả"; vẫn còn trong danh sách, chỉ không có dấu chưa đọc | ASSUMED | Chờ duyệt Gate 2 | Edge Cases |
-| A-02 | GAP | Web có ảnh hưởng số chưa đọc của CMS không | Không; chỉ thông báo chung dùng chung trạng thái | ASSUMED | Đã nêu khi đề xuất, chờ duyệt Gate 2 | FR-002 |
-| A-03 | GAP | Có hỏi lại hoặc cho hoàn tác không | Không | ASSUMED | Đã nêu khi đề xuất, chờ duyệt Gate 2 | Assumptions |
+| A-01 | GAP | Thông báo vừa đến, màn hình chưa hiện | Tính vào "tất cả"; vẫn còn trong danh sách, chỉ không có dấu chưa đọc | CONFIRMED | Người dùng duyệt Gate 2, 2026-12-24 | Edge Cases |
+| A-02 | GAP | Web có ảnh hưởng số chưa đọc của CMS không | Không; chỉ thông báo chung dùng chung trạng thái | CONFIRMED | Người dùng duyệt Gate 2, 2026-12-24 | FR-002 |
+| A-03 | GAP | Có hỏi lại hoặc cho hoàn tác không | Không | CONFIRMED | Người dùng duyệt Gate 2, 2026-12-24 | Assumptions |
