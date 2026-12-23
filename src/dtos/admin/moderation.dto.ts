@@ -15,7 +15,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { RefundStatus } from '@/assets/enum/payment.enum';
-import { Trim } from '@/common/validators/validators';
+import { OptionalNotNull, Trim } from '@/common/validators/validators';
 
 export class AdminUpdateLocationStatusDto {
   @ApiProperty()
@@ -51,7 +51,7 @@ export class AdminLocationTypeDto {
   @Trim()
   @IsString()
   @IsNotEmpty()
-  @MaxLength(50)
+  @MaxLength(15)
   code: string;
 
   @ApiProperty()
@@ -69,7 +69,7 @@ export class AdminLocationTypeDto {
 
 export class AdminUpdateLocationTypeDto {
   @ApiPropertyOptional()
-  @IsOptional()
+  @OptionalNotNull()
   @Trim()
   @IsString()
   @IsNotEmpty()
@@ -77,15 +77,15 @@ export class AdminUpdateLocationTypeDto {
   name?: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
+  @OptionalNotNull()
   @Trim()
   @IsString()
   @IsNotEmpty()
-  @MaxLength(50)
+  @MaxLength(15)
   code?: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
+  @OptionalNotNull()
   @Trim()
   @IsString()
   @IsNotEmpty()
@@ -93,7 +93,7 @@ export class AdminUpdateLocationTypeDto {
   typeUnit?: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
+  @OptionalNotNull()
   @IsBoolean()
   canHaveMultiRoom?: boolean;
 }

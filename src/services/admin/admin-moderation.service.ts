@@ -28,6 +28,7 @@ import {
 } from '@/assets/enum/payment.enum';
 import { NotificationType } from '@/assets/enum/notification.enum';
 import { NotificationWriter } from '@/services/notification-writer.service';
+import { lockFirstRow } from '@/utils/lock.util';
 import { TransactionEmailService } from '@/services/transaction-email.service';
 import {
   cleanAccount,
@@ -120,7 +121,9 @@ export class AdminModerationService {
     };
   }
 
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   public async createLocationType(dto: AdminLocationTypeDto) {
+    await lockFirstRow(this.locationTypeRepo);
     const existing = await this.locationTypeRepo.findOne({
       where: { code: dto.code },
     });
@@ -137,7 +140,9 @@ export class AdminModerationService {
     );
   }
 
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   public async updateLocationType(id: number, dto: AdminUpdateLocationTypeDto) {
+    await lockFirstRow(this.locationTypeRepo);
     const entity = await this.locationTypeRepo.findOne({ where: { id } });
     if (!entity) {
       throw new NotFoundException('Khong tim thay loai hinh dia diem');
@@ -199,6 +204,7 @@ export class AdminModerationService {
         'r.isHidden AS reviewIsHidden',
       ])
       .orderBy('rr.createdAt', 'DESC')
+      .addOrderBy('rr.id', 'DESC')
       .offset((page - 1) * limit)
       .limit(limit)
       .getRawMany();
@@ -292,6 +298,7 @@ export class AdminModerationService {
         'rf.updatedAt AS updatedAt',
       ])
       .orderBy('rf.createdAt', 'DESC')
+      .addOrderBy('rf.id', 'DESC')
       .offset((page - 1) * limit)
       .limit(limit)
       .getRawMany<

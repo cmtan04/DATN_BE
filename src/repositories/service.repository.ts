@@ -3,6 +3,8 @@ import { TBService } from '@/entities/service.entity';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
+import { IsolationLevel, Transactional } from 'typeorm-transactional';
+import { lockFirstRow } from '@/utils/lock.util';
 
 @Injectable()
 export class ServiceRepository {
@@ -22,7 +24,9 @@ export class ServiceRepository {
     }));
   }
 
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   public async findOrCreateByName(name: string): Promise<ServiceResponseDto> {
+    await lockFirstRow(this.serviceRepository);
     const normalizedName = name.trim().toLowerCase();
     const existedService = await this.serviceRepository
       .createQueryBuilder('service')
