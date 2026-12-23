@@ -460,7 +460,7 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
     await webhook(payment).expect(200);
     expect(
       await db.getRepository(TBPayosWebhookEvent).findOneBy({
-        payosEventKey: payment.orderCode + '_2030-01-01T00:00:00+07:00',
+        payosEventKey: payment.orderCode + '_2030-01-01 00:00:00',
       }),
     ).toMatchObject({
       type: 'verified_late_payment_requires_reconciliation',
@@ -479,6 +479,32 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
     ]);
     await webhook(payment).expect(200);
     expect(await alerts()).toHaveLength(1);
+    // The guest gets everything back through the normal refund queue.
+    expect(
+      await db.getRepository(TBPayment).findOneBy({ id: payment.paymentId }),
+    ).toMatchObject({
+      status: PaymentStatus.REFUND_PENDING,
+      paidAt: expect.any(Date) as Date,
+    });
+    expect(
+      await db.getRepository(TBRefundRequest).findBy({ bookingId: booking.id }),
+    ).toEqual([
+      expect.objectContaining({
+        status: RefundStatus.NEEDS_BANK_INFO,
+        refundAmount: payment.depositAmount,
+        cancellationFee: 0,
+      }),
+    ]);
+    await request(url)
+      .put('/transactions/refund-account')
+      .auth(token, { type: 'bearer' })
+      .send({
+        bookingCode: booking.bookingCode,
+        bankBin: '970436',
+        accountNumber: '1234567',
+        accountHolder: 'E2E',
+      })
+      .expect(200);
     await request(url)
       .post('/booking')
       .auth(token, { type: 'bearer' })
@@ -647,6 +673,66 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
         .getRepository(TBLocation)
         .update(locationId, { hourlyPrice: 120000 });
     }
+  });
+
+  describe('when a payment webhook is lost', () => {
+    const paidLink = (payment: CheckoutFixture) => {
+      cancelPaymentLink.mockResolvedValue(null);
+      retrievePaymentLink.mockResolvedValue({
+        status: 'PAID',
+        transactions: [
+          {
+            amount: payment.depositAmount,
+            transactionDateTime: '2030-01-01T00:00:00+07:00',
+          },
+        ],
+      });
+    };
+    const refunds = (booking: BookingFixture) =>
+      db.getRepository(TBRefundRequest).findBy({ bookingId: booking.id });
+    afterEach(() => {
+      cancelPaymentLink.mockResolvedValue({ status: 'CANCELLED' });
+      retrievePaymentLink.mockResolvedValue({ status: 'PENDING' });
+    });
+
+    it('confirms the booking when its hold ends, and once only', async () => {
+      const booking = await create(400);
+      const payment = await checkout(booking);
+      paidLink(payment);
+      await db
+        .getRepository(TBBooking)
+        .update(booking.id, { holdExpiresAt: new Date(Date.now() - 1000) });
+      await app!.get(BookingExpirationScheduler).handleExpiredBookings();
+      expect(
+        await db.getRepository(TBBooking).findOneBy({ id: booking.id }),
+      ).toMatchObject({ status: BookingStatus.CONFIRMED });
+      expect(
+        await db.getRepository(TBPayment).findOneBy({ id: payment.paymentId }),
+      ).toMatchObject({
+        status: PaymentStatus.PAID,
+        linkClosedAt: expect.any(Date) as Date,
+      });
+      // The webhook may still come: it is the same money.
+      const late = await webhook(payment).expect(200);
+      expect(late.body).toEqual({ message: 'Webhook already processed' });
+      expect(await refunds(booking)).toEqual([]);
+    });
+
+    it('refunds a guest who cancels right after paying, then stops asking', async () => {
+      const booking = await create(420);
+      const payment = await checkout(booking);
+      paidLink(payment);
+      await cancel(booking).expect(201);
+      expect(await refunds(booking)).toEqual([
+        expect.objectContaining({
+          status: RefundStatus.NEEDS_BANK_INFO,
+          refundAmount: payment.depositAmount,
+        }),
+      ]);
+      const calls = retrievePaymentLink.mock.calls.length;
+      await app!.get(BookingExpirationScheduler).handleExpiredBookings();
+      expect(retrievePaymentLink).toHaveBeenCalledTimes(calls);
+    });
   });
 
   it('retries a failed PayOS close after the cancelled booking commits', async () => {

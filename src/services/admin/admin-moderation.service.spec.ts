@@ -21,7 +21,7 @@ describe('AdminModerationService refunds', () => {
     exists: jest.fn(),
     manager,
   };
-  const payments = { update: jest.fn() };
+  const payments = { update: jest.fn(), findOne: jest.fn() };
   const notifications = { stage: jest.fn() };
   const emails = { stage: jest.fn() };
   const reports = { findOne: jest.fn(), save: jest.fn() };

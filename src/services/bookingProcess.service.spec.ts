@@ -1,3 +1,4 @@
+import { BadGatewayException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { HoldSlotCacheService } from './hold-slot-cache.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -36,6 +37,7 @@ describe('UC-02 booking transitions', () => {
     status: BookingStatus.PENDING_PAYMENT,
     createdAt: new Date(0),
     holdExpiresAt: new Date('2099-01-01'),
+    endTime: new Date('2099-01-01'),
   };
   const payment = {
     id: 7,
@@ -178,33 +180,203 @@ describe('UC-02 booking transitions', () => {
     expect(onEmail).toHaveBeenCalledTimes(1);
   });
 
-  it.each([BookingStatus.CANCELLED, BookingStatus.CONFIRMED])(
-    'records a late success and alerts admins without changing booking status %s',
-    async (status) => {
-      bookings.lockBooking.mockResolvedValue({
-        ...booking,
-        status,
-      });
-      await service.handleWebhook(webhook);
+  it('only alerts admins about money for a booking that is settled already', async () => {
+    bookings.lockBooking.mockResolvedValue({
+      ...booking,
+      status: BookingStatus.CONFIRMED,
+    });
+    await service.handleWebhook(webhook);
+    expect(payments.tryInsertWebhookEvent).toHaveBeenCalledWith(
+      '723_2026-12-17 19:05:00',
+      'verified_late_payment_requires_reconciliation',
+      expect.any(Object),
+      { paymentId: payment.id, amount: 15 },
+    );
+    expect(bookings.updateBookingStatus).not.toHaveBeenCalled();
+    expect(payments.updatePaymentStatus).not.toHaveBeenCalled();
+    expect(payments.createAndSaveRefundRequest).not.toHaveBeenCalled();
+    expect(writer.stage).toHaveBeenCalledTimes(1);
+    expect(writer.stage).toHaveBeenCalledWith([
+      expect.objectContaining({
+        userId: 4,
+        eventKey: 'payment:7:reconcile:723_2026-12-17 19:05:00',
+        message: expect.stringContaining('TEST-BOOKING') as string,
+      }),
+    ]);
+    expect(payments.emitPaymentEvent).not.toHaveBeenCalled();
+  });
+
+  const expectFullRefund = () => {
+    expect(payments.createAndSaveRefundRequest).toHaveBeenCalledTimes(1);
+    expect(payments.createAndSaveRefundRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        bookingId: booking.id,
+        paymentId: payment.id,
+        userId: booking.userId,
+        status: RefundStatus.NEEDS_BANK_INFO,
+        refundAmount: 15,
+        cancellationFee: 0,
+        refundPercentage: 100,
+        needsReview: true,
+      }),
+    );
+    expect(payments.updatePaymentStatus).toHaveBeenLastCalledWith(
+      { id: payment.id },
+      PaymentStatus.REFUND_PENDING,
+    );
+    expect(writer.stage).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({
+          userId: booking.userId,
+          type: NotificationType.REFUND_BANK_INFO_REQUIRED,
+        }),
+      ],
+      booking.userId,
+    );
+    expect(emails.stage).toHaveBeenCalledTimes(1);
+  };
+
+  it('refunds a deposit that arrives after the booking was closed', async () => {
+    bookings.lockBooking.mockResolvedValue({
+      ...booking,
+      status: BookingStatus.CANCELLED,
+    });
+    await service.handleWebhook(webhook);
+    expectFullRefund();
+    expect(bookings.updateBookingStatus).not.toHaveBeenCalled();
+    expect(payments.emitPaymentEvent).not.toHaveBeenCalled();
+  });
+
+  it('leaves a wrong late amount to the admins', async () => {
+    bookings.lockBooking.mockResolvedValue({
+      ...booking,
+      status: BookingStatus.CANCELLED,
+    });
+    payos.verifyWebhook.mockResolvedValue({
+      orderCode: 723,
+      transactionDateTime: '2026-12-17 19:05:00',
+      code: '00',
+      amount: 9,
+    });
+    await service.handleWebhook(webhook);
+    expect(payments.createAndSaveRefundRequest).not.toHaveBeenCalled();
+    expect(writer.stage).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes and refunds when the money arrives after the whole stay', async () => {
+    bookings.lockBooking.mockResolvedValue({
+      ...booking,
+      endTime: new Date(Date.now() - 1000),
+    });
+    await service.handleWebhook(webhook);
+    expect(bookings.updateBookingStatus).toHaveBeenCalledWith(
+      booking.id,
+      BookingStatus.CANCELLED,
+    );
+    expect(bookings.restoreBookingAvailabilities).toHaveBeenCalledTimes(1);
+    expectFullRefund();
+  });
+
+  describe('when the webhook never arrived', () => {
+    const expired = { ...booking, holdExpiresAt: new Date(0) };
+    const open = { ...payment, payosOrderCode: 723, linkClosedAt: null };
+    const link = {
+      status: 'PAID',
+      transactions: [
+        { amount: 15, transactionDateTime: '2026-12-17T19:05:00+07:00' },
+      ],
+    };
+
+    beforeEach(() => {
+      bookings.lockBooking.mockResolvedValue(expired);
+      payments.findPayments.mockImplementation(
+        (where: { status?: PaymentStatus }) =>
+          Promise.resolve(where.status === PaymentStatus.PAID ? [] : [open]),
+      );
+      payos.cancelPaymentLink.mockResolvedValue(null);
+      payos.retrievePaymentLink.mockResolvedValue(link);
+    });
+
+    it('confirms the booking instead of expiring it', async () => {
+      const row = { ...expired };
+      bookings.lockBooking.mockImplementation(() => Promise.resolve(row));
+      bookings.updateBookingStatus.mockImplementation(
+        (_id: number, status: BookingStatus) => {
+          row.status = status;
+        },
+      );
+      await service.handleExpiredBookings();
       expect(payments.tryInsertWebhookEvent).toHaveBeenCalledWith(
-        '723_2026-12-17T12:05:00Z',
-        'verified_late_payment_requires_reconciliation',
+        '723_2026-12-17 19:05:00',
+        expect.any(String),
         expect.any(Object),
         { paymentId: payment.id, amount: 15 },
       );
-      expect(bookings.updateBookingStatus).not.toHaveBeenCalled();
-      expect(payments.updatePaymentStatus).not.toHaveBeenCalled();
-      expect(writer.stage).toHaveBeenCalledTimes(1);
-      expect(writer.stage).toHaveBeenCalledWith([
-        expect.objectContaining({
-          userId: 4,
-          eventKey: 'payment:7:reconcile:723_2026-12-17T12:05:00Z',
-          message: expect.stringContaining('TEST-BOOKING') as string,
-        }),
+      expect(bookings.updateBookingStatus.mock.calls).toEqual([
+        [booking.id, BookingStatus.CONFIRMED],
       ]);
-      expect(payments.emitPaymentEvent).not.toHaveBeenCalled();
-    },
-  );
+      expect(payments.emitPaymentEvent).toHaveBeenCalledTimes(1);
+      expect(payments.markLinkClosed).toHaveBeenCalledWith(payment.id);
+    });
+
+    it('still releases rooms on time, asking only once, when payOS is down', async () => {
+      bookings.findExpiredBookings.mockResolvedValue([expired, expired]);
+      payos.retrievePaymentLink.mockRejectedValue(
+        new BadGatewayException('down'),
+      );
+      await service.handleExpiredBookings();
+      expect(payos.retrievePaymentLink).toHaveBeenCalledTimes(1);
+      expect(
+        bookings.updateBookingStatus.mock.calls.map(([, status]) => status),
+      ).toEqual([BookingStatus.CANCELLED, BookingStatus.CANCELLED]);
+      expect(payments.markLinkClosed).not.toHaveBeenCalled();
+    });
+
+    it('keeps asking about other bookings when payOS refuses one link', async () => {
+      bookings.findExpiredBookings.mockResolvedValue([expired, expired]);
+      payos.retrievePaymentLink.mockRejectedValue(new Error('refused'));
+      await service.handleExpiredBookings();
+      expect(payos.retrievePaymentLink).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      [1, 0],
+      [11, 1],
+    ])(
+      'keeps a paid room %s minutes after its hold when saving fails: %s cancellations',
+      async (minutes, cancellations) => {
+        const late = {
+          ...booking,
+          holdExpiresAt: new Date(Date.now() - minutes * 60_000),
+        };
+        bookings.findExpiredBookings.mockResolvedValue([late]);
+        bookings.lockBooking.mockResolvedValue(late);
+        payments.tryInsertWebhookEvent.mockRejectedValue(new Error('db'));
+        await service.handleExpiredBookings();
+        expect(bookings.updateBookingStatus).toHaveBeenCalledTimes(
+          cancellations,
+        );
+      },
+    );
+
+    it('refunds a paid link of a closed booking and stops asking about it', async () => {
+      bookings.lockBooking.mockResolvedValue({
+        ...expired,
+        status: BookingStatus.CANCELLED,
+      });
+      payments.findPendingLinkClosures.mockResolvedValue([open]);
+      await service.retryPaymentLinkClosures();
+      expectFullRefund();
+      expect(payments.markLinkClosed).toHaveBeenCalledWith(payment.id);
+    });
+
+    it('asks again later when the money could not be recorded', async () => {
+      payments.findPendingLinkClosures.mockResolvedValue([open]);
+      payments.tryInsertWebhookEvent.mockRejectedValue(new Error('db'));
+      await service.retryPaymentLinkClosures();
+      expect(payments.markLinkClosed).not.toHaveBeenCalled();
+    });
+  });
 
   it('alerts admins about a second transfer for a settled payment', async () => {
     payments.findPayments.mockResolvedValue([
@@ -216,7 +388,7 @@ describe('UC-02 booking transitions', () => {
     });
     await service.handleWebhook(webhook);
     expect(payments.tryInsertWebhookEvent).toHaveBeenCalledWith(
-      '723_2026-12-17T12:05:00Z',
+      '723_2026-12-17 19:05:00',
       'verified_duplicate_payment_requires_reconciliation',
       expect.any(Object),
       { paymentId: payment.id, amount: 15 },
@@ -238,7 +410,7 @@ describe('UC-02 booking transitions', () => {
     });
     await service.handleWebhook(webhook);
     expect(payments.tryInsertWebhookEvent).toHaveBeenCalledWith(
-      '723_2026-12-17T12:05:00Z',
+      '723_2026-12-17 19:05:00',
       'verified_amount_mismatch_requires_reconciliation',
       expect.any(Object),
       { paymentId: payment.id, amount: 9 },

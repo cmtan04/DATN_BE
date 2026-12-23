@@ -7,7 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Not, Repository } from 'typeorm';
+import { LessThanOrEqual, Not, Repository } from 'typeorm';
 import { IsolationLevel, Transactional } from 'typeorm-transactional';
 import { TBLocation } from '@/entities/location/location.entity';
 import { TBLocationType } from '@/entities/location/location_type.entity';
@@ -409,14 +409,28 @@ export class AdminModerationService {
     if (!dto.adminNote?.trim()) {
       throw new BadRequestException('Vui lòng nhập lý do từ chối hoàn tiền');
     }
+    const payment = await this.paymentRepo.findOne({
+      where: { id: refund.paymentId },
+    });
     if (
       await this.refundRepo.manager.exists(TBBooking, {
-        where: { id: refund.bookingId, cancelledBy: Not(refund.userId) },
+        where: [
+          { id: refund.bookingId, cancelledBy: Not(refund.userId) },
+          // The deposit came after the booking was closed: it bought nothing.
+          ...(payment?.paidAt
+            ? [
+                {
+                  id: refund.bookingId,
+                  cancelledAt: LessThanOrEqual(payment.paidAt),
+                },
+              ]
+            : []),
+        ],
         withDeleted: true,
       })
     )
       throw new ConflictException(
-        'Đơn do quản trị viên hủy nên khách luôn được hoàn cọc',
+        'Đơn do quản trị viên hủy hoặc tiền đến sau khi đơn đã đóng nên khách luôn được hoàn cọc',
       );
     return this.settleRefund(
       refund,

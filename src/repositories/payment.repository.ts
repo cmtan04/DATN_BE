@@ -6,6 +6,7 @@ import {
   FindOptionsWhere,
   In,
   IsNull,
+  MoreThan,
   Not,
   Repository,
 } from 'typeorm';
@@ -29,6 +30,8 @@ export interface BuyerProfileInfo {
   buyerEmail: string;
   buyerPhone: string;
 }
+
+const LINK_CHECK_DAYS = 30;
 
 @Injectable()
 export class PaymentRepository {
@@ -199,6 +202,7 @@ export class PaymentRepository {
     });
   }
 
+  /** payOS is asked every minute, so links it never settles are dropped. */
   async findPendingLinkClosures(bookingId?: number): Promise<TBPayment[]> {
     return this.paymentRepository.find({
       where: {
@@ -210,6 +214,9 @@ export class PaymentRepository {
         ]),
         payosOrderCode: Not(IsNull()),
         linkClosedAt: IsNull(),
+        createdAt: MoreThan(
+          new Date(Date.now() - LINK_CHECK_DAYS * 86_400_000),
+        ),
       },
       order: { id: 'ASC' },
     });
