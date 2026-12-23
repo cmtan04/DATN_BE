@@ -495,6 +495,7 @@ export class LocationRepository {
     return {
       data: baseLocation.map((location) => ({
         id: location.id,
+        createdAt: location.createdAt,
         name: location.name,
         description: location.description,
         price: location.price,

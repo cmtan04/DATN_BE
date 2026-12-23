@@ -309,6 +309,9 @@ export class GetLocationMediaResponseDto {
 }
 
 export class LocationDto {
+  @ApiPropertyOptional()
+  createdAt?: Date;
+
   @ApiProperty()
   id: number;
 
