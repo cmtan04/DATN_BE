@@ -2,7 +2,7 @@
   {
     "name": "Hanoi Central Guesthouse",
     "description": "Guesthouse trung tâm, ngay sát Hồ Gươm.",
-    "price": 350000,
+    "price": 103000,
     "priceUnit": "VND",
     "area": 20,
     "maxGuestCount": 2,
@@ -98,7 +98,7 @@
   {
     "name": "Memory Hostel & Guesthouse",
     "description": "Phong cách retro, view sông Hàn.",
-    "price": 400000,
+    "price": 104000,
     "priceUnit": "VND",
     "area": 25,
     "maxGuestCount": 3,
@@ -193,7 +193,7 @@
   {
     "name": "Dalat Note Hostel & Guesthouse",
     "description": "Guesthouse giá rẻ, góc sống ảo cực chất.",
-    "price": 250000,
+    "price": 101000,
     "priceUnit": "VND",
     "area": 18,
     "maxGuestCount": 2,
@@ -288,7 +288,7 @@
   {
     "name": "Mojzo Inn Boutique",
     "description": "Nằm trong khu phố Tây sầm uất.",
-    "price": 500000,
+    "price": 105000,
     "priceUnit": "VND",
     "area": 30,
     "maxGuestCount": 4,
@@ -369,7 +369,7 @@
   {
     "name": "Gecko Guesthouse",
     "description": "Không gian yên tĩnh, nhân viên thân thiện.",
-    "price": 300000,
+    "price": 101000,
     "priceUnit": "VND",
     "area": 22,
     "maxGuestCount": 2,
@@ -452,7 +452,7 @@
   {
     "name": "Sofitel Legend Metropole Hanoi",
     "description": "Khách sạn 5 sao mang kiến trúc Pháp cổ điển.",
-    "price": 5500000,
+    "price": 123000,
     "priceUnit": "VND",
     "area": 50,
     "maxGuestCount": 2,
@@ -520,7 +520,7 @@
   {
     "name": "Novotel Danang Premier Han River",
     "description": "Khách sạn sang trọng với view toàn cảnh sông Hàn.",
-    "price": 2800000,
+    "price": 119000,
     "priceUnit": "VND",
     "area": 40,
     "maxGuestCount": 2,
@@ -593,7 +593,7 @@
   {
     "name": "Hotel Colline Dalat",
     "description": "Khách sạn phong cách hiện đại ngay trung tâm Đà Lạt.",
-    "price": 1800000,
+    "price": 115000,
     "priceUnit": "VND",
     "area": 35,
     "maxGuestCount": 2,
@@ -654,7 +654,7 @@
   {
     "name": "InterContinental Nha Trang",
     "description": "Khách sạn 5 sao đẳng cấp quốc tế ven biển.",
-    "price": 4200000,
+    "price": 121000,
     "priceUnit": "VND",
     "area": 55,
     "maxGuestCount": 2,
@@ -722,7 +722,7 @@
   {
     "name": "The Imperial Hotel Vung Tau",
     "description": "Khách sạn mang phong cách hoàng gia Châu Âu.",
-    "price": 3100000,
+    "price": 120000,
     "priceUnit": "VND",
     "area": 45,
     "maxGuestCount": 2,
@@ -825,7 +825,7 @@
   {
     "name": "An Nhiên House Hanoi",
     "description": "Nhà nguyên căn yên tĩnh giữa lòng Hà Nội.",
-    "price": 1500000,
+    "price": 113000,
     "priceUnit": "VND",
     "area": 80,
     "maxGuestCount": 6,
@@ -906,7 +906,7 @@
   {
     "name": "Mộc House Danang",
     "description": "Nhà 3 tầng thiết kế tối giản gần bãi biển Mỹ Khê.",
-    "price": 2000000,
+    "price": 117000,
     "priceUnit": "VND",
     "area": 120,
     "maxGuestCount": 8,
@@ -986,7 +986,7 @@
   {
     "name": "The Wooden House Dalat",
     "description": "Nhà gỗ ấm cúng giữa đồi thông xanh.",
-    "price": 2500000,
+    "price": 118000,
     "priceUnit": "VND",
     "area": 150,
     "maxGuestCount": 10,
@@ -1086,7 +1086,7 @@
   {
     "name": "Nha Trang Beach House",
     "description": "Nhà phố hiện đại chỉ cách biển 5 phút.",
-    "price": 2200000,
+    "price": 117000,
     "priceUnit": "VND",
     "area": 100,
     "maxGuestCount": 6,
@@ -1182,7 +1182,7 @@
   {
     "name": "Phu Quoc Family House",
     "description": "Nhà sân vườn rộng thích hợp cho gia đình.",
-    "price": 1800000,
+    "price": 115000,
     "priceUnit": "VND",
     "area": 200,
     "maxGuestCount": 8,
@@ -1262,7 +1262,7 @@
   {
     "name": "Sapa Clay House",
     "description": "Homestay sinh thái tuyệt đẹp giữa bản Tả Van.",
-    "price": 1200000,
+    "price": 111000,
     "priceUnit": "VND",
     "area": 35,
     "maxGuestCount": 2,
@@ -1365,7 +1365,7 @@
   {
     "name": "The Hangout Homestay Dalat",
     "description": "Homestay nhỏ xinh phong cách vintage.",
-    "price": 600000,
+    "price": 107000,
     "priceUnit": "VND",
     "area": 25,
     "maxGuestCount": 2,
@@ -1451,7 +1451,7 @@
   {
     "name": "Mina House Homestay",
     "description": "Homestay có hồ bơi nhỏ giáp Hội An.",
-    "price": 800000,
+    "price": 107000,
     "priceUnit": "VND",
     "area": 30,
     "maxGuestCount": 3,
@@ -1531,7 +1531,7 @@
   {
     "name": "Santorini Homestay Vũng Tàu",
     "description": "Thiết kế tone xanh trắng chuẩn Santorini.",
-    "price": 500000,
+    "price": 105000,
     "priceUnit": "VND",
     "area": 20,
     "maxGuestCount": 2,
@@ -1624,7 +1624,7 @@
   {
     "name": "Eco Homestay Ninh Bình",
     "description": "Bungalow giữa đầm sen lãng mạn.",
-    "price": 900000,
+    "price": 109000,
     "priceUnit": "VND",
     "area": 35,
     "maxGuestCount": 2,
@@ -1705,7 +1705,7 @@
   {
     "name": "Tropical eGlamping",
     "description": "Trải nghiệm lều Mông Cổ sát hồ Trị An.",
-    "price": 1200000,
+    "price": 112000,
     "priceUnit": "VND",
     "area": 500,
     "maxGuestCount": 4,
@@ -1798,7 +1798,7 @@
   {
     "name": "Yên Retreat",
     "description": "Khu cắm trại thanh bình ven sông Cu Đê.",
-    "price": 1000000,
+    "price": 109000,
     "priceUnit": "VND",
     "area": 300,
     "maxGuestCount": 4,
@@ -1888,7 +1888,7 @@
   {
     "name": "Pi glamping",
     "description": "Khu cắm trại rừng dương sát biển.",
-    "price": 500000,
+    "price": 106000,
     "priceUnit": "VND",
     "area": 200,
     "maxGuestCount": 6,
@@ -1949,7 +1949,7 @@
   {
     "name": "Sơn Tinh Camp",
     "description": "Cắm trại team building tại Đồng Mô.",
-    "price": 300000,
+    "price": 102000,
     "priceUnit": "VND",
     "area": 1000,
     "maxGuestCount": 10,
@@ -2027,7 +2027,7 @@
   {
     "name": "InterContinental Danang Sun Peninsula Resort",
     "description": "Resort hạng sang bậc nhất trên bán đảo Sơn Trà.",
-    "price": 15000000,
+    "price": 127000,
     "priceUnit": "VND",
     "area": 120,
     "maxGuestCount": 2,
@@ -2088,7 +2088,7 @@
   {
     "name": "JW Marriott Phu Quoc Emerald Bay",
     "description": "Tuyệt tác nghỉ dưỡng do Bill Bensley thiết kế.",
-    "price": 9500000,
+    "price": 125000,
     "priceUnit": "VND",
     "area": 100,
     "maxGuestCount": 2,
@@ -2179,7 +2179,7 @@
   {
     "name": "Six Senses Ninh Van Bay",
     "description": "Khu nghỉ dưỡng sinh thái biệt lập đẳng cấp.",
-    "price": 18000000,
+    "price": 129000,
     "priceUnit": "VND",
     "area": 250,
     "maxGuestCount": 2,
@@ -2240,7 +2240,7 @@
   {
     "name": "Flamingo Dai Lai Resort",
     "description": "Resort nổi tiếng với kiến trúc xanh.",
-    "price": 2500000,
+    "price": 119000,
     "priceUnit": "VND",
     "area": 80,
     "maxGuestCount": 2,
@@ -2308,7 +2308,7 @@
   {
     "name": "Amanoi Vinh Hy",
     "description": "Khu nghỉ dưỡng xa xỉ nằm gọn trong Vườn Quốc gia Núi Chúa.",
-    "price": 25000000,
+    "price": 130000,
     "priceUnit": "VND",
     "area": 300,
     "maxGuestCount": 2,
@@ -2384,7 +2384,7 @@
   {
     "name": "FLC Halong Bay Villa",
     "description": "Biệt thự nghỉ dưỡng view Vịnh Hạ Long.",
-    "price": 8000000,
+    "price": 124000,
     "priceUnit": "VND",
     "area": 350,
     "maxGuestCount": 8,
@@ -2455,7 +2455,7 @@
   {
     "name": "Vinpearl Discovery Nha Trang Villa",
     "description": "Biệt thự hồ bơi riêng sang trọng.",
-    "price": 12000000,
+    "price": 127000,
     "priceUnit": "VND",
     "area": 400,
     "maxGuestCount": 10,
@@ -2555,7 +2555,7 @@
   {
     "name": "Premier Village Phu Quoc Resort Villa",
     "description": "Biệt thự hai mặt biển độc đáo tại Mũi Ông Đội.",
-    "price": 15000000,
+    "price": 128000,
     "priceUnit": "VND",
     "area": 500,
     "maxGuestCount": 8,
@@ -2646,7 +2646,7 @@
   {
     "name": "Melia Ho Tram Beach Resort Villa",
     "description": "Biệt thự chuẩn 5 sao kề biển Hồ Tràm.",
-    "price": 11000000,
+    "price": 126000,
     "priceUnit": "VND",
     "area": 300,
     "maxGuestCount": 6,
@@ -2717,7 +2717,7 @@
   {
     "name": "Dalat Edensee Lake Resort Villa",
     "description": "Biệt thự kiến trúc Pháp cổ bên hồ Tuyền Lâm.",
-    "price": 5000000,
+    "price": 122000,
     "priceUnit": "VND",
     "area": 250,
     "maxGuestCount": 4,
@@ -2800,7 +2800,7 @@
   {
     "name": "Sapa Backpackers Guesthouse",
     "description": "Nhà nghỉ dành cho Tây ba lô, ngay trung tâm thị xã.",
-    "price": 2000,
+    "price": 100000,
     "priceUnit": "VND",
     "area": 15,
     "maxGuestCount": 2,
@@ -2875,7 +2875,7 @@
   {
     "name": "Hue Family Boutique Guesthouse",
     "description": "Nhà nghỉ nhỏ nhắn, xinh xắn và hiếu khách ở Huế.",
-    "price": 350000,
+    "price": 103000,
     "priceUnit": "VND",
     "area": 22,
     "maxGuestCount": 3,
@@ -2943,7 +2943,7 @@
   {
     "name": "Muong Thanh Luxury Can Tho Hotel",
     "description": "Khách sạn 5 sao cao nhất Cần Thơ, view cầu Cần Thơ tuyệt đẹp.",
-    "price": 1500000,
+    "price": 114000,
     "priceUnit": "VND",
     "area": 40,
     "maxGuestCount": 2,
@@ -3009,7 +3009,7 @@
   {
     "name": "The Reverie Saigon",
     "description": "Khách sạn sang trọng bậc nhất Sài Gòn mang phong cách hoàng gia Ý.",
-    "price": 8500000,
+    "price": 125000,
     "priceUnit": "VND",
     "area": 55,
     "maxGuestCount": 2,
@@ -3087,7 +3087,7 @@
   {
     "name": "Hotel Royal Hoi An - MGallery",
     "description": "Khách sạn bên bờ sông Thu Bồn kết hợp kiến trúc Nhật và Việt.",
-    "price": 3200000,
+    "price": 121000,
     "priceUnit": "VND",
     "area": 42,
     "maxGuestCount": 2,
@@ -3162,7 +3162,7 @@
   {
     "name": "Old Town House Hoi An",
     "description": "Căn nhà cổ truyền thống nằm ngay trung tâm phố cổ Hội An.",
-    "price": 1800000,
+    "price": 116000,
     "priceUnit": "VND",
     "area": 100,
     "maxGuestCount": 6,
@@ -3223,7 +3223,7 @@
   {
     "name": "Phong Nha River House",
     "description": "Nhà gỗ ven sông Son, yên bình thư thái, ngắm núi non hùng vĩ.",
-    "price": 1200000,
+    "price": 113000,
     "priceUnit": "VND",
     "area": 80,
     "maxGuestCount": 4,
@@ -3296,7 +3296,7 @@
   {
     "name": "Lo Lo Chai Homestay",
     "description": "Trải nghiệm văn hóa người Lô Lô dưới chân Cột cờ Lũng Cú.",
-    "price": 800000,
+    "price": 108000,
     "priceUnit": "VND",
     "area": 30,
     "maxGuestCount": 4,
@@ -3364,7 +3364,7 @@
   {
     "name": "Mai Chau Nature Lodge",
     "description": "Nằm giữa thung lũng Bản Lác, hòa mình vào thiên nhiên.",
-    "price": 1000000,
+    "price": 110000,
     "priceUnit": "VND",
     "area": 35,
     "maxGuestCount": 2,
@@ -3444,7 +3444,7 @@
   {
     "name": "Dalat Camp",
     "description": "Khu cắm trại acoustic lãng mạn giữa rừng thông.",
-    "price": 1100000,
+    "price": 111000,
     "priceUnit": "VND",
     "area": 250,
     "maxGuestCount": 4,
@@ -3505,7 +3505,7 @@
   {
     "name": "Six Senses Con Dao",
     "description": "Khu nghỉ dưỡng sang trọng giữa vẻ hoang sơ của Côn Đảo.",
-    "price": 16000000,
+    "price": 129000,
     "priceUnit": "VND",
     "area": 300,
     "maxGuestCount": 2,
@@ -3583,7 +3583,7 @@
   {
     "name": "The Ocean Villas Danang",
     "description": "Biệt thự sát bãi biển Đà Nẵng, thiết kế không gian mở.",
-    "price": 6500000,
+    "price": 123000,
     "priceUnit": "VND",
     "area": 320,
     "maxGuestCount": 8,
