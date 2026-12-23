@@ -29,6 +29,9 @@ import {
 import { NotificationType } from '@/assets/enum/notification.enum';
 import { NotificationWriter } from '@/services/notification-writer.service';
 import { lockFirstRow } from '@/utils/lock.util';
+import { definedOnly } from '@/utils/object.util';
+import { refundCheckInAt } from '@/utils/refund.util';
+import { ANY_CASE, contains } from '@/utils/search.util';
 import { TransactionEmailService } from '@/services/transaction-email.service';
 import {
   cleanAccount,
@@ -155,7 +158,7 @@ export class AdminModerationService {
         throw new ConflictException('Ma loai hinh dia diem da ton tai');
       }
     }
-    Object.assign(entity, dto);
+    Object.assign(entity, definedOnly(dto));
     return await this.locationTypeRepo.save(entity);
   }
 
@@ -262,11 +265,19 @@ export class AdminModerationService {
       .leftJoin(TBBooking, 'b', 'b.id = rf.bookingId')
       .leftJoin(TBUserDefault, 'u', 'u.id = rf.userId')
       .leftJoin(TBUserProfile, 'up', 'up.id = u.userProfileId')
+      .leftJoin(TBLocation, 'l', 'l.id = b.locationId')
       .where('rf.deletedAt IS NULL');
 
     if (query.status) {
       qb.andWhere('rf.status = :status', { status: query.status });
     }
+    if (query.search)
+      qb.andWhere(
+        `(b.bookingCode LIKE :kw ${ANY_CASE} OR u.email LIKE :kw ${ANY_CASE}
+          OR up.fullName LIKE :kw ${ANY_CASE} OR l.name LIKE :kw ${ANY_CASE}
+          OR rf.bankName LIKE :kw ${ANY_CASE} OR rf.accountNumber LIKE :kw)`,
+        { kw: contains(query.search) },
+      );
 
     const total = await qb.getCount();
     const rows = await qb
@@ -277,6 +288,11 @@ export class AdminModerationService {
         'rf.bookingId AS bookingId',
         'rf.paymentId AS paymentId',
         'b.bookingCode AS bookingCode',
+        'b.cancelledAt AS cancelledAt',
+        'b.bookingType AS bookingType',
+        'b.startDate AS startDate',
+        'b.startTime AS startTime',
+        'l.name AS locationName',
         'u.email AS userEmail',
         'up.fullName AS userFullName',
         'rf.totalAmount AS totalAmount',
@@ -297,8 +313,11 @@ export class AdminModerationService {
         'rf.createdAt AS createdAt',
         'rf.updatedAt AS updatedAt',
       ])
-      .orderBy('rf.createdAt', 'DESC')
-      .addOrderBy('rf.id', 'DESC')
+      .orderBy(
+        query.sortBy === 'amount' ? 'rf.refundAmount' : 'rf.createdAt',
+        query.sortOrder ?? 'DESC',
+      )
+      .addOrderBy('rf.id', query.sortOrder ?? 'DESC')
       .offset((page - 1) * limit)
       .limit(limit)
       .getRawMany<
@@ -311,7 +330,11 @@ export class AdminModerationService {
           | 'accountNumber'
           | 'accountHolder'
           | 'status'
-        >
+        > &
+          // Empty when the booking is gone.
+          Pick<TBBooking, 'bookingType' | 'startTime'> & {
+            startDate: Date | null;
+          }
       >();
     const transfers = await latestTransfers(
       this.refundRepo.manager,
@@ -320,10 +343,12 @@ export class AdminModerationService {
     );
 
     return {
-      data: rows.map((row) => {
+      data: rows.map(({ bookingType, startDate, startTime, ...row }) => {
         const target = this.refundTarget(row);
         return {
           ...row,
+          checkInAt:
+            startDate && refundCheckInAt({ bookingType, startDate, startTime }),
           bankBin: target.bankBin,
           fingerprint: fingerprintOf([target]),
           transferError:

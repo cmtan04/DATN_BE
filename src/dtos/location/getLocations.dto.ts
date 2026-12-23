@@ -246,6 +246,19 @@ export class GetLocationAddressResponseDto {
   lng: number;
 }
 
+export type LocationStatus = 'active' | 'hidden' | 'locked';
+
+/** For the owner and the admin only: guests never see closed locations. */
+export class ManagedLocationsQueryDto extends GetLocationsQueryDto {
+  @ApiPropertyOptional({
+    enum: ['active', 'hidden', 'locked'],
+    description: 'locked wins over hidden',
+  })
+  @IsOptional()
+  @IsIn(['active', 'hidden', 'locked'])
+  status?: LocationStatus;
+}
+
 export class GetLocationOwnerResponseDto {
   @ApiProperty()
   id: number;
@@ -292,6 +305,11 @@ export class GetLocationTypeResponseDto {
 
   @ApiPropertyOptional()
   canHaveMultiRoom?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'false: no longer offered to other locations',
+  })
+  isActive?: boolean;
 }
 
 export class GetLocationMediaResponseDto {
@@ -335,6 +353,9 @@ export class LocationDto {
 
   @ApiProperty()
   averageRating: number;
+
+  @ApiProperty({ description: 'Reviews a guest can read' })
+  reviewCount: number;
 
   @ApiPropertyOptional()
   quantity?: number;
@@ -409,6 +430,9 @@ export class GetLocationDetailResponseDto {
 
   @ApiProperty()
   averageRating: number;
+
+  @ApiProperty({ description: 'Reviews a guest can read' })
+  reviewCount: number;
 
   @ApiProperty()
   isFavourite: boolean;

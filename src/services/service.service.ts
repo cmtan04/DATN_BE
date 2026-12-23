@@ -1,11 +1,10 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import {
   CreateServiceRequestDto,
   ServiceResponseDto,
+  UpdateServiceRequestDto,
 } from '@/dtos/service/service.dto';
 import { ServiceRepository } from '@/repositories/service.repository';
-
-const MAX_SERVICE_NAME_LENGTH = 255;
 
 @Injectable()
 export class ServiceService {
@@ -18,22 +17,20 @@ export class ServiceService {
   public async createService(
     payload: CreateServiceRequestDto,
   ): Promise<ServiceResponseDto> {
-    const name = this.readRequiredName(payload.name);
-
-    return await this.serviceRepository.findOrCreateByName(name);
+    return await this.serviceRepository.createService(payload);
   }
 
-  private readRequiredName(value: unknown): string {
-    if (typeof value !== 'string' || !value.trim()) {
-      throw new BadRequestException('service name is required');
-    }
+  public async updateService(
+    id: number,
+    payload: UpdateServiceRequestDto,
+  ): Promise<ServiceResponseDto> {
+    return await this.serviceRepository.updateService(id, payload);
+  }
 
-    const trimmed = value.trim();
-
-    if (trimmed.length > MAX_SERVICE_NAME_LENGTH) {
-      throw new BadRequestException('service name is too long');
-    }
-
-    return trimmed;
+  public async deleteService(
+    id: number,
+  ): Promise<{ deleted: true; id: number }> {
+    await this.serviceRepository.deleteService(id);
+    return { deleted: true, id };
   }
 }

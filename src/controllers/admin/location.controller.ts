@@ -2,7 +2,7 @@ import { UserRole } from '@/assets/enum/user.enum';
 import { Role } from '@/common/decorators/role.decorator';
 import { Audience } from '@/common/decorators/audience.decorator';
 import { Controller, Get, Query } from '@nestjs/common';
-import { GetLocationsQueryDto } from '@/dtos/location/getLocations.dto';
+import { ManagedLocationsQueryDto } from '@/dtos/location/getLocations.dto';
 import { AdminLocationListResponseDto } from '@/dtos/admin/location.dto';
 import { LocationService } from '@/services/admin/location.service';
 
@@ -14,7 +14,7 @@ export class LocationController {
 
   @Get()
   public async getAllLocations(
-    @Query() query: GetLocationsQueryDto,
+    @Query() query: ManagedLocationsQueryDto,
   ): Promise<AdminLocationListResponseDto> {
     return await this.locationService.getAllLocations(query);
   }

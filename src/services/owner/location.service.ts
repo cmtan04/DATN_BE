@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { LocationRepository } from '@/repositories/location.repository';
 import {
   GetLocationsResponseDto,
-  GetLocationsQueryDto,
+  ManagedLocationsQueryDto,
 } from '@/dtos/location/getLocations.dto';
 import {
   CreateLocationRequestDto,
@@ -18,7 +18,7 @@ export class LocationService {
 
   public async getOwnerLocations(
     ownerId: number,
-    filter: GetLocationsQueryDto,
+    filter: ManagedLocationsQueryDto,
   ): Promise<GetLocationsResponseDto> {
     return await this.locationRepository.getLocations(
       filter,

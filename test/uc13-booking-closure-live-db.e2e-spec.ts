@@ -10,6 +10,7 @@ import { JwtService } from '@nestjs/jwt';
 import { createConnection, type Connection } from 'mysql2/promise';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
+import { undoDownTo } from './undo-down-to';
 import { initializeTransactionalContext } from 'typeorm-transactional';
 import { BookingStatus, PaymentStatus } from '@/assets/enum/payment.enum';
 import { PAYMENT_GATEWAY } from '@/common/interfaces/payment-gateway.interface';
@@ -1007,7 +1008,7 @@ describeLive('UC-13 live MySQL closing bookings', () => {
 
   it('reverts the migration only when no booking is a no-show', async () => {
     const { id } = await newBooking(NO_SHOW, -1);
-    await ds.undoLastMigration(); // store-times-in-utc
+    await undoDownTo(ds, 'BookingClosure');
     await expect(ds.undoLastMigration()).rejects.toThrow('NO_SHOW');
     await conn.query('UPDATE tb_booking SET status = 4 WHERE id = ?', [id]);
     await ds.undoLastMigration();

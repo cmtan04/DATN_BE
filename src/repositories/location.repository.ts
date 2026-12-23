@@ -12,7 +12,6 @@ import {
 import { AdminLocationListResponseDto } from '@/dtos/admin/location.dto';
 import {
   LocationDto,
-  GetLocationsQueryDto,
   GetLocationsResponseDto,
   GetLocationAddressResponseDto,
   GetLocationDetailResponseDto,
@@ -20,6 +19,8 @@ import {
   GetLocationOwnerResponseDto,
   GetLocationServiceResponseDto,
   GetLocationTypeResponseDto,
+  LocationStatus,
+  ManagedLocationsQueryDto,
 } from '@/dtos/location/getLocations.dto';
 import { TBLocationMedia } from '@/entities/location/location_media.entity';
 import { TBLocationService } from '@/entities/location/location_service.entity';
@@ -27,6 +28,7 @@ import { TBLocationAddress } from '@/entities/location/location-address.entity';
 import { TBLocationType } from '@/entities/location/location_type.entity';
 import { TBLocation } from '@/entities/location/location.entity';
 import { TBService } from '@/entities/service.entity';
+import { TBLocationReview } from '@/entities/location/location_review.entity';
 import { TBBooking } from '@/entities/booking.entity';
 import { BookingStatus } from '@/assets/enum/payment.enum';
 import {
@@ -37,7 +39,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, Not, Repository, Brackets } from 'typeorm';
+import {
+  Brackets,
+  DataSource,
+  In,
+  Not,
+  Repository,
+  SelectQueryBuilder,
+} from 'typeorm';
 import { addMinutes, peakRooms, resolveBookingWindow } from '@/utils/date.util';
 import { TBLocationFavourite } from '@/entities/location/location_favourite.entity';
 
@@ -49,6 +58,7 @@ type RawLocationRow = Omit<
   | 'thumbnailMedia'
   | 'isActive'
   | 'isLocked'
+  | 'reviewCount'
 > & {
   addressId: number;
   fullAddress: string;
@@ -96,10 +106,43 @@ export class LocationRepository {
   @InjectRepository(TBLocationFavourite)
   private readonly locationFavourite: Repository<TBLocationFavourite>;
 
-  public async locationTypeExists(locationTypeId: number): Promise<boolean> {
-    return await this.dataSource
+  private async assertTypeIsOffered(locationTypeId: number): Promise<void> {
+    const type = await this.dataSource
       .getRepository(TBLocationType)
-      .exists({ where: { id: locationTypeId } });
+      .findOne({ where: { id: locationTypeId } });
+    if (!type)
+      throw new BadRequestException('Loai hinh dia diem khong ton tai');
+    if (!type.isActive)
+      throw new BadRequestException('Loại hình địa điểm này đã ngừng sử dụng');
+  }
+
+  /**
+   * Locks the amenities, so none is deleted before the links are stored. A
+   * disabled one is refused unless the location already has it.
+   */
+  private async assertServicesAreOffered(
+    serviceIds: number[],
+    locationId?: number,
+  ): Promise<void> {
+    if (!serviceIds.length) return;
+    const services = await this.dataSource.getRepository(TBService).find({
+      where: { id: In(serviceIds) },
+      order: { id: 'ASC' },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (services.length !== serviceIds.length)
+      throw new BadRequestException('Mot hoac nhieu tien ich khong ton tai');
+    const disabled = services.filter((s) => !s.isActive).map((s) => s.id);
+    if (!disabled.length) return;
+    const owned =
+      locationId === undefined
+        ? 0
+        : await this.locationService.countBy({
+            locationId,
+            serviceId: In(disabled),
+          });
+    if (owned !== disabled.length)
+      throw new BadRequestException('Một hoặc nhiều tiện ích đã ngừng sử dụng');
   }
 
   public async locationExists(locationId: number): Promise<boolean> {
@@ -163,7 +206,7 @@ export class LocationRepository {
   ): Promise<GetLocationServiceResponseDto[]> {
     const locationServices = await this.locationService
       .createQueryBuilder('ls')
-      .leftJoin('tb_service', 's', 's.id = ls.serviceId') // Dùng leftJoin thay vì leftJoinAndSelect
+      .innerJoin('tb_service', 's', 's.id = ls.serviceId AND s.isActive = 1')
       .select([
         'ls.isFree AS isFree',
         'ls.price AS price',
@@ -201,6 +244,7 @@ export class LocationRepository {
       code: locationType.code,
       typeUnit: locationType.typeUnit,
       canHaveMultiRoom: Boolean(locationType.canHaveMultiRoom),
+      isActive: Boolean(locationType.isActive),
     };
   }
 
@@ -235,6 +279,35 @@ export class LocationRepository {
     for (const { id, type, url, locationId } of media)
       if (!first.has(locationId)) first.set(locationId, { id, type, url });
     return first;
+  }
+
+  /** Reviews a guest can read; a location without any is not in the map. */
+  private async getReviewCounts(
+    locationIds: number[],
+  ): Promise<Map<number, number>> {
+    const rows = await this.dataSource
+      .getRepository(TBLocationReview)
+      .createQueryBuilder('r')
+      .select('r.locationId', 'locationId')
+      .addSelect('COUNT(*)', 'total')
+      .where({ locationId: In(locationIds), isHidden: false })
+      .groupBy('r.locationId')
+      .getRawMany<{ locationId: number; total: string }>();
+    return new Map(rows.map((r) => [Number(r.locationId), Number(r.total)]));
+  }
+
+  private filterByStatus(
+    query: SelectQueryBuilder<TBLocation>,
+    status?: LocationStatus,
+  ): void {
+    if (!status) return;
+    query.andWhere('location.isLocked = :locked', {
+      locked: status === 'locked',
+    });
+    if (status !== 'locked')
+      query.andWhere('location.isActive = :active', {
+        active: status === 'active',
+      });
   }
 
   /** Numbers photos 1..n in the requested order; unnumbered ones go last. */
@@ -285,7 +358,7 @@ export class LocationRepository {
   }
 
   private baseQueryBuilder(
-    filter: GetLocationsQueryDto,
+    filter: ManagedLocationsQueryDto,
     ownerId?: number,
     userId?: number,
   ) {
@@ -299,6 +372,7 @@ export class LocationRepository {
       );
     if (ownerId !== undefined) {
       query.andWhere('location.ownerId = :ownerId', { ownerId });
+      this.filterByStatus(query, filter.status);
     } else if (filter.isFavourite !== true) {
       query
         .andWhere('location.isActive = :isActive', { isActive: true })
@@ -338,6 +412,7 @@ export class LocationRepository {
         `location.id IN (
           SELECT ls.locationId
           FROM tb_location_service ls
+          INNER JOIN tb_service s ON s.id = ls.serviceId AND s.isActive = 1
           WHERE ls.serviceId IN (:...serviceIds)
             AND ls.isActive = 1
           GROUP BY ls.locationId
@@ -422,7 +497,7 @@ export class LocationRepository {
   }
 
   public async getLocations(
-    filter: GetLocationsQueryDto,
+    filter: ManagedLocationsQueryDto,
     userId?: number,
     ownerId?: number,
   ): Promise<GetLocationsResponseDto> {
@@ -490,7 +565,10 @@ export class LocationRepository {
       };
     }
 
-    const thumbnailMap = await this.getThumbnails(locationIds);
+    const [thumbnailMap, reviewCounts] = await Promise.all([
+      this.getThumbnails(locationIds),
+      this.getReviewCounts(locationIds),
+    ]);
 
     return {
       data: baseLocation.map((location) => ({
@@ -503,6 +581,7 @@ export class LocationRepository {
         area: location.area,
         maxGuestCount: location.maxGuestCount,
         averageRating: location.averageRating,
+        reviewCount: reviewCounts.get(location.id) ?? 0,
         quantity: Number(location.quantity),
         hourlyPrice:
           location.hourlyPrice == null ? null : Number(location.hourlyPrice),
@@ -553,7 +632,7 @@ export class LocationRepository {
     if (await isOwnerInactive(this.dataSource.manager, baseLocation.ownerId))
       return null;
 
-    const [isFavourite, owner, address, type, media, services] =
+    const [isFavourite, owner, address, type, media, services, reviewCounts] =
       await Promise.all([
         userId !== undefined
           ? this.locationFavourite
@@ -571,6 +650,7 @@ export class LocationRepository {
           : Promise.resolve(null),
         this.getLocationMedia(baseLocation.id),
         this.getLocationServices(baseLocation.id),
+        this.getReviewCounts([id]),
       ]);
     return {
       id: baseLocation.id,
@@ -592,6 +672,7 @@ export class LocationRepository {
       area: baseLocation.area,
       maxGuestCount: baseLocation.maxGuestCount,
       averageRating: baseLocation.averageRating,
+      reviewCount: reviewCounts.get(id) ?? 0,
       isFavourite: isFavourite,
       isActive: Boolean(baseLocation.isActive),
       isLocked: Boolean(baseLocation.isLocked),
@@ -607,20 +688,10 @@ export class LocationRepository {
   public async createLocation(
     payload: CreateLocationRepositoryDto,
   ): Promise<GetLocationDetailResponseDto> {
-    const typeExists = await this.locationTypeExists(payload.locationTypeId);
-    if (!typeExists) {
-      throw new BadRequestException('Loai hinh dia diem khong ton tai');
-    }
-
-    if (payload.services && payload.services.length > 0) {
-      const requestedIds = payload.services.map((s) => s.serviceId);
-      const existingCount = await this.dataSource
-        .getRepository(TBService)
-        .count({ where: { id: In(requestedIds) } });
-      if (existingCount !== requestedIds.length) {
-        throw new BadRequestException('Mot hoac nhieu tien ich khong ton tai');
-      }
-    }
+    await this.assertTypeIsOffered(payload.locationTypeId);
+    await this.assertServicesAreOffered(
+      (payload.services ?? []).map((s) => s.serviceId),
+    );
 
     const address = await this.locationAddress.save(
       this.locationAddress.create({
@@ -680,6 +751,7 @@ export class LocationRepository {
       code: type.code,
       typeUnit: type.typeUnit,
       canHaveMultiRoom: Boolean(type.canHaveMultiRoom),
+      isActive: Boolean(type.isActive),
     }));
   }
 
@@ -822,7 +894,10 @@ export class LocationRepository {
       return this.buildEmptyLocationsResponse(1, 3);
     }
 
-    const thumbnailMap = await this.getThumbnails(locationIds);
+    const [thumbnailMap, reviewCounts] = await Promise.all([
+      this.getThumbnails(locationIds),
+      this.getReviewCounts(locationIds),
+    ]);
 
     return {
       data: relatedLocations.map((location) => ({
@@ -834,6 +909,7 @@ export class LocationRepository {
         area: location.area,
         maxGuestCount: location.maxGuestCount,
         averageRating: location.averageRating,
+        reviewCount: reviewCounts.get(location.id) ?? 0,
         isFavourite: Boolean(Number(location.isFavourite)),
         isActive: Boolean(Number(location.isActive)),
         isLocked: Boolean(Number(location.isLocked)),
@@ -875,7 +951,7 @@ export class LocationRepository {
   }
 
   public async getAdminLocations(
-    filter: GetLocationsQueryDto,
+    filter: ManagedLocationsQueryDto,
   ): Promise<AdminLocationListResponseDto> {
     const query = this.location
       .createQueryBuilder('location')
@@ -895,6 +971,7 @@ export class LocationRepository {
         'ownerProfile',
         'ownerProfile.id = ownerUser.userProfileId',
       );
+    this.filterByStatus(query, filter.status);
 
     if (filter.locationTypeId !== undefined) {
       query.andWhere('type.id = :locationTypeId', {
@@ -975,12 +1052,20 @@ export class LocationRepository {
         'location.averageRating as averageRating',
         'location.isActive as isActive',
         'location.isLocked as isLocked',
+        'location.quantity as quantity',
+        'location.hourlyPrice as hourlyPrice',
+        'location.nightlyPrice as nightlyPrice',
+        'location.minHours as minHours',
+        'location.bufferMinutes as bufferMinutes',
         'type.id as typeId',
         'type.name as typeName',
         'type.code as typeCode',
         'type.typeUnit as typeUnit',
         'address.id as addressId',
         'address.fullAddress as fullAddress',
+        'address.province as province',
+        'address.district as district',
+        'address.country as country',
         'address.lat as lat',
         'address.lng as lng',
         'ownerUser.id as ownerId',
@@ -1001,11 +1086,15 @@ export class LocationRepository {
 
     const locationIds = rawLocations.map((item) => item.id);
 
-    const thumbnailMap = await this.getThumbnails(locationIds);
+    const [thumbnailMap, reviewCounts] = await Promise.all([
+      this.getThumbnails(locationIds),
+      this.getReviewCounts(locationIds),
+    ]);
 
     return {
       data: rawLocations.map((location) => ({
         id: location.id,
+        createdAt: location.createdAt,
         name: location.name,
         description: location.description,
         price: location.price,
@@ -1013,6 +1102,14 @@ export class LocationRepository {
         area: location.area,
         maxGuestCount: location.maxGuestCount,
         averageRating: location.averageRating,
+        reviewCount: reviewCounts.get(location.id) ?? 0,
+        quantity: Number(location.quantity),
+        hourlyPrice:
+          location.hourlyPrice == null ? null : Number(location.hourlyPrice),
+        nightlyPrice:
+          location.nightlyPrice == null ? null : Number(location.nightlyPrice),
+        minHours: Number(location.minHours),
+        bufferMinutes: Number(location.bufferMinutes),
         isFavourite: false,
         isActive: Boolean(Number(location.isActive)),
         isLocked: Boolean(Number(location.isLocked)),
@@ -1028,6 +1125,9 @@ export class LocationRepository {
         address: {
           id: location.addressId,
           fullAddress: location.fullAddress,
+          province: location.province,
+          district: location.district,
+          country: location.country,
           lat: location.lat,
           lng: location.lng,
         },
@@ -1073,12 +1173,11 @@ export class LocationRepository {
       );
     }
 
-    if (payload.locationTypeId !== undefined) {
-      const typeExists = await this.locationTypeExists(payload.locationTypeId);
-      if (!typeExists) {
-        throw new BadRequestException('Loai hinh dia diem khong ton tai');
-      }
-    }
+    if (
+      payload.locationTypeId !== undefined &&
+      payload.locationTypeId !== location.locationTypeId
+    )
+      await this.assertTypeIsOffered(payload.locationTypeId);
 
     if (
       payload.quantity !== undefined &&
@@ -1123,18 +1222,17 @@ export class LocationRepository {
     const saved = await this.location.save(location);
 
     if (payload.services !== undefined) {
-      if (payload.services.length > 0) {
-        const requestedIds = payload.services.map((s) => s.serviceId);
-        const existingCount = await this.dataSource
-          .getRepository(TBService)
-          .count({ where: { id: In(requestedIds) } });
-        if (existingCount !== requestedIds.length) {
-          throw new BadRequestException(
-            'Mot hoac nhieu tien ich khong ton tai',
-          );
-        }
-      }
-      await this.locationService.delete({ locationId });
+      const requestedIds = payload.services.map((s) => s.serviceId);
+      await this.assertServicesAreOffered(requestedIds, locationId);
+      // The owner cannot see disabled ones, so leaving them out is no removal.
+      const disabled = await this.dataSource.getRepository(TBService).find({
+        select: { id: true },
+        where: { isActive: false, id: Not(In(requestedIds)) },
+      });
+      await this.locationService.delete({
+        locationId,
+        serviceId: Not(In(disabled.map((s) => s.id))),
+      });
       if (payload.services.length > 0) {
         await this.locationService.save(
           payload.services.map((service) =>
