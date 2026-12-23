@@ -52,7 +52,7 @@ export class BookingTimeRangeDto {
   @Type(() => Date)
   @IsDate()
   @IsNotEmpty()
-  @IsAfter('startDate', { message: 'Ngay ket thuc phai sau ngay bat dau' })
+  @IsAfter('startDate', { message: 'Ngày kết thúc phải sau ngày bắt đầu' })
   endDate?: Date;
 
   @ApiPropertyOptional({
@@ -77,7 +77,7 @@ export class BookingTimeRangeDto {
   @Type(() => Date)
   @IsDate()
   @IsNotEmpty()
-  @IsAfter('startTime', { message: 'endTime phai sau startTime' })
+  @IsAfter('startTime', { message: 'Giờ kết thúc phải sau giờ bắt đầu' })
   endTime?: Date;
 }
 

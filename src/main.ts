@@ -1,6 +1,7 @@
 import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
+import { VALIDATION_OPTIONS } from './common/errors/validation-error';
 import 'dotenv/config';
 import { setupSwagger } from './swagger.config';
 import { NestExpressApplication } from '@nestjs/platform-express';
@@ -22,12 +23,7 @@ async function bootstrap(): Promise<void> {
   // ignored from anywhere else, otherwise clients could fake their IP.
   app.set('trust proxy', 'loopback');
 
-  app.useGlobalPipes(
-    new ValidationPipe({
-      transform: true, // để dùng @Type
-      whitelist: true, // để loại bỏ các thuộc tính không có trong dto
-    }),
-  );
+  app.useGlobalPipes(new ValidationPipe(VALIDATION_OPTIONS));
 
   app.enableCors({
     origin: '*', // Cho phép tất cả các domain (an toàn trong dev/ngrok)

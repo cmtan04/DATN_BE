@@ -14,6 +14,6 @@ export class DateRangeDto {
   @Type(() => Date)
   @IsDate()
   @IsNotEmpty()
-  @IsAfter('startDate', { message: 'Ngay ket thuc phai sau ngay bat dau' })
+  @IsAfter('startDate', { message: 'Ngày kết thúc phải sau ngày bắt đầu' })
   endDate: Date;
 }

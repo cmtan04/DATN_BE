@@ -13,9 +13,9 @@ import {
 
 export const PASSWORD_REGEX = /^(?=.*[A-Za-z])(?=.*\d).+$/;
 export const PASSWORD_RULE_MESSAGE =
-  'Password must be at least 6 characters and contain at least one letter and one number';
+  'Mật khẩu phải có ít nhất 6 ký tự, gồm ít nhất một chữ cái và một chữ số';
 export const PHONE_REGEX = /^(\+84|0)[0-9]{8,10}$/;
-export const PHONE_RULE_MESSAGE = 'Phone number format is invalid';
+export const PHONE_RULE_MESSAGE = 'Số điện thoại không đúng định dạng';
 
 /** Largest value a MySQL INT column holds. */
 export const MAX_INT = 2_147_483_647;
