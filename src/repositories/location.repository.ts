@@ -4,7 +4,11 @@ import {
   CreateLocationRepositoryDto,
 } from '@/dtos/location/createLocation.dto';
 import { MAX_INT } from '@/common/validators/validators';
-import { isOwnerInactive, OWNER_ACTIVE_SQL } from '@/utils/owner.util';
+import {
+  assertIsOwner,
+  isOwnerInactive,
+  OWNER_ACTIVE_SQL,
+} from '@/utils/owner.util';
 import {
   UpdateLocationAddressRequestDto,
   UpdateLocationRequestDto,
@@ -776,6 +780,10 @@ export class LocationRepository {
   public async createLocation(
     payload: CreateLocationRepositoryDto,
   ): Promise<GetLocationDetailResponseDto> {
+    // First, as removing the role locks the user before the places.
+    await assertIsOwner(this.dataSource.manager, payload.ownerId, {
+      lock: true,
+    });
     await this.assertTypeIsOffered(payload.locationTypeId);
     await this.assertServicesAreOffered(
       (payload.services ?? []).map((s) => s.serviceId),
@@ -1243,6 +1251,8 @@ export class LocationRepository {
     if (location.ownerId !== ownerId) {
       throw new ForbiddenException('Ban khong co quyen chinh sua dia diem nay');
     }
+    // Not locked: that would be the reverse order of removing the role.
+    await assertIsOwner(this.dataSource.manager, ownerId);
 
     if (payload.isActive === true && location.isLocked) {
       throw new ForbiddenException(

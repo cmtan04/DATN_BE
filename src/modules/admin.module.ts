@@ -8,6 +8,7 @@ import { AdminUserController } from '@/controllers/admin/admin-user.controller';
 import { AdminBookingController } from '@/controllers/admin/admin-booking.controller';
 import { AdminModerationController } from '@/controllers/admin/admin-moderation.controller';
 import { OwnerService } from '@/services/admin/owner.service';
+import { OwnerRevocationService } from '@/services/admin/owner-revocation.service';
 import { PayoutService } from '@/services/payout.service';
 import { BankTransferService } from '@/services/bank-transfer.service';
 import { BankTransferScheduler } from '@/services/bank-transfer.scheduler';
@@ -70,6 +71,7 @@ import { LocationService } from '@/services/admin/location.service';
   ],
   providers: [
     OwnerService,
+    OwnerRevocationService,
     LocationService,
     ReportService,
     AdminUserService,

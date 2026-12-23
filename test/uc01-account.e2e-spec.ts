@@ -47,6 +47,7 @@ import { OtpRepository } from '@/repositories/otp.repository';
 import { OwnerApplicationRepository } from '@/repositories/owner-application.repository';
 import { UserRepository } from '@/repositories/user.repository';
 import { OwnerService as AdminOwnerService } from '@/services/admin/owner.service';
+import { OwnerRevocationService } from '@/services/admin/owner-revocation.service';
 import { AuthService } from '@/services/auth.service';
 import { BookingProcessService } from '@/services/bookingProcess.service';
 import { MailService } from '@/services/mail.service';
@@ -410,6 +411,10 @@ describe('UC-01 Account Management E2E (HTTP + SSE)', () => {
           useValue: {
             getOwnerLocations: jest.fn().mockResolvedValue({ data: [] }),
           },
+        },
+        {
+          provide: OwnerRevocationService,
+          useValue: {},
         },
         {
           provide: AdminOwnerService,

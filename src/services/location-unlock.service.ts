@@ -32,6 +32,7 @@ export class LocationUnlockService {
     if (!location) throw new NotFoundException('Không tìm thấy địa điểm');
     if (location.ownerId !== ownerId)
       throw new ForbiddenException('Địa điểm này không phải của bạn');
+    await this.requests.assertIsOwner(ownerId);
     if (!location.isLocked)
       throw new ConflictException('Địa điểm này không bị khóa');
     if (await this.requests.hasPending(locationId))

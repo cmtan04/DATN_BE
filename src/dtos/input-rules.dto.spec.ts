@@ -14,6 +14,7 @@ import {
   GetUnlockRequestsDto,
   RejectUnlockRequestDto,
 } from './location-unlock.dto';
+import { RevokeOwnerRequestDto } from './admin/owner.dto';
 import { UpdateCurrentUserRequestDto } from './user/user.dto';
 
 const invalidFields = (dto: new () => object, input: object) =>
@@ -116,4 +117,13 @@ it('checks unlock requests and their filters', () => {
   expect(query({ status: 'PENDING', page: '2', limit: '50' })).toEqual([]);
   expect(query({ status: 'pending' })).toEqual(['status']);
   expect(query({ limit: '51' })).toEqual(['limit']);
+});
+
+it('needs a reason to remove the owner role', () => {
+  for (const reason of [undefined, null, '', '   ', 5, 'x'.repeat(501)])
+    expect(invalidFields(RevokeOwnerRequestDto, { reason })).toEqual([
+      'reason',
+    ]);
+  for (const reason of ['x', 'x'.repeat(500), ` ${'x'.repeat(500)} `])
+    expect(invalidFields(RevokeOwnerRequestDto, { reason })).toEqual([]);
 });

@@ -7,6 +7,7 @@ import { TBLocation } from '@/entities/location/location.entity';
 import { TBLocationUnlockRequest } from '@/entities/location/location_unlock_request.entity';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
 import { TBUserProfile } from '@/entities/user/user_profile.entity';
+import { assertIsOwner } from '@/utils/owner.util';
 import { ANY_CASE, contains } from '@/utils/search.util';
 
 const { PENDING, APPROVED, REJECTED } = UnlockRequestStatus;
@@ -42,6 +43,11 @@ export class LocationUnlockRepository {
       where: { id },
       lock: { mode: 'pessimistic_write' },
     });
+  }
+
+  /** Not locked: that would be the reverse order of removing the role. */
+  public assertIsOwner(userId: number): Promise<void> {
+    return assertIsOwner(this.requests.manager, userId);
   }
 
   public find(id: number): Promise<TBLocationUnlockRequest | null> {
