@@ -617,7 +617,7 @@ export class BookingService {
     payload: CheckInBookingRequestDto,
   ): Promise<CheckInOutResponseDto> {
     const rawQr = payload.qrToken?.trim() || '';
-    const rawCode = payload.bookingCode?.trim() || '';
+    const rawCode = payload.bookingCode?.trim().toUpperCase() || '';
     if (!rawQr && !rawCode) {
       throw new BadRequestException(
         'Vui lòng cung cấp mã QR hoặc mã đặt phòng để check-in',
@@ -643,7 +643,7 @@ export class BookingService {
       const booking = await bookingRepo
         .createQueryBuilder('b')
         .setLock('pessimistic_write')
-        .where('b.bookingCode = :code', { code: targetCode.toUpperCase() })
+        .where('b.bookingCode = :code', { code: targetCode })
         .getOne();
 
       if (!booking) {
@@ -740,7 +740,7 @@ export class BookingService {
     ownerId: number,
     payload: CompleteBookingRequestDto,
   ): Promise<CheckInOutResponseDto> {
-    const rawCode = payload.bookingCode?.trim() || '';
+    const rawCode = payload.bookingCode?.trim().toUpperCase() || '';
     const bookingId = payload.bookingId;
     if (!rawCode && !bookingId) {
       throw new BadRequestException(
@@ -756,7 +756,7 @@ export class BookingService {
         .createQueryBuilder('b')
         .setLock('pessimistic_write');
       if (rawCode) {
-        qb.where('b.bookingCode = :code', { code: rawCode.toUpperCase() });
+        qb.where('b.bookingCode = :code', { code: rawCode });
       } else {
         qb.where('b.id = :id', { id: bookingId });
       }
