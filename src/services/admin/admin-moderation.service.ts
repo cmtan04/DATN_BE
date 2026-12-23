@@ -42,6 +42,7 @@ import {
 } from '@/utils/bank-transfer.util';
 import { getSupportZalo } from '@/utils/support.util';
 import { findRefundBank } from '@/utils/vietqr-bank.util';
+import { LocationUnlockRepository } from '@/repositories/location-unlock.repository';
 import { LocationReviewRepository } from '@/repositories/location-review.repository';
 import {
   AdminLocationTypeDto,
@@ -69,18 +70,18 @@ export class AdminModerationService {
     @InjectRepository(TBPayment)
     private readonly paymentRepo: Repository<TBPayment>,
     private readonly reviewRepository: LocationReviewRepository,
+    private readonly unlockRequests: LocationUnlockRepository,
     private readonly notifications: NotificationWriter,
     private readonly emails: TransactionEmailService,
   ) {}
 
-  @Transactional()
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   public async updateLocationStatus(
     locationId: number,
     dto: AdminUpdateLocationStatusDto,
+    adminId: number,
   ) {
-    const location = await this.locationRepo.findOne({
-      where: { id: locationId },
-    });
+    const location = await this.unlockRequests.lockLocation(locationId);
     if (!location) {
       throw new NotFoundException('Khong tim thay dia diem');
     }
@@ -89,15 +90,22 @@ export class AdminModerationService {
     }
 
     const wasLocked = location.isLocked;
+    const reason = dto.lockReason?.trim();
     location.isLocked = dto.isLocked;
     if (dto.isLocked) {
       location.isActive = false;
+      // The owner was told the first reason, so that one stays.
+      location.lockReason ??= reason;
+      if (!wasLocked) location.lockedAt = new Date();
+    } else {
+      location.lockReason = null;
+      location.lockedAt = null;
+      await this.unlockRequests.approvePending(locationId, adminId);
     }
     const saved = await this.locationRepo.save(location);
 
     // Locking again only continues an unfinished cancellation of bookings.
-    const repeated = wasLocked && dto.isLocked;
-    if (!repeated)
+    if (wasLocked !== dto.isLocked)
       await this.notifications.stage(
         [
           {
@@ -108,8 +116,8 @@ export class AdminModerationService {
               ? 'Địa điểm đã bị khóa'
               : 'Địa điểm đã được mở khóa',
             message: dto.isLocked
-              ? `Địa điểm "${location.name}" bị khóa. Lý do: ${dto.lockReason?.trim()}`
-              : `Địa điểm "${location.name}" đã được mở khóa bởi quản trị viên.`,
+              ? `Địa điểm "${location.name}" bị khóa. Lý do: ${reason}`
+              : `Địa điểm "${location.name}" đã được mở khóa bởi quản trị viên. Bạn có thể bật hoạt động lại.`,
           },
         ],
         location.ownerId,

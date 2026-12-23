@@ -227,6 +227,7 @@ export class AdminBookingService {
     const location = await this.moderation.updateLocationStatus(
       locationId,
       dto,
+      adminId,
     );
     if (!dto.isLocked || !dto.cancelBookings || !dto.lockReason)
       return location;

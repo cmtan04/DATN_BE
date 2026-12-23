@@ -39,6 +39,7 @@ describe('AdminModerationService refunds', () => {
     refunds as never,
     payments as never,
     reviewRepository as never,
+    {} as never,
     notifications as never,
     emails as never,
   );

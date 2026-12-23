@@ -26,6 +26,11 @@ import { TBLocationMedia } from '@/entities/location/location_media.entity';
 import { TBLocationService } from '@/entities/location/location_service.entity';
 import { TBLocationAddress } from '@/entities/location/location-address.entity';
 import { TBLocationType } from '@/entities/location/location_type.entity';
+import { TBLocationUnlockRequest } from '@/entities/location/location_unlock_request.entity';
+import {
+  ManagedLocationDetailDto,
+  toUnlockRequest,
+} from '@/dtos/location-unlock.dto';
 import { TBLocation } from '@/entities/location/location.entity';
 import { TBService } from '@/entities/service.entity';
 import { TBLocationReview } from '@/entities/location/location_review.entity';
@@ -43,6 +48,7 @@ import {
   Brackets,
   DataSource,
   In,
+  MoreThanOrEqual,
   Not,
   Repository,
   SelectQueryBuilder,
@@ -268,7 +274,7 @@ export class LocationRepository {
     locationIds: number[],
   ): Promise<Map<number, Pick<TBLocationMedia, 'id' | 'type' | 'url'>>> {
     const media = await this.locationMedia.find({
-      where: { locationId: In(locationIds) },
+      where: { locationId: In(locationIds), type: Not('video') },
       order: { displayOrder: 'ASC', id: 'ASC' },
       select: ['id', 'type', 'url', 'locationId', 'displayOrder'],
     });
@@ -629,6 +635,86 @@ export class LocationRepository {
 
     if (await isOwnerInactive(this.dataSource.manager, baseLocation.ownerId))
       return null;
+    return this.buildDetail(baseLocation, userId);
+  }
+
+  /** For the owner and the admin: whatever the state, ready to be saved back. */
+  public async getManagedLocationDetail(
+    id: number,
+  ): Promise<ManagedLocationDetailDto | null> {
+    const location = await this.location.findOne({ where: { id } });
+    if (!location) return null;
+    const { isLocked, lockedAt, lockReason, locationAddressId } = location;
+    const [detail, address, services, unlockRequest] = await Promise.all([
+      this.buildDetail(location),
+      this.locationAddress.findOne({ where: { id: locationAddressId } }),
+      this.getManagedServices(id),
+      isLocked
+        ? this.dataSource.getRepository(TBLocationUnlockRequest).findOne({
+            where: {
+              locationId: id,
+              // Requests of an earlier lock are over. Old locks have no time.
+              ...(lockedAt && { createdAt: MoreThanOrEqual(lockedAt) }),
+            },
+            order: { id: 'DESC' },
+          })
+        : null,
+    ]);
+    return {
+      ...detail,
+      address: detail.address &&
+        address && {
+          ...detail.address,
+          province: address.province,
+          district: address.district,
+          country: address.country,
+        },
+      // Old rows say IMAGE, which an update would refuse.
+      media: detail.media.map((item) => ({
+        ...item,
+        type: item.type.toLowerCase(),
+      })),
+      services,
+      lockReason: lockReason ?? null,
+      lockedAt: lockedAt ?? null,
+      unlockRequest: unlockRequest && toUnlockRequest(unlockRequest),
+    };
+  }
+
+  /** An update removes the links it does not get, except to retired ones. */
+  private async getManagedServices(
+    locationId: number,
+  ): Promise<ManagedLocationDetailDto['services']> {
+    const links = await this.locationService
+      .createQueryBuilder('ls')
+      .innerJoin(TBService, 's', 's.id = ls.serviceId AND s.isActive = 1')
+      .select([
+        'ls.serviceId AS serviceId',
+        's.name AS name',
+        'ls.isFree AS isFree',
+        'ls.price AS price',
+        'ls.priceUnit AS priceUnit',
+        'ls.isActive AS isActive',
+      ])
+      .where('ls.locationId = :locationId', { locationId })
+      .orderBy('ls.isFree', 'DESC')
+      .addOrderBy('ls.price', 'ASC')
+      .addOrderBy('ls.serviceId', 'ASC')
+      .getRawMany<ManagedLocationDetailDto['services'][number]>();
+    return links.map(({ price, priceUnit, ...link }) => ({
+      ...link,
+      isFree: Boolean(link.isFree),
+      price: price ?? undefined,
+      priceUnit: priceUnit ?? undefined,
+      isActive: Boolean(link.isActive),
+    }));
+  }
+
+  private async buildDetail(
+    baseLocation: TBLocation,
+    userId?: number,
+  ): Promise<GetLocationDetailResponseDto> {
+    const { id } = baseLocation;
 
     const [isFavourite, owner, address, type, media, services, reviewCounts] =
       await Promise.all([
@@ -824,17 +910,6 @@ export class LocationRepository {
         'address.id = location.locationAddressId',
       )
       .leftJoin('tb_location_type', 'type', 'type.id = location.locationTypeId')
-      .leftJoin(
-        'tb_location_media',
-        'media',
-        `media.id = (
-          SELECT thumbnail.id
-          FROM tb_location_media thumbnail
-          WHERE thumbnail.locationId = location.id
-          ORDER BY thumbnail.displayOrder ASC, thumbnail.id ASC
-          LIMIT 1
-        )`,
-      )
       .leftJoin(
         'tb_location_favourite',
         'favourite',

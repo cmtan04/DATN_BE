@@ -11,8 +11,10 @@ import {
   ManagedLocationsQueryDto,
   GetLocationsResponseDto,
 } from '@/dtos/location/getLocations.dto';
+import { ManagedLocationDetailDto } from '@/dtos/location-unlock.dto';
 import { TBLocation } from '@/entities/location/location.entity';
 import { LocationService } from '@/services/owner/location.service';
+import { ApiOperation, ApiResponse } from '@nestjs/swagger';
 import {
   Body,
   Controller,
@@ -43,6 +45,16 @@ export class LocationController {
     @User('id') ownerId: number,
   ): Promise<GetLocationsResponseDto> {
     return await this.locationService.getOwnerLocations(ownerId, query);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'One location of the owner, also when closed' })
+  @ApiResponse({ status: 200, type: ManagedLocationDetailDto })
+  public async getLocation(
+    @User('id') ownerId: number,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<ManagedLocationDetailDto> {
+    return await this.locationService.getLocation(ownerId, id);
   }
 
   @Patch(':id')

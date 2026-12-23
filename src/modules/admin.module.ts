@@ -31,6 +31,7 @@ import { OtpModule } from './OTP.module';
 import { UserModule } from './user.module';
 import { LocationController } from '@/controllers/admin/location.controller';
 import { LocationModule } from './location.module';
+import { LocationUnlockModule } from './location-unlock.module';
 import { LocationReviewModule } from './location-review.module';
 import { LocationService } from '@/services/admin/location.service';
 
@@ -40,6 +41,7 @@ import { LocationService } from '@/services/admin/location.service';
     UserModule,
     LocationModule,
     LocationReviewModule,
+    LocationUnlockModule,
     NotificationDataModule,
     OtpModule,
     PayOSModule,
