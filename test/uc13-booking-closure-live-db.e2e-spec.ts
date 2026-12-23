@@ -396,6 +396,29 @@ describeLive('UC-13 live MySQL closing bookings', () => {
       }).expect(409);
     });
 
+    it('never lets an admin refuse money that came after the booking closed', async () => {
+      const { id, code } = await newBooking(PENDING_PAYMENT, 60);
+      cancelPaymentLink.mockResolvedValue({
+        status: 'CANCELLED',
+        transactions: [
+          { amount: DEPOSIT, transactionDateTime: '2030-01-01 00:00:00' },
+        ],
+      });
+      await call(customerId, 'post', '/transactions/cancel-booking', {
+        bookingCode: code,
+      }).expect(201);
+      const [refund] = await refundsOf(id);
+      expect(refund).toMatchObject({
+        status: 'NEEDS_BANK_INFO',
+        refundAmount: DEPOSIT,
+      });
+      await admin('patch', `refunds/${Number(refund.id)}`, {
+        status: 'REJECTED',
+        adminNote: 'x',
+      }).expect(409);
+      expect(await payoutsOf(id)).toHaveLength(0);
+    });
+
     it('gives the nights back and closes the payment link of an unpaid booking', async () => {
       const { id } = await newBooking(PENDING_PAYMENT, 60, {
         bookingType: 'NIGHTLY',

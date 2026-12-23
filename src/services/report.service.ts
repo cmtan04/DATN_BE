@@ -359,8 +359,8 @@ export class ReportService {
   /**
    * Platform revenue: deposits received, minus refunds sent, minus the owners'
    * share of cancellation fees. A period can be negative when it refunds
-   * deposits of an earlier one. PayOS money that arrived late, twice or in the
-   * wrong amount is not attached to a payment, so it is not counted here.
+   * deposits of an earlier one. PayOS money that arrived twice or in the wrong
+   * amount is not attached to a payment, so it is not counted here.
    */
   private async getAdminMoney(period: ReportPeriod, locationId?: number) {
     const [deposits, refunds, payouts] = await Promise.all([
