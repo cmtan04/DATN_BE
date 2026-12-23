@@ -111,7 +111,7 @@ Chủ cơ sở thêm một video giới thiệu; ảnh bìa trên danh sách lu�
 - **FR-001**: Chủ cơ sở MUST xem được chi tiết đầy đủ của địa điểm mình sở hữu ở mọi trạng thái, đủ để lưu lại nguyên trạng mà không mất dịch vụ, địa chỉ hay tệp nào (riêng bộ tệp cũ trái FR-015 thì phải sửa cho đúng trước khi lưu lại bộ tệp); địa điểm của người khác MUST bị từ chối.
 - **FR-002**: Chi tiết cho chủ cơ sở và Quản trị viên MUST có lý do khóa, thời điểm khóa và yêu cầu mới nhất của lần khóa hiện tại.
 - **FR-003**: Chủ cơ sở MUST sửa được mọi thông tin của địa điểm đang ẩn hoặc bị khóa; việc sửa MUST NOT đổi trạng thái khóa.
-- **FR-004**: Khách MUST NOT thấy địa điểm bị khóa, lý do khóa hay yêu cầu mở khóa ở bất kỳ đâu.
+- **FR-004**: Khách MUST NOT thấy địa điểm bị khóa, lý do khóa hay yêu cầu mở khóa ở bất kỳ đâu. Hai ngoại lệ có từ trước, giữ nguyên: địa điểm khách đã lưu vẫn nằm trong danh sách đã lưu với dấu bị khóa (UC-03), và khách có đơn bị hủy do khóa được báo lý do hủy (spec 013).
 - **FR-005**: Khi khóa, lý do và thời điểm MUST được lưu; khi mở khóa MUST được xóa.
 - **FR-006**: Chủ cơ sở MUST gửi được yêu cầu kèm lời nhắn bắt buộc, tối đa 1000 ký tự, chỉ cho địa điểm mình sở hữu đang bị khóa.
 - **FR-007**: Mỗi địa điểm MUST có tối đa một yêu cầu đang chờ, kể cả khi gửi đồng thời.

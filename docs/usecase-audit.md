@@ -253,6 +253,7 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 ### `UC-07.1`–`UC-07.5`: Quản lý địa điểm, biểu giá, tiện ích, media & trạng thái
 - **Status**: `[PASS]`
 - **Main Flow**: `POST /owner/location` validates `locationTypeId` & `services[].serviceId` and persists `hourlyPrice`/`nightlyPrice`/`minHours`/`bufferMinutes`. `PATCH /owner/location/:id` enforces `@Min(1)` on prices, blocks `isActive: true` when `isLocked` (`403`), blocks reducing `quantity` below active room demand (`409`), and supports `maxGuestCount`, `locationTypeId`, `isActive`, `services`, `media`.
+- **Closed locations (`2026-12-23`)**: `GET /owner/location/:id` returns a hidden or locked location with its lock reason and everything needed to save it back. `POST /owner/location/:id/unlock-requests` asks the admin to unlock; one request may wait. `media` needs an image and takes one video at most; the cover is never a video. Contract: [018](../specs/018-location-unlock-request/contracts/location-unlock-api.md).
 
 ### `UC-07.6`: Theo dõi lịch biểu phòng (Calendar / Timeline)
 - **Status**: `[PASS]`
@@ -315,6 +316,7 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 ### `UC-10.1`–`UC-10.4`: Khóa địa điểm, danh mục, xử lý báo cáo đánh giá & hoàn tiền
 - **Status**: `[PASS]`
 - **Main Flow**: `PATCH /admin/locations/:id/status` (requires `lockReason` when locking, sets `isActive=false`, notifies owner), `POST/PATCH/DELETE /services` guarded ADMIN+CMS (duplicate name or amenity in use `409`) + `POST/PATCH/DELETE /admin/location-types`, both with `isActive`, `GET/PATCH /admin/review-reports` (optional `hideReview` recalculating `averageRating`), `GET/PATCH /admin/refunds` (`search`, `sortBy`, `sortOrder`; rejects non-`PENDING` `409`, syncs `TBPayment.status = REFUNDED` on `COMPLETED`, notifies customer).
+- **Unlock requests (`2026-12-23`)**: the lock reason is stored; `GET /admin/locations/:id`, `GET /admin/location-unlock-requests`, `PATCH /admin/location-unlock-requests/:id/reject`. Unlocking a location accepts its waiting request.
 
 ## Kiểm chứng UC-02 · 2026-12-18
 
