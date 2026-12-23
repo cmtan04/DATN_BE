@@ -98,6 +98,28 @@ describe('BookingService - getAvailableRooms (UC-03.3)', () => {
     });
   });
 
+  it('sells nights only at a nightly price, never at the price of one hour', async () => {
+    bookingRepository.getAvailableRooms.mockResolvedValue(5);
+    const quote = (prices: object) => {
+      bookingRepository.findLocationForAvailability.mockResolvedValue({
+        ...activeLocation,
+        ...prices,
+      });
+      return service.getAvailableRooms({
+        locationId: 1,
+        startDate: new Date('2099-01-10'),
+        endDate: new Date('2099-01-11'),
+      });
+    };
+    await expect(
+      quote({ price: 150000, hourlyPrice: 150000, nightlyPrice: null }),
+    ).rejects.toThrow('không hỗ trợ hình thức thuê theo đêm');
+    // Rows from before the two price columns keep working.
+    await expect(
+      quote({ hourlyPrice: null, nightlyPrice: null }),
+    ).resolves.toMatchObject({ unitPrice: 800000 });
+  });
+
   it('rejects missing, inactive, or locked location with NotFoundException', async () => {
     const startDate = new Date(Date.now() + 5 * 86_400_000);
     const endDate = new Date(Date.now() + 6 * 86_400_000);

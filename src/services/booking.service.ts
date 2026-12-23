@@ -388,7 +388,10 @@ export class BookingService {
       }
       durationUnits = Math.ceil(rawHours);
     } else {
-      unitPrice = Number(location.nightlyPrice ?? location.price);
+      // A place rented by the hour only keeps its hourly price in `price`.
+      unitPrice = Number(
+        location.nightlyPrice ?? (location.hourlyPrice ? 0 : location.price),
+      );
       if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
         throw new BadRequestException(
           'Địa điểm không hỗ trợ hình thức thuê theo đêm',
