@@ -9,7 +9,7 @@
   "statusCode": 401,
   "error": "Unauthorized",
   "code": "AUTH_INVALID_CREDENTIALS",
-  "message": "Email hoặc mật khẩu không chính xác."
+  "message": "Email hoặc mật khẩu không chính xác"
 }
 ```
 

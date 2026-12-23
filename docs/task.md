@@ -1,7 +1,7 @@
 # Session Handoff Task Checklist — `be-datn`
 
-- **Updated**: `2026-12-23`
-- **Branch**: `fix/backend-review-round-8`
+- **Updated**: `2026-12-24`
+- **Branch**: `022-error-catalog`
 - **Audit Doc**: [usecase-audit.md](usecase-audit.md) (`47 PASS / 0 PARTIAL / 0 MISMATCH / 0 MISSING` — **100% Backend Complete!**)
 - **Gap Doc**: [gap-analysis.md](gap-analysis.md)
 - **Constitution**: [constitution.md](../.specify/memory/constitution.md) (`v1.1.0`)
@@ -477,3 +477,24 @@ Nhánh `021-revoke-owner-role`, không có migration. Spec: [specs/021-revoke-ow
 - 479 unit, mocked E2E và mọi bộ live E2E trên MySQL 8 local với schema tạm đều đạt, gồm `uc01-live-db` trên server tạm. Build, lint 0 lỗi. payOS, email, FCM dùng stub.
 - Review độc lập: 0 blocker, 4 góp ý, đã sửa. Riêng ca hủy đơn cùng lúc với gỡ chỉ chạy lặp, chưa ép được hai bên chồng nhau.
 - Chưa kiểm: TiDB, đẩy FCM thật.
+
+## Danh mục lỗi chung · 2026-12-24
+
+Nhánh `022-error-catalog`, không có migration, không thêm gói. Spec: [specs/022-error-catalog](../specs/022-error-catalog/), hợp đồng ở `contracts/error-response.md`.
+
+- **Danh mục**. `src/common/errors/error-catalog.ts` giữ 224 mã, mỗi mã một trạng thái và một câu tiếng Việt. Code chỉ báo lỗi qua `appError('MÃ')`; lint chặn `new …Exception` trong `src/`.
+- **Phản hồi**. Thêm `code`. `statusCode`, `error`, `message` và dữ liệu kèm giữ như cũ nên app đã phát hành không cần sửa.
+- **Lỗi nhập liệu**. `message` vẫn là danh sách; thêm `errors: [{ field, message }]`.
+- **Lỗi không qua danh mục** (đường dẫn sai, JSON hỏng, lỗi truy vấn, lỗi lạ): `AppExceptionFilter` gán mã theo trạng thái. Câu gốc của payOS, Cloudinary, cấu hình và truy vấn chỉ có trong nhật ký, đã che tham số SQL.
+
+### Việc cho các repo khác
+
+- **NEXT -> `cms-datn`**, rồi `fe-datn`, `mobile-app`: rẽ nhánh theo `code`, hiện `errors` cạnh từng ô nhập, bỏ câu tiếng Anh do ứng dụng tự viết.
+
+### Kiểm chứng
+
+- Mọi bộ live E2E trên MySQL 8 local với schema tạm đều đạt, gồm `uc01-live-db` qua server thật. Build, lint 0 lỗi. payOS, email, FCM dùng stub.
+- Không trạng thái HTTP nào đổi: so từng lệnh báo lỗi trước và sau (290 thành 292; ba câu ghép được tách mã, thêm một lỗi chung cho SSE).
+- Chưa kiểm: lỗi thật từ payOS và Cloudinary.
+- 768 unit, 52 mocked E2E, 210 live E2E đạt. Hai ca lùi migration (`backend-review`, `uc13`) có thể vượt giới hạn 5 giây khi máy đang tải; chạy riêng thì đạt.
+- Review độc lập: 2 blocker về nhật ký (tham số SQL, lỗi thanh toán bị nuốt) và 1 điểm ở đăng nhập. Hai blocker đã sửa và được soát lại; điểm đăng nhập sửa sau lần soát cuối, có test.
