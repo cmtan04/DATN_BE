@@ -1,7 +1,7 @@
 # Session Handoff Task Checklist — `be-datn`
 
 - **Updated**: `2026-12-22`
-- **Branch**: `013-booking-closure`
+- **Branch**: `fix/backend-review-round-5`
 - **Audit Doc**: [usecase-audit.md](usecase-audit.md) (`46 PASS / 0 PARTIAL / 0 MISMATCH / 0 MISSING` — **100% Backend Complete!**)
 - **Gap Doc**: [gap-analysis.md](gap-analysis.md)
 - **Constitution**: [constitution.md](../.specify/memory/constitution.md) (`v1.1.0`)
@@ -204,3 +204,20 @@ Nhánh `013-booking-closure`, migration `1798329600000-booking-closure`. Spec v�
 - 344 unit, 35 mocked E2E, 94 live E2E trên MySQL 8 local; build, lint, typecheck 0 lỗi. payOS, email, FCM dùng stub.
 - Review độc lập: 0 blocker, 1 medium, 7 low. Đã sửa, trừ một giới hạn: 200 đơn đầu của một địa điểm đều hủy lỗi thì các đơn sau không được xử lý.
 - Chưa kiểm: TiDB, payOS thật, và số đơn cũ sẽ bị đóng ở lượt đầu.
+
+## Review backend vòng 5 · 2026-12-23
+
+Nhánh `fix/backend-review-round-5`, không có migration.
+
+- **Email xác nhận**. Ghi riêng tổng tiền phòng, tiền cọc đã trả và phần còn lại trả tại cơ sở.
+- **Khóa tài khoản**. Khóa hoặc ngừng hoạt động sẽ hủy mọi phiên; mở khóa xong phải đăng nhập lại.
+- **Tải tệp trực tiếp**. 10 tệp mỗi phút cho mỗi IP và route. Ảnh JPEG, PNG, WebP; video MP4, WebM, QuickTime. Định dạng khác trả 400.
+- **Danh mục**. Mã loại địa điểm tối đa 15 ký tự, trường `null` trả 400. Thêm cùng lúc không tạo bản trùng.
+- **Tìm kiếm**. `%`, `_` không còn là ký tự đại diện. Từ khóa chỉ có ký hiệu không trả về mọi địa điểm.
+- **Khác**. Lịch Chủ cơ sở mặc định theo tháng ở Việt Nam, luồng trạng thái thanh toán đóng khi phiên hết hạn, danh sách có thứ tự cố định.
+
+### Còn lại
+
+- Tải qua chữ ký Cloudinary (web, CMS và mobile đang dùng) chưa bị ràng buộc định dạng ở phía Cloudinary. Muốn chặn phải ký thêm `allowed_formats` và sửa cả ba ứng dụng cùng lúc.
+- Ảnh giấy tờ của Chủ cơ sở là đường link công khai do người đăng ký tự dán.
+- **CMS**: ô nhập mã loại địa điểm nên giới hạn 15 ký tự.
