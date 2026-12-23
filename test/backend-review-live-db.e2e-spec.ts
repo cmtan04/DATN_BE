@@ -589,6 +589,17 @@ describeLive('Backend review round 2 live MySQL regressions', () => {
       booking: 404,
     });
     await setStatus(0);
+    // Blocking ended the owner's sessions for good.
+    await http().get('/users/me').set(bearer(ownerToken)).expect(401);
+    const again = await http()
+      .post('/auth/sign-in')
+      .send({
+        email: `e2e-review2-owner-${tag}@example.test`,
+        password,
+        audience: 'cms',
+      })
+      .expect(200);
+    ownerToken = (again.body as { accessToken: string }).accessToken;
     expect(await visible()).toEqual({
       listed: true,
       favouriteActive: true,
@@ -598,6 +609,78 @@ describeLive('Backend review round 2 live MySQL regressions', () => {
       favouriteNew: 201,
       booking: 201,
     });
+  });
+
+  it('searches for the typed characters, not for wildcards', async () => {
+    const id = await seedLocation('Giảm 50% cuối_tuần');
+    await conn.query(
+      "UPDATE tb_location_address SET normalFullAddress = '10 test st, ha noi'",
+    );
+    const found = async (keyword: string) => {
+      const { body } = await http()
+        .get(
+          `/locations?page=1&limit=100&keyword=${encodeURIComponent(keyword)}`,
+        )
+        .expect(200);
+      return (body as { data: { id: number }[] }).data.map((l) => l.id);
+    };
+    expect(await found('@@@')).toEqual([]);
+    expect(await found('@,@')).toEqual([]);
+    expect(await found('%')).toEqual([id]);
+    expect(await found('i_t')).toEqual([id]);
+    expect(await found('giam 50')).toEqual([id]);
+    const users = await http()
+      .get('/admin/users?search=%25')
+      .set(bearer(adminToken))
+      .expect(200);
+    expect((users.body as { data: unknown[] }).data).toEqual([]);
+  });
+
+  it('lists places oldest first when asked to', async () => {
+    for (const [path, token] of [
+      ['/locations', customerToken],
+      ['/admin/locations', adminToken],
+    ]) {
+      const { body } = await http()
+        .get(path + '?page=1&limit=100&sortOrder=ASC')
+        .set(bearer(token))
+        .expect(200);
+      const ids = (body as { data: { id: number }[] }).data.map((l) => l.id);
+      expect(ids.length).toBeGreaterThan(1);
+      expect(ids).toEqual([...ids].sort((a, b) => a - b));
+    }
+  });
+
+  it('refuses bad location types and never stores a name or code twice', async () => {
+    const admin = (method: 'post' | 'patch', path: string, body: object) =>
+      http()[method](path).set(bearer(adminToken)).send(body);
+    const type = { name: 'Lều', code: 'TENT', typeUnit: 'lều' };
+    await admin('post', '/admin/location-types', {
+      ...type,
+      code: 'ABCDEFGHIJKLMNOP',
+    }).expect(400);
+    for (const field of ['name', 'code', 'typeUnit', 'canHaveMultiRoom'])
+      await admin('patch', `/admin/location-types/${locationTypeId}`, {
+        [field]: null,
+      }).expect(400);
+
+    await insert("INSERT INTO tb_service (name) VALUES ('Có sẵn')");
+    const services = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        admin('post', '/services', { name: 'Wifi hai lần' }).expect(201),
+      ),
+    );
+    expect(
+      new Set(services.map((r) => (r.body as { id: number }).id)).size,
+    ).toBe(1);
+    const types = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        admin('post', '/admin/location-types', type),
+      ),
+    );
+    expect(types.map((r) => r.status).sort()).toEqual([
+      201, 409, 409, 409, 409,
+    ]);
   });
 
   it('refuses stays longer than a year before doing any work', async () => {

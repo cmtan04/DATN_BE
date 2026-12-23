@@ -37,6 +37,31 @@ describe('OwnerBookingService', () => {
     );
   });
 
+  it('shows the current Vietnam month by default', async () => {
+    const none = {
+      select: () => none,
+      where: () => none,
+      andWhere: () => none,
+    } as {
+      select: () => unknown;
+      where: () => unknown;
+      andWhere: () => unknown;
+      getMany: () => Promise<[]>;
+    };
+    none.getMany = () => Promise.resolve([]);
+    locationRepo.createQueryBuilder.mockReturnValue(none as never);
+    // 1 March, 01:00 in Vietnam.
+    jest.useFakeTimers({ now: new Date('2026-02-28T18:00:00Z') });
+    try {
+      expect(await service.getOwnerCalendar(1, {})).toMatchObject({
+        fromDate: '2026-03-01',
+        toDate: '2026-03-31',
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('throws NotFoundException when bookingCode does not exist', async () => {
     bookingRepo.findOne.mockResolvedValue(null);
     await expect(

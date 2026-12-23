@@ -160,6 +160,7 @@ export class LocationReviewRepository {
         'up.avatarUrl AS userAvatarUrl',
       ])
       .orderBy('r.createdAt', 'DESC')
+      .addOrderBy('r.id', 'DESC')
       .offset((page - 1) * limit)
       .limit(limit)
       .getRawMany<RawLocationReviewRow>();

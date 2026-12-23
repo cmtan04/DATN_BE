@@ -24,7 +24,7 @@ import {
   STAY_END,
 } from '@/utils/booking-closure.util';
 import { errorName } from '@/utils/db-error.util';
-import { ANY_CASE } from '@/utils/search.util';
+import { ANY_CASE, contains } from '@/utils/search.util';
 import { AdminModerationService } from './admin-moderation.service';
 
 /** One request must not run for minutes; the admin repeats it for the rest. */
@@ -86,7 +86,7 @@ export class AdminBookingService {
     if (query.search)
       qb.andWhere(
         `(b.bookingCode LIKE :kw ${ANY_CASE} OR u.email LIKE :kw ${ANY_CASE})`,
-        { kw: `%${query.search}%` },
+        { kw: contains(query.search) },
       );
     const total = await qb.getCount();
     const rows = await qb
