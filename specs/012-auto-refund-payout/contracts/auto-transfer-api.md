@@ -86,5 +86,5 @@ Thêm `bankBin?`. Khi được hoàn tiền: cần `accountNumber`, `accountHold
 | Hoàn cọc thành công | Khách | Ứng dụng, đẩy, email |
 | Cần cập nhật tài khoản | Khách | Ứng dụng, đẩy, email |
 | Khách đã cập nhật tài khoản | Khách (email), Quản trị viên (ứng dụng) | |
-| Chi thành công | Chủ cơ sở | Ứng dụng, đẩy |
+| Chi thành công | Chủ cơ sở | CMS, không đẩy ([019](../../019-notification-audience/contracts/notification-audience.md)) |
 | Lệnh lỗi, treo, lệch dữ liệu, khác tên người nhận | Quản trị viên | Ứng dụng |

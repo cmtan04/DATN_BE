@@ -354,7 +354,7 @@ Nhánh `015-host-qa`, migration `1798588800000-location-question`. Spec và API:
 
 Nhánh `016-push-content-target`, migration `1798675200000-notification-target`. Spec: [specs/016-push-content-target](../specs/016-push-content-target/), hợp đồng ở `contracts/notification-target.md`.
 
-- **Nội dung đẩy**. Tiêu đề và nội dung thật, tối đa 500 ký tự. `OWNER_PAYOUT`, `BANK_ACCOUNT_CHANGED` chỉ đẩy tiêu đề vì nội dung có thông tin tài khoản.
+- **Nội dung đẩy**. Tiêu đề và nội dung thật, tối đa 500 ký tự. `OWNER_PAYOUT`, `BANK_ACCOUNT_CHANGED` không còn được đẩy từ 019.
 - **Đích**. Thông báo có thêm `bookingCode`, `locationId` (có thể `null`) ở danh sách, SSE, phản hồi đánh dấu đã đọc và dữ liệu FCM. `bookingCode` chỉ có ở thông báo của khách.
 
 ### Trước khi phát hành
@@ -413,3 +413,26 @@ Chạy migration trước khi khởi động bản mới. Thiếu hai cột củ
 - 478 unit, 42 mocked E2E, live E2E trên MySQL 8 local với schema tạm: 19 ca mới và mọi suite khác đều đạt, trừ `uc01-live-db` không chạy vì cần server đang bật trên schema chính. Build, lint 0 lỗi. payOS, email, FCM dùng stub.
 - Review độc lập: 0 blocker, 5 góp ý. Đã sửa hết; bản sửa chưa được review lại.
 - Chưa kiểm: TiDB, tải video thật lên Cloudinary, đẩy FCM thật.
+
+## Tách thông báo quản lý khỏi app và web · 2026-12-24
+
+Nhánh `019-notification-audience`, migration `1798848000000-notification-audience`. Spec: [specs/019-notification-audience](../specs/019-notification-audience/), hợp đồng ở `contracts/notification-audience.md`.
+
+- **Phía của thông báo**. Cột `tb_notification.audience`: `client` (app, web), `cms`, hoặc `null` (cả hai, hiện chỉ có thông báo trạng thái tài khoản). Nơi ghi bắt buộc nêu phía, quên thì không build được.
+- **Lọc theo token**. Danh sách, số chưa đọc và SSE chỉ có thông báo của phía đang đăng nhập và thông báo chung. Đánh dấu đã đọc thông báo của phía kia trả 404.
+- **Push**. Không đẩy thông báo phía CMS. Email báo đổi tài khoản ngân hàng vẫn gửi.
+- **Thông báo cũ**. Migration xếp phía theo loại, `eventKey` và đơn liên quan. Dòng không đủ căn cứ giữ `null`, hiện ở cả hai phía.
+
+### Trước khi phát hành
+
+Chạy migration trước khi khởi động bản mới. Thiếu cột thì đọc thông báo, đặt phòng và thanh toán đều lỗi.
+
+### Việc cho các repo khác
+
+- **CMS, web, mobile**: không cần sửa để ẩn thông báo.
+- **NEXT -> `cms-datn`**, rồi `fe-datn`, `mobile-app`: bấm vào thông báo mở đúng màn ở những loại còn thiếu.
+
+### Kiểm chứng
+
+- 478 unit, 43 mocked E2E, mọi bộ live E2E trên MySQL 8 local với schema tạm đều đạt, gồm `uc01-live-db` trên server tạm. Build, lint 0 lỗi. payOS, email, FCM dùng stub.
+- Chưa kiểm: TiDB, đẩy FCM thật.

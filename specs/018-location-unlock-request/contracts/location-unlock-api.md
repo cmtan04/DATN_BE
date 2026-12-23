@@ -85,5 +85,5 @@ Kết quả là bản ghi địa điểm nên có thêm `lockReason`, `lockedAt`
 | `type` | Người nhận | Khi nào |
 |---|---|---|
 | `LOCATION_UNLOCK_REQUESTED` | Quản trị viên đang hoạt động | Có yêu cầu mới |
-| `LOCATION_UNLOCK_REJECTED` | Chủ cơ sở, có đẩy tới điện thoại | Yêu cầu bị từ chối, có lý do |
+| `LOCATION_UNLOCK_REJECTED` | Chủ cơ sở, chỉ trên CMS, không đẩy ([019](../../019-notification-audience/contracts/notification-audience.md)) | Yêu cầu bị từ chối, có lý do |
 | `GENERAL` (đang có) | Chủ cơ sở | Khóa, mở khóa |
