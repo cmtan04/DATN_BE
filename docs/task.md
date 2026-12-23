@@ -482,7 +482,7 @@ Nhánh `021-revoke-owner-role`, không có migration. Spec: [specs/021-revoke-ow
 
 Nhánh `022-error-catalog`, không có migration, không thêm gói. Spec: [specs/022-error-catalog](../specs/022-error-catalog/), hợp đồng ở `contracts/error-response.md`.
 
-- **Danh mục**. `src/common/errors/error-catalog.ts` giữ 224 mã, mỗi mã một trạng thái và một câu tiếng Việt. Code chỉ báo lỗi qua `appError('MÃ')`; lint chặn `new …Exception` trong `src/`.
+- **Danh mục**. `src/common/errors/error-catalog.ts` giữ 227 mã, mỗi mã một trạng thái và một câu tiếng Việt. Code chỉ báo lỗi qua `appError('MÃ')`; lint chặn `new …Exception` trong `src/`.
 - **Phản hồi**. Thêm `code`. `statusCode`, `error`, `message` và dữ liệu kèm giữ như cũ nên app đã phát hành không cần sửa.
 - **Lỗi nhập liệu**. `message` vẫn là danh sách; thêm `errors: [{ field, message }]`.
 - **Lỗi không qua danh mục** (đường dẫn sai, JSON hỏng, lỗi truy vấn, lỗi lạ): `AppExceptionFilter` gán mã theo trạng thái. Câu gốc của payOS, Cloudinary, cấu hình và truy vấn chỉ có trong nhật ký, đã che tham số SQL.

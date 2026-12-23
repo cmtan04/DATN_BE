@@ -1,9 +1,4 @@
-import {
-  BadRequestException,
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DataSource, In } from 'typeorm';
 import {
@@ -36,6 +31,7 @@ import { TBOwnerPayout } from '@/entities/owner_payout.entity';
 import { TBOwnerApplication } from '@/entities/user/owner_application.entity';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
 import { NotificationWriter } from '@/services/notification-writer.service';
+import { appError } from '@common/errors/app-error';
 
 /**
  * Turns an owner back into a customer.
@@ -89,12 +85,11 @@ export class OwnerRevocationService {
 
     const blockers = await this.check(userId);
     if (!blockers.canRevoke)
-      throw new ConflictException({
-        statusCode: 409,
-        error: 'Conflict',
-        message: this.explain(blockers),
-        blockers,
-      });
+      throw appError(
+        'OWNER_REVOKE_BLOCKED',
+        { left: this.explain(blockers) },
+        { extra: { blockers } },
+      );
 
     const now = new Date();
     const tokenVersion = (user.tokenVersion ?? 0) + 1;
@@ -159,9 +154,9 @@ export class OwnerRevocationService {
   private assertOwner(
     user: TBUserDefault | null,
   ): asserts user is TBUserDefault {
-    if (!user) throw new NotFoundException('Không tìm thấy tài khoản');
+    if (!user) throw appError('USER_NOT_FOUND');
     if (Number(user.userRole) !== Number(UserRole.OWNER))
-      throw new BadRequestException('Tài khoản này không phải Chủ cơ sở');
+      throw appError('OWNER_ROLE_REQUIRED');
   }
 
   /**
@@ -236,12 +231,13 @@ export class OwnerRevocationService {
     processingPayouts,
     payablePayouts,
   }: OwnerRevocationPreviewDto): string {
-    const left = [
+    return [
       openBookings && `${openBookings} đơn chưa kết thúc`,
       processingPayouts.count &&
         `${processingPayouts.count} khoản chi trả đang chuyển`,
       payablePayouts.count && `${payablePayouts.count} khoản chi trả chưa trả`,
-    ].filter(Boolean);
-    return `Chưa thể gỡ vai trò: còn ${left.join(', ')}.`;
+    ]
+      .filter(Boolean)
+      .join(', ');
   }
 }
