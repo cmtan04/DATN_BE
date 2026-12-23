@@ -87,7 +87,7 @@ export class AuthService {
       const updated = await this.authRepository.updateUnverifiedUser(
         existing.id,
         existing.userProfileId,
-        hashedPassword,
+        { password: hashedPassword },
         {
           fullName: payload.fullName,
           phoneNumber: payload.phoneNumber,
@@ -131,7 +131,13 @@ export class AuthService {
     payload: OwnerRegisterDto,
   ): Promise<OwnerRegisterResponseDto> {
     const existing = await this.authRepository.findByEmail(payload.email);
-    if (existing) {
+    // An unfinished sign-up may go on here: the mailed code proves the email.
+    if (
+      existing &&
+      (existing.isEmailVerified ||
+        existing.status !== Number(UserStatus.ACTIVE) ||
+        existing.userRole !== Number(UserRole.USER))
+    ) {
       throw new ConflictException('Email already exists');
     }
 
@@ -143,7 +149,10 @@ export class AuthService {
       otp: payload.otp,
     });
 
-    const { user, application } = await this.persistOwnerRegistration(payload);
+    const { user, application } = await this.persistOwnerRegistration(
+      payload,
+      existing,
+    );
 
     this.eventEmitter.emit('owner-application.submitted', {
       userId: user.id,
@@ -161,22 +170,40 @@ export class AuthService {
   @Transactional()
   private async persistOwnerRegistration(
     payload: OwnerRegisterDto,
+    unverified: TBUserDefault | null,
   ): Promise<{ user: TBUserDefault; application: TBOwnerApplication }> {
-    const user = await this.authRepository.createUser(
-      {
-        email: payload.email,
-        password: await this.hashPassword(payload.password),
-        userRole: UserRole.USER,
-        status: UserStatus.ACTIVE,
-        isEmailVerified: true,
-        isApplyingForOwner: true,
-        ownerRequestStatus: OwnerRequestStatus.PENDING,
-      },
-      {
-        fullName: payload.fullName,
-        phoneNumber: payload.phoneNumber,
-      },
-    );
+    const userData = {
+      password: await this.hashPassword(payload.password),
+      isEmailVerified: true,
+      isApplyingForOwner: true,
+      ownerRequestStatus: OwnerRequestStatus.PENDING,
+    };
+    const profileData = {
+      fullName: payload.fullName,
+      phoneNumber: payload.phoneNumber,
+    };
+    if (
+      unverified &&
+      !(await this.authRepository.updateUnverifiedUser(
+        unverified.id,
+        unverified.userProfileId,
+        userData,
+        profileData,
+      ))
+    ) {
+      throw new ConflictException('Email already exists');
+    }
+    const user =
+      unverified ??
+      (await this.authRepository.createUser(
+        {
+          ...userData,
+          email: payload.email,
+          userRole: UserRole.USER,
+          status: UserStatus.ACTIVE,
+        },
+        profileData,
+      ));
 
     const application = await this.ownerApplicationRepository.createAndSave({
       userId: user.id,
@@ -352,7 +379,7 @@ export class AuthService {
       );
     }
 
-    await this.updatePasswordAndRevoke(user.id, password);
+    await this.updatePasswordAndRevoke(user.id, password, true);
 
     await this.otpService.deleteOldOtps(email, OtpPurpose.RESET);
 
@@ -397,10 +424,12 @@ export class AuthService {
   private async updatePasswordAndRevoke(
     userId: number,
     password: string,
+    emailProven = false,
   ): Promise<void> {
     await this.authRepository.changePassword(
       userId,
       await this.hashPassword(password),
+      emailProven,
     );
     this.eventEmitter.emit('session.revoked', { userId });
   }

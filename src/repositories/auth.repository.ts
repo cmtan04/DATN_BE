@@ -61,11 +61,17 @@ export class AuthRepository {
   public changePassword = async (
     userId: number,
     newPassword: string,
+    /** For a password set with a mailed code: that proves the email too. */
+    emailProven = false,
   ): Promise<void> => {
     // Bumping the version revokes every access and refresh token issued before.
     await this.user.update(
       { id: userId },
-      { password: newPassword, tokenVersion: () => 'tokenVersion + 1' },
+      {
+        password: newPassword,
+        tokenVersion: () => 'tokenVersion + 1',
+        ...(emailProven && { isEmailVerified: true }),
+      },
     );
   };
 
@@ -73,12 +79,12 @@ export class AuthRepository {
   public updateUnverifiedUser = async (
     userId: number,
     profileId: number | undefined,
-    password: string,
+    userData: Partial<TBUserDefault>,
     profileData: Partial<TBUserProfile>,
   ): Promise<boolean> => {
     const { affected } = await this.user.update(
       { id: userId, isEmailVerified: false },
-      { password },
+      userData,
     );
     if (!affected) return false;
     if (profileId) {
