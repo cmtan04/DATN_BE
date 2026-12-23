@@ -19,6 +19,9 @@ export interface CreateNotificationData {
   message: string;
   type: NotificationType;
   eventKey: string;
+  /** Only for the guest who made the booking: others cannot open it. */
+  bookingCode?: string | null;
+  locationId?: number;
 }
 
 export const NOTIFICATION_PAGE_SIZE = 100;
@@ -188,6 +191,8 @@ export class NotificationRepository {
       userId: row.userId,
       isRead: row.isRead,
       type: row.type ?? NotificationType.GENERAL,
+      bookingCode: row.bookingCode ?? null,
+      locationId: row.locationId ?? null,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     };

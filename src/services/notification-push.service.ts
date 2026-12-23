@@ -24,6 +24,18 @@ const pushTypes = new Set([
   NotificationType.NO_SHOW_DECIDED,
   NotificationType.QUESTION_ANSWERED,
 ]);
+/** Their text names a bank and an account: not for a lock screen. */
+const privateTypes = new Set([
+  NotificationType.OWNER_PAYOUT,
+  NotificationType.BANK_ACCOUNT_CHANGED,
+]);
+/** FCM refuses messages over 4096 bytes. */
+const MAX_BODY_LENGTH = 500;
+
+const pushBody = ({ type, message }: NotificationResponseDto): string =>
+  privateTypes.has(type)
+    ? 'Mở ứng dụng để xem chi tiết.'
+    : [...message].slice(0, MAX_BODY_LENGTH).join('');
 
 @Injectable()
 export class FcmNotificationGateway {
@@ -64,10 +76,21 @@ export class NotificationPushService {
       try {
         await this.gateway.send({
           token: registration.token,
-          notification: { title: 'StayHub', body: 'Bạn có thông báo mới.' },
+          notification: {
+            title: notification.title,
+            body: pushBody(notification),
+          },
+          // The mobile app creates this channel.
+          android: { priority: 'high', notification: { channelId: 'default' } },
           data: {
             notificationId: String(notification.id),
             type: notification.type,
+            ...(notification.bookingCode && {
+              bookingCode: notification.bookingCode,
+            }),
+            ...(notification.locationId && {
+              locationId: String(notification.locationId),
+            }),
           },
         });
       } catch (error) {

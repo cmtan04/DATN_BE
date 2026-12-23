@@ -31,6 +31,8 @@ describe('NotificationWriter transaction boundary', () => {
     message: 'Body',
     isRead: false,
     type: NotificationType.BOOKING_CANCELLED,
+    bookingCode: null,
+    locationId: null,
     createdAt: new Date(),
     updatedAt: new Date(),
   };

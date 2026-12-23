@@ -22,6 +22,21 @@ export class NotificationResponseDto {
   @ApiProperty() userId: number;
   @ApiProperty() isRead: boolean;
   @ApiProperty({ enum: NotificationType }) type: NotificationType;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Booking of the recipient that this is about',
+  })
+  bookingCode: string | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'Location to open',
+  })
+  locationId: number | null;
+
   @ApiProperty() createdAt: Date;
   @ApiProperty() updatedAt: Date;
 }

@@ -29,4 +29,11 @@ export class TBNotification extends BaseEntity {
 
   @Column({ type: 'varchar', length: 128, nullable: true })
   eventKey: string | null;
+
+  /** Only on rows of the guest who made the booking. */
+  @Column({ type: 'varchar', length: 32, nullable: true })
+  bookingCode: string | null;
+
+  @Column({ type: 'int', nullable: true })
+  locationId: number | null;
 }

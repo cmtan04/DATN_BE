@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { NotificationType } from '@/assets/enum/notification.enum';
 import { NotificationRepository } from '@/repositories/notification.repository';
 import {
@@ -16,8 +17,10 @@ describe('NotificationPushService', () => {
     id: 77,
     userId: 5,
     type: NotificationType.PAYMENT_SUCCEEDED,
-    title: 'Personal title',
-    message: 'Private details',
+    title: 'Thanh toán thành công',
+    message: 'Đặt phòng của bạn đã được xác nhận.',
+    bookingCode: 'ABC123' as string | null,
+    locationId: null as number | null,
     isRead: false,
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -40,12 +43,20 @@ describe('NotificationPushService', () => {
     devices.findActiveFcmRegistration.mockResolvedValue(device);
   });
 
-  it('uses a generic payload only for the approved event types', async () => {
+  it('sends the stored text and the target, only for the approved event types', async () => {
     await service.dispatch(notification);
     expect(gateway.send).toHaveBeenCalledWith({
       token: device.token,
-      notification: { title: 'StayHub', body: 'Bạn có thông báo mới.' },
-      data: { notificationId: '77', type: NotificationType.PAYMENT_SUCCEEDED },
+      notification: {
+        title: 'Thanh toán thành công',
+        body: 'Đặt phòng của bạn đã được xác nhận.',
+      },
+      android: { priority: 'high', notification: { channelId: 'default' } },
+      data: {
+        notificationId: '77',
+        type: NotificationType.PAYMENT_SUCCEEDED,
+        bookingCode: 'ABC123',
+      },
     });
     await service.dispatch({
       ...notification,
@@ -54,16 +65,88 @@ describe('NotificationPushService', () => {
     expect(gateway.send).toHaveBeenCalledTimes(1);
   });
 
+  const sent = () =>
+    (
+      gateway.send.mock.calls as [
+        {
+          notification: { title: string; body: string };
+          data: Record<string, string>;
+        },
+      ][]
+    )[0][0];
+
   it.each([
+    NotificationType.PAYMENT_SUCCEEDED,
+    NotificationType.HOLD_EXPIRED,
+    NotificationType.BOOKING_CANCELLED,
+    NotificationType.OWNER_APPLICATION_DECIDED,
     NotificationType.BOOKING_CHECKED_IN,
     NotificationType.BOOKING_COMPLETED,
     NotificationType.REFUND_DECIDED,
-    NotificationType.OWNER_PAYOUT,
-    NotificationType.BANK_ACCOUNT_CHANGED,
     NotificationType.REFUND_BANK_INFO_REQUIRED,
-  ])('pushes %s', async (type) => {
+    NotificationType.BOOKING_NO_SHOW,
+    NotificationType.NO_SHOW_DECIDED,
+    NotificationType.QUESTION_ANSWERED,
+  ])('pushes the real text of %s', async (type) => {
     await service.dispatch({ ...notification, type });
     expect(gateway.send).toHaveBeenCalledTimes(1);
+    expect(sent().notification).toEqual({
+      title: notification.title,
+      body: notification.message,
+    });
+  });
+
+  it.each([
+    NotificationType.OWNER_PAYOUT,
+    NotificationType.BANK_ACCOUNT_CHANGED,
+  ])('keeps the bank details of %s inside the app', async (type) => {
+    await service.dispatch({
+      ...notification,
+      type,
+      message: '500000 VND đã được chuyển tới Vietcombank ****6789.',
+    });
+    expect(sent().notification).toEqual({
+      title: notification.title,
+      body: 'Mở ứng dụng để xem chi tiết.',
+    });
+  });
+
+  it('shortens a long text without breaking a character', async () => {
+    await service.dispatch({
+      ...notification,
+      message: 'ắ'.repeat(499) + '🏡' + 'b'.repeat(100),
+    });
+    expect(sent().notification.body).toBe('ắ'.repeat(499) + '🏡');
+  });
+
+  it('sends the place as text and leaves out an empty target', async () => {
+    await service.dispatch({
+      ...notification,
+      type: NotificationType.QUESTION_ANSWERED,
+      bookingCode: null,
+      locationId: 4,
+    });
+    expect(sent().data).toEqual({
+      notificationId: '77',
+      type: NotificationType.QUESTION_ANSWERED,
+      locationId: '4',
+    });
+  });
+
+  it('never logs the text, the booking or the token', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    gateway.send.mockRejectedValue(new Error('down'));
+    await service.dispatch(notification);
+    expect(warn).toHaveBeenCalledTimes(1);
+    const line = JSON.stringify(warn.mock.calls);
+    for (const secret of [
+      notification.title,
+      notification.message,
+      'ABC123',
+      device.token,
+    ])
+      expect(line).not.toContain(secret);
+    warn.mockRestore();
   });
 
   it('avoids dispatch when re-registration invalidated the pre-send lookup', async () => {
