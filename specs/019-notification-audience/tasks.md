@@ -71,3 +71,7 @@ Sau Phase 2, US3 (T013, T014) và US4 (T015, T016) sửa file nguồn khác nhau
 ## Implementation Strategy
 
 MVP là Phase 3. Mỗi phase một commit, chạy unit và ca live của phase đó trước khi sang phase sau.
+
+## Phase 7: Convergence
+
+- [X] T019 Thêm ca live trong `test/uc19-notification-audience-live-db.e2e-spec.ts` cho nhận phòng, hoàn thành, không đến, hủy và hoàn tiền: mỗi dòng của bảng "Nơi ghi" có khẳng định phía per SC-002 (partial)
