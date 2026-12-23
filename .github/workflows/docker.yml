@@ -72,7 +72,10 @@ jobs:
           for page in 5173/home 5174/login; do
             google-chrome --headless --no-sandbox --virtual-time-budget=15000 --dump-dom "http://localhost:$page" > page.html
             echo "$page: $(wc -c < page.html) bytes"
-            ! grep -q '<div id="root"></div>' page.html
+            if grep -q '<div id="root"></div>' page.html; then
+              echo "::error::$page is blank"
+              exit 1
+            fi
           done
 
       - name: Show state and logs
