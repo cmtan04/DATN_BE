@@ -44,7 +44,7 @@
 ## Phase 6: Polish & Cross-Cutting
 
 - [x] T009 [P] Dẫn `specs/008-uc08-reports-and-dashboard/contracts/uc08-reports-and-dashboard.md` và `specs/011-srs-alignment/contracts/srs-alignment-api.md` sang contract mới
-- [ ] T010 Chạy đủ lệnh trong `specs/017-admin-report-filters/quickstart.md`, gồm live `uc08`, `uc13`, `uc15` vì cùng đọc báo cáo; cập nhật `docs/task.md`, `docs/usecase-audit.md`
+- [x] T010 Chạy đủ lệnh trong `specs/017-admin-report-filters/quickstart.md`, gồm live `uc08`, `uc13`, `uc15` vì cùng đọc báo cáo; cập nhật `docs/task.md`, `docs/usecase-audit.md`
 
 ## Dependencies
 

@@ -282,6 +282,8 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 - **Status**: `[PASS]`
 - **Main Flow**: Revenue = deposits received minus refunds sent minus owner shares. `GET /admin/dashboard` (with `pendingQueues`) and `GET /admin/reports/overview` (`@Role(UserRole.ADMIN) @Audience('cms')`).
 
+- **Filters and new accounts (`2026-12-23`)**: the dashboard, report and CSV also filter by location type and province; the dashboard adds `newUsers` and `newOwners`; `GET /admin/reports/provinces` lists the choices. Spec: `specs/017-admin-report-filters`.
+
 ### `UC-08.3`: Xuất báo cáo doanh thu & đối soát (Excel / CSV)
 - **Status**: `[PASS]`
 - **Main Flow**: `GET /owner/reports/export?format=csv` and `GET /admin/reports/export?format=csv` returning UTF-8 BOM RFC-4180 CSV with formula-injection neutralization.
