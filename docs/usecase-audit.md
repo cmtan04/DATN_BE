@@ -332,3 +332,8 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 - Live full-stack trên NestJS và MySQL local xác minh UC-02.1–02.4 qua kết nối HTTP/SSE thật. Hai sự kiện nộp và duyệt hồ sơ chạy qua API nghiệp vụ. Ba tài khoản e2e- và các bản ghi thử nghiệm được dọn cùng schema riêng.
 - E2E xác minh phục hồi thông báo từ danh sách, thu hồi SSE theo phiên, hết hạn JWT và OpenAPI. Adapter FCM được kiểm thử mô phỏng.
 - Kết quả build, lint, unit, E2E và mẫu đo local được ghi trong [bàn giao UC-02](task.md#kiểm-chứng-uc-02--2026-12-18).
+
+## Danh mục lỗi chung · 2026-12-24
+
+- Mọi UC: phản hồi lỗi có thêm `code` ổn định và câu tiếng Việt; trạng thái HTTP và các trường cũ không đổi. Hợp đồng: [error-response.md](../specs/022-error-catalog/contracts/error-response.md).
+- Kết quả kiểm chứng ghi trong [bàn giao](task.md#danh-mục-lỗi-chung--2026-12-24).
