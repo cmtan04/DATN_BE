@@ -17,26 +17,13 @@ const pushTypes = new Set([
   NotificationType.BOOKING_CHECKED_IN,
   NotificationType.BOOKING_COMPLETED,
   NotificationType.REFUND_DECIDED,
-  NotificationType.OWNER_PAYOUT,
-  NotificationType.BANK_ACCOUNT_CHANGED,
   NotificationType.REFUND_BANK_INFO_REQUIRED,
   NotificationType.BOOKING_NO_SHOW,
   NotificationType.NO_SHOW_DECIDED,
   NotificationType.QUESTION_ANSWERED,
-  NotificationType.LOCATION_UNLOCK_REJECTED,
-]);
-/** Their text names a bank and an account: not for a lock screen. */
-const privateTypes = new Set([
-  NotificationType.OWNER_PAYOUT,
-  NotificationType.BANK_ACCOUNT_CHANGED,
 ]);
 /** FCM refuses messages over 4096 bytes. */
 const MAX_BODY_LENGTH = 500;
-
-const pushBody = ({ type, message }: NotificationResponseDto): string =>
-  privateTypes.has(type)
-    ? 'Mở ứng dụng để xem chi tiết.'
-    : [...message].slice(0, MAX_BODY_LENGTH).join('');
 
 @Injectable()
 export class FcmNotificationGateway {
@@ -65,6 +52,8 @@ export class NotificationPushService {
 
   @OnEvent(NOTIFICATION_PUSH_REQUESTED, { async: true })
   public async dispatch(notification: NotificationResponseDto): Promise<void> {
+    // Phones only run the app, which does not show what belongs to the CMS.
+    if (notification.audience === 'cms') return;
     if (!this.gateway.isEnabled() || !pushTypes.has(notification.type)) return;
 
     const candidates = await this.devices.listFcmRecipients(
@@ -79,7 +68,7 @@ export class NotificationPushService {
           token: registration.token,
           notification: {
             title: notification.title,
-            body: pushBody(notification),
+            body: [...notification.message].slice(0, MAX_BODY_LENGTH).join(''),
           },
           // The mobile app creates this channel.
           android: { priority: 'high', notification: { channelId: 'default' } },

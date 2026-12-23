@@ -36,6 +36,7 @@ interface Notice {
   message: string;
   bookingCode: string | null;
   locationId: number | null;
+  audience: 'client' | 'cms' | null;
 }
 
 describeLive('016 push content and tap targets (live MySQL)', () => {
@@ -480,7 +481,11 @@ describeLive('016 push content and tap targets (live MySQL)', () => {
       const mine = await listOf(customerId);
       expect(mine.map((notice) => notice.type)).toContain(type);
       for (const notice of mine)
-        expect(notice).toMatchObject({ bookingCode: code, locationId: null });
+        expect(notice).toMatchObject({
+          bookingCode: code,
+          locationId: null,
+          audience: 'client',
+        });
 
       const owners = await listOf(ownerId);
       if (ownerHears[name])
@@ -492,7 +497,11 @@ describeLive('016 push content and tap targets (live MySQL)', () => {
         );
       const others = [...owners, ...admins];
       for (const notice of others)
-        expect(notice).toMatchObject({ bookingCode: null, locationId: null });
+        expect(notice).toMatchObject({
+          bookingCode: null,
+          locationId: null,
+          audience: 'cms',
+        });
 
       if (type === 'BOOKING_CREATED') return; // Never pushed.
       const notice = mine.find((row) => row.type === type)!;
@@ -508,17 +517,16 @@ describeLive('016 push content and tap targets (live MySQL)', () => {
     },
   );
 
-  it('leads the owner nowhere special about the same payment', async () => {
+  it('tells the owner about the same payment without a push', async () => {
     await events.paid[1]();
     const [notice] = await listOf(ownerId);
     expect(notice.type).toBe('PAYMENT_SUCCEEDED');
-    const push = () =>
-      pushed.find(({ data }) => data?.notificationId === String(notice.id));
-    await until(() => Boolean(push()));
-    expect(push()?.data).toEqual({
-      notificationId: String(notice.id),
-      type: 'PAYMENT_SUCCEEDED',
-    });
+    // The guest is told first and the owner right after.
+    await until(() => pushed.length > 0);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(pushed).toEqual([
+      expect.objectContaining({ token: `e2e-uc16-${customerId}` }),
+    ]);
   });
 
   it('leads to the place when a question is answered', async () => {

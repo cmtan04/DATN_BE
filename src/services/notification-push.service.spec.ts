@@ -21,6 +21,7 @@ describe('NotificationPushService', () => {
     message: 'Đặt phòng của bạn đã được xác nhận.',
     bookingCode: 'ABC123' as string | null,
     locationId: null as number | null,
+    audience: 'client' as 'client' | 'cms' | null,
     isRead: false,
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -87,7 +88,6 @@ describe('NotificationPushService', () => {
     NotificationType.BOOKING_NO_SHOW,
     NotificationType.NO_SHOW_DECIDED,
     NotificationType.QUESTION_ANSWERED,
-    NotificationType.LOCATION_UNLOCK_REJECTED,
   ])('pushes the real text of %s', async (type) => {
     await service.dispatch({ ...notification, type });
     expect(gateway.send).toHaveBeenCalledTimes(1);
@@ -97,19 +97,11 @@ describe('NotificationPushService', () => {
     });
   });
 
-  it.each([
-    NotificationType.OWNER_PAYOUT,
-    NotificationType.BANK_ACCOUNT_CHANGED,
-  ])('keeps the bank details of %s inside the app', async (type) => {
-    await service.dispatch({
-      ...notification,
-      type,
-      message: '500000 VND đã được chuyển tới Vietcombank ****6789.',
-    });
-    expect(sent().notification).toEqual({
-      title: notification.title,
-      body: 'Mở ứng dụng để xem chi tiết.',
-    });
+  it('never pushes what belongs to the CMS', async () => {
+    for (const type of Object.values(NotificationType))
+      await service.dispatch({ ...notification, type, audience: 'cms' });
+    expect(devices.listFcmRecipients).not.toHaveBeenCalled();
+    expect(gateway.send).not.toHaveBeenCalled();
   });
 
   it('shortens a long text without breaking a character', async () => {
