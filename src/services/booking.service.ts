@@ -48,6 +48,7 @@ import {
   guestDeadline,
   isCancelledByAdmin,
 } from '@/utils/booking-closure.util';
+import { contactOpensAt, isContactOpen } from '@/utils/contact-visibility.util';
 import { isOwnerInactive } from '@/utils/owner.util';
 import {
   ACCOUNT_NUMBER,
@@ -571,14 +572,8 @@ export class BookingService {
           .getRepository(TBLocationAddress)
           .findOne({ where: { id: location.locationAddressId } })
       : null;
-    const guest = await this.dataSource
-      .getRepository(TBUserDefault)
-      .findOne({ where: { id: booking.userId } });
-    const profile = guest?.userProfileId
-      ? await this.dataSource
-          .getRepository(TBUserProfile)
-          .findOne({ where: { id: guest.userProfileId } })
-      : null;
+    const { user: guest, profile } = await this.findPerson(booking.userId);
+    const owner = location ? await this.findPerson(location.ownerId) : null;
 
     return {
       bookingId: booking.id,
@@ -606,7 +601,26 @@ export class BookingService {
         phoneNumber: profile?.phoneNumber ?? null,
         email: guest?.email ?? '',
       },
+      owner: owner && {
+        fullName: owner.profile?.fullName ?? null,
+        phoneNumber: isContactOpen(booking)
+          ? owner.profile?.phoneNumber || null
+          : null,
+      },
+      contactOpensAt: contactOpensAt(booking),
     };
+  }
+
+  private async findPerson(id: number) {
+    const user = await this.dataSource
+      .getRepository(TBUserDefault)
+      .findOne({ where: { id } });
+    const profile = user?.userProfileId
+      ? await this.dataSource
+          .getRepository(TBUserProfile)
+          .findOne({ where: { id: user.userProfileId } })
+      : null;
+    return { user, profile };
   }
 
   /**

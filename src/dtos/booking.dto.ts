@@ -546,6 +546,17 @@ export class TicketGuestDto {
   email: string;
 }
 
+export class TicketOwnerDto {
+  @ApiProperty({ nullable: true, type: String })
+  fullName: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description: 'null before contactOpensAt and after check-out',
+  })
+  phoneNumber: string | null;
+}
+
 export class BookingTicketResponseDto {
   @ApiProperty()
   bookingId: number;
@@ -579,6 +590,10 @@ export class BookingTicketResponseDto {
   location: TicketLocationDto;
   @ApiProperty({ type: () => TicketGuestDto })
   guest: TicketGuestDto;
+  @ApiProperty({ nullable: true, type: () => TicketOwnerDto })
+  owner: TicketOwnerDto | null;
+  @ApiProperty({ description: '72 hours before check-in' })
+  contactOpensAt: Date;
 }
 
 export class CheckInBookingRequestDto {

@@ -246,7 +246,6 @@ describe('UC-03 Location Discovery, Availability & Favourites E2E (HTTP)', () =>
       owner: {
         id: 12,
         fullName: 'Owner A',
-        phoneNumber: '0901234567',
         avatarUrl: null,
       },
       address: null,

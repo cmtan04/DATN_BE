@@ -1,5 +1,6 @@
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { BookingStatus } from '@/assets/enum/payment.enum';
+import { isContactOpen } from './contact-visibility.util';
 import { TBBooking } from '@/entities/booking.entity';
 import { TBLocation } from '@/entities/location/location.entity';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
@@ -59,3 +60,30 @@ export const toCustomer = (row: CustomerRow) => ({
   bookingCount: Number(row.bookingCount),
   totalAmount: Number(row.totalAmount),
 });
+
+/** Owners see how to reach a guest only while a booking with them is open. */
+export async function hideClosedContacts<T extends Pick<CustomerRow, 'id'>>(
+  bookings: Repository<TBBooking>,
+  ownerId: number,
+  customers: T[],
+) {
+  const active = await bookings
+    .createQueryBuilder('b')
+    .innerJoin(TBLocation, 'l', 'l.id = b.locationId AND l.deletedAt IS NULL')
+    .where({
+      userId: In(customers.map(({ id }) => id)),
+      status: In([BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN]),
+    })
+    .andWhere('l.ownerId = :ownerId', { ownerId })
+    .getMany();
+  const open = new Set(
+    active
+      .filter((booking) => isContactOpen(booking))
+      .map(({ userId }) => userId),
+  );
+  return customers.map((customer) =>
+    open.has(customer.id)
+      ? customer
+      : { ...customer, email: null, phoneNumber: null },
+  );
+}
