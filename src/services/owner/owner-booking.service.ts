@@ -1,4 +1,5 @@
-import { ANY_CASE } from '@/utils/search.util';
+import { resolveReportPeriod } from '@/utils/report-period.util';
+import { ANY_CASE, contains } from '@/utils/search.util';
 import {
   ForbiddenException,
   Injectable,
@@ -141,7 +142,7 @@ export class OwnerBookingService {
       qb.andWhere('b.startDate <= :toDate', { toDate: query.toDate });
     }
     if (query.search?.trim()) {
-      const kw = `%${query.search.trim()}%`;
+      const kw = contains(query.search.trim());
       qb.andWhere(
         `(b.bookingCode LIKE :kw ${ANY_CASE} OR l.name LIKE :kw ${ANY_CASE} OR up.fullName LIKE :kw ${ANY_CASE} OR u.email LIKE :kw ${ANY_CASE})`,
         { kw },
@@ -181,6 +182,7 @@ export class OwnerBookingService {
         'b.noShowAt AS noShowAt',
       ])
       .orderBy('b.createdAt', 'DESC')
+      .addOrderBy('b.id', 'DESC')
       .offset((page - 1) * limit)
       .limit(limit)
       .getRawMany<RawOwnerBookingRow>();
@@ -327,19 +329,9 @@ export class OwnerBookingService {
     ownerId: number,
     query: GetOwnerCalendarQueryDto,
   ) {
-    const now = new Date();
-    const defaultFrom = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
-    )
-      .toISOString()
-      .slice(0, 10);
-    const defaultTo = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0),
-    )
-      .toISOString()
-      .slice(0, 10);
-    const fromDate = query.fromDate ?? defaultFrom;
-    const toDate = query.toDate ?? defaultTo;
+    const month = resolveReportPeriod({});
+    const fromDate = query.fromDate ?? month.fromDate;
+    const toDate = query.toDate ?? month.toDate;
 
     const locQb = this.locationRepo
       .createQueryBuilder('l')

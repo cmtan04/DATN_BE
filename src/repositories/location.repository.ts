@@ -1,4 +1,4 @@
-import { ANY_CASE } from '@/utils/search.util';
+import { ANY_CASE, contains } from '@/utils/search.util';
 import {
   CreateLocationMediaRequestDto,
   CreateLocationRepositoryDto,
@@ -378,22 +378,19 @@ export class LocationRepository {
 
     if (filter.keyword) {
       const cleanedKeyword = this.buildCleanedVietNameseString(filter.keyword);
+      const rawKeyword = contains(filter.keyword);
       query.andWhere(
         new Brackets((qb) => {
-          qb.where(
-            `address.normalFullAddress LIKE :cleanedKeyword ${ANY_CASE}`,
-            {
-              cleanedKeyword: `%${cleanedKeyword}%`,
-            },
-          )
-            .orWhere(`location.name LIKE :rawKeyword ${ANY_CASE}`, {
-              rawKeyword: `%${filter.keyword}%`,
-            })
-            .orWhere(
+          qb.where(`location.name LIKE :rawKeyword ${ANY_CASE}`, {
+            rawKeyword,
+          });
+          // Empty for a keyword of symbols only, and would match every place.
+          if (/[a-z0-9]/.test(cleanedKeyword))
+            qb.orWhere(
+              `address.normalFullAddress LIKE :cleanedKeyword ${ANY_CASE}`,
+              { cleanedKeyword: `%${cleanedKeyword}%` },
+            ).orWhere(
               `REPLACE(LOWER(location.name), 'đ', 'd') LIKE :cleanedKeyword ${ANY_CASE}`,
-              {
-                cleanedKeyword: `%${cleanedKeyword}%`,
-              },
             );
         }),
       );
@@ -474,6 +471,8 @@ export class LocationRepository {
         filter?.sortBy ? `location.${filter.sortBy}` : 'location.id',
         (filter?.sortOrder || 'DESC').toUpperCase() === 'ASC' ? 'ASC' : 'DESC',
       )
+      // The same column twice would keep only the last direction.
+      .addOrderBy(filter?.sortBy ? 'location.id' : 'location.createdAt', 'DESC')
       .offset((filter.page - 1) * filter.limit) // Phân trang
       .limit(filter.limit)
       .getRawMany<RawLocationRow>();
@@ -930,26 +929,20 @@ export class LocationRepository {
 
     if (filter.keyword) {
       const cleanedKeyword = this.buildCleanedVietNameseString(filter.keyword);
+      const rawKeyword = contains(filter.keyword);
       query.andWhere(
         new Brackets((qb) => {
-          qb.where(
-            `address.normalFullAddress LIKE :cleanedKeyword ${ANY_CASE}`,
-            {
-              cleanedKeyword: `%${cleanedKeyword}%`,
-            },
-          )
-            .orWhere(`location.name LIKE :rawKeyword ${ANY_CASE}`, {
-              rawKeyword: `%${filter.keyword}%`,
-            })
-            .orWhere(`ownerUser.email LIKE :rawKeyword ${ANY_CASE}`, {
-              rawKeyword: `%${filter.keyword}%`,
-            })
-            .orWhere(`ownerProfile.fullName LIKE :rawKeyword ${ANY_CASE}`, {
-              rawKeyword: `%${filter.keyword}%`,
-            })
-            .orWhere('ownerProfile.phoneNumber LIKE :rawKeyword', {
-              rawKeyword: `%${filter.keyword}%`,
-            });
+          qb.where(`location.name LIKE :rawKeyword ${ANY_CASE}`, {
+            rawKeyword,
+          })
+            .orWhere(`ownerUser.email LIKE :rawKeyword ${ANY_CASE}`)
+            .orWhere(`ownerProfile.fullName LIKE :rawKeyword ${ANY_CASE}`)
+            .orWhere('ownerProfile.phoneNumber LIKE :rawKeyword');
+          if (/[a-z0-9]/.test(cleanedKeyword))
+            qb.orWhere(
+              `address.normalFullAddress LIKE :cleanedKeyword ${ANY_CASE}`,
+              { cleanedKeyword: `%${cleanedKeyword}%` },
+            );
         }),
       );
     }
@@ -999,6 +992,8 @@ export class LocationRepository {
         filter?.sortBy ? `location.${filter.sortBy}` : 'location.id',
         (filter?.sortOrder || 'DESC').toUpperCase() === 'ASC' ? 'ASC' : 'DESC',
       )
+      // The same column twice would keep only the last direction.
+      .addOrderBy(filter?.sortBy ? 'location.id' : 'location.createdAt', 'DESC')
       .offset((filter.page - 1) * filter.limit)
       .limit(filter.limit)
       .getRawMany<RawAdminLocationRow>();

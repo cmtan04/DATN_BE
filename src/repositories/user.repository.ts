@@ -1,4 +1,4 @@
-import { ANY_CASE } from '@/utils/search.util';
+import { ANY_CASE, contains } from '@/utils/search.util';
 import {
   AdminOwnerListQueryDto,
   AdminOwnerListResponseDto,
@@ -113,7 +113,7 @@ export class UserRepository {
     if (keyword) {
       qb.andWhere(
         `(user.email LIKE :keyword ${ANY_CASE} OR profile.fullName LIKE :keyword ${ANY_CASE} OR profile.phoneNumber LIKE :keyword)`,
-        { keyword: `%${keyword}%` },
+        { keyword: contains(keyword) },
       );
     }
 
@@ -126,7 +126,7 @@ export class UserRepository {
             ? 'user.ownerRequestStatus'
             : 'user.updatedAt';
 
-    qb.orderBy(sortColumn, sortOrder);
+    qb.orderBy(sortColumn, sortOrder).addOrderBy('user.id', 'DESC');
 
     const total = await qb.getCount();
     const totalPages = Math.ceil(total / limit);

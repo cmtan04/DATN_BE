@@ -50,7 +50,7 @@ describeLive('UC-13 live MySQL closing bookings', () => {
   const sent: PayoutRequest[] = [];
 
   const insert = async (table: string, row: object) => {
-    const [result] = await conn.query(`INSERT INTO ${table} SET ?`, row);
+    const [result] = await conn.query(`INSERT INTO ${table} SET ?`, [row]);
     return (result as { insertId: number }).insertId;
   };
 

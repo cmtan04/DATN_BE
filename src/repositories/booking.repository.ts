@@ -1,5 +1,5 @@
 import { MAX_BUFFER_MINUTES } from '@/common/validators/validators';
-import { ANY_CASE } from '@/utils/search.util';
+import { ANY_CASE, contains } from '@/utils/search.util';
 import { TBPayment } from '@/entities/payment.entity';
 import { TBRefundRequest } from '@/entities/refund_request.entity';
 import {
@@ -517,7 +517,7 @@ export class BookingRepository {
     if (queryDto.search) {
       query.andWhere(
         `(location.name LIKE :search ${ANY_CASE} OR booking.bookingCode LIKE :search ${ANY_CASE})`,
-        { search: `%${queryDto.search}%` },
+        { search: contains(queryDto.search) },
       );
     }
 
