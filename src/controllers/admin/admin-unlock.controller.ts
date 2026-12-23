@@ -36,6 +36,7 @@ export class AdminUnlockController {
   @Get()
   @ApiOperation({ summary: 'Unlock requests; waiting ones oldest first' })
   @ApiResponse({ status: 200, type: UnlockRequestsResponseDto })
+  @ApiResponse({ status: 400, description: 'Invalid filter' })
   public async getRequests(
     @Query() query: GetUnlockRequestsDto,
   ): Promise<UnlockRequestsResponseDto> {
@@ -47,6 +48,7 @@ export class AdminUnlockController {
     summary: 'Reject a request; unlocking the location accepts it',
   })
   @ApiResponse({ status: 200, type: UnlockRequestDto })
+  @ApiResponse({ status: 400, description: 'Missing or too long reason' })
   @ApiResponse({ status: 404, description: 'Not found' })
   @ApiResponse({ status: 409, description: 'Already decided' })
   public async reject(

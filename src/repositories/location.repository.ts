@@ -259,7 +259,7 @@ export class LocationRepository {
   ): Promise<GetLocationMediaResponseDto[]> {
     const media = await this.locationMedia.find({
       where: { locationId },
-      order: { displayOrder: 'ASC' },
+      order: { displayOrder: 'ASC', id: 'ASC' },
     });
     return media.map((m) => ({
       id: m.id,
@@ -274,7 +274,11 @@ export class LocationRepository {
     locationIds: number[],
   ): Promise<Map<number, Pick<TBLocationMedia, 'id' | 'type' | 'url'>>> {
     const media = await this.locationMedia.find({
-      where: { locationId: In(locationIds), type: Not('video') },
+      // Both cases: TiDB tells them apart, and old rows are in capitals.
+      where: {
+        locationId: In(locationIds),
+        type: Not(In(['video', 'VIDEO'])),
+      },
       order: { displayOrder: 'ASC', id: 'ASC' },
       select: ['id', 'type', 'url', 'locationId', 'displayOrder'],
     });

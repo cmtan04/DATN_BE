@@ -50,6 +50,8 @@ export class LocationController {
   @Get(':id')
   @ApiOperation({ summary: 'One location of the owner, also when closed' })
   @ApiResponse({ status: 200, type: ManagedLocationDetailDto })
+  @ApiResponse({ status: 403, description: 'Not the owner' })
+  @ApiResponse({ status: 404, description: 'Not found' })
   public async getLocation(
     @User('id') ownerId: number,
     @Param('id', ParseIntPipe) id: number,

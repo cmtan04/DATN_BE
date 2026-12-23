@@ -26,6 +26,7 @@ export class OwnerUnlockController {
   @Post()
   @ApiOperation({ summary: 'Ask the admin to unlock a location' })
   @ApiResponse({ status: 201, type: UnlockRequestDto })
+  @ApiResponse({ status: 400, description: 'Missing or too long message' })
   @ApiResponse({ status: 403, description: 'Not the owner' })
   @ApiResponse({ status: 404, description: 'Not found' })
   @ApiResponse({ status: 409, description: 'Not locked, or already asked' })
