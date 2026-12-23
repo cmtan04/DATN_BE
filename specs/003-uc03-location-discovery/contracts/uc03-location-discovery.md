@@ -108,7 +108,7 @@
   - `roomCount` (optional int >= 1, default `1`)
 - **Validation Rules**:
   - Location must exist, `isActive = true`, `isLocked = false` (`404` otherwise).
-  - `NIGHTLY`: `startDate` must not be before today's calendar date; `endDate > startDate`; effective nightly price (`nightlyPrice ?? price`) must be `> 0`.
+  - `NIGHTLY`: `startDate` must not be before today's calendar date; `endDate > startDate`; effective nightly price (`nightlyPrice`, or `price` when `hourlyPrice` is not set either) must be `> 0`. A place with only `hourlyPrice` is not rented by the night: `400`.
   - `HOURLY`: `startTime` must not be in the past (`startTime >= now`); `endTime > startTime`; `hourlyPrice > 0`; duration `>= location.minHours`.
 - **Response `200 OK`**:
 ```json
