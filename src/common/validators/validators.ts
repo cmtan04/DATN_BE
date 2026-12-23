@@ -1,5 +1,7 @@
 import { Transform } from 'class-transformer';
+import { applyDecorators } from '@nestjs/common';
 import {
+  IsAscii,
   registerDecorator,
   ValidationOptions,
   ValidationArguments,
@@ -27,10 +29,16 @@ export function Trim() {
   );
 }
 
-/** Emails are stored in lower case: the database may compare case-sensitively. */
+/**
+ * Emails are stored in lower case: the database may compare case-sensitively.
+ * MySQL takes "á" for "a", so accents would make one email match another.
+ */
 export function NormalizeEmail() {
-  return Transform(({ value }: { value: unknown }): unknown =>
-    typeof value === 'string' ? value.trim().toLowerCase() : value,
+  return applyDecorators(
+    Transform(({ value }: { value: unknown }): unknown =>
+      typeof value === 'string' ? value.trim().toLowerCase() : value,
+    ),
+    IsAscii({ message: 'Email không được chứa dấu hoặc ký tự đặc biệt' }),
   );
 }
 

@@ -17,7 +17,9 @@ export class AuthRepository {
   ) {}
 
   public findByEmail = async (email: string): Promise<TBUserDefault | null> => {
-    return await this.user.findOne({ where: { email } });
+    const user = await this.user.findOne({ where: { email } });
+    // MySQL also returns look-alikes such as "á" for "a".
+    return user?.email.toLowerCase() === email.toLowerCase() ? user : null;
   };
 
   public findById = async (id: number): Promise<TBUserDefault | null> => {
