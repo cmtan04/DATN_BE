@@ -124,7 +124,7 @@ describeLive('UC-05 live MySQL migrations & HTTP flow', () => {
 
     customerId = customer.id;
     locationId = loc.insertId;
-    bookingCode = `BK-UC05-${tag.slice(0, 6)}`;
+    bookingCode = `BK-UC05-${tag.slice(0, 6)}`.toUpperCase();
     bookingId = await seedBooking(bookingCode, 0, 2);
 
     // Seed an invalid secret check won't interfere
@@ -247,11 +247,18 @@ describeLive('UC-05 live MySQL migrations & HTTP flow', () => {
       .send({ bookingCode })
       .expect(400);
 
-    // UC-05.2: Owner checks in with valid QR token
+    // QR of one booking with the code of another rejected (400)
+    await request(server)
+      .post('/booking/check-in')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ qrToken, bookingCode: 'OTHER123' })
+      .expect(400);
+
+    // UC-05.2: Owner checks in with valid QR token; letter case is ignored
     const checkInRes = await request(server)
       .post('/booking/check-in')
       .set('Authorization', `Bearer ${ownerToken}`)
-      .send({ qrToken })
+      .send({ qrToken, bookingCode: bookingCode.toLowerCase() })
       .expect(200);
     expect((checkInRes.body as { status: number }).status).toBe(
       BookingStatus.CHECKED_IN,
