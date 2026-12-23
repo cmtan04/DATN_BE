@@ -13,7 +13,7 @@
 
 ## Phase 2: Foundational
 
-- [ ] T003 Tạo `src/entities/location/location_question.entity.ts` theo `data-model.md`: `tb_location_question.locationId`, `tb_location_question.userId`, `tb_location_question.content`, `tb_location_question.answer`, `tb_location_question.answeredAt`, `tb_location_question.isHidden` và hai chỉ mục
+- [ ] T003 Tạo `src/entities/location/location_question.entity.ts` theo `data-model.md`: `tb_location_question.locationId`, `tb_location_question.userId`, `tb_location_question.content`, `tb_location_question.answer`, `tb_location_question.answeredAt`, `tb_location_question.isHidden` và hai chỉ mục; đăng ký trong danh sách `entities` của `src/data-source.ts`
 - [ ] T004 Tạo `src/migrations/1798588800000-location-question.ts` theo `data-model.md` mục Migration
 - [ ] T005 Tạo `test/uc15-host-qa-live-db.e2e-spec.ts` với schema tạm, tài khoản `e2e-*`, hàm tạo đơn ở từng trạng thái và khoảng cách giờ; ca migration `up`, `down`, `up`
 
@@ -24,7 +24,7 @@
 **Independent Test**: Kịch bản 1–4 trong [quickstart.md](quickstart.md).
 
 - [ ] T006 [P] [US1] Viết `src/utils/contact-filter.util.spec.ts` với bộ mẫu của SC-003, rồi tạo `src/utils/contact-filter.util.ts` theo R6
-- [ ] T007 [US1] Viết ca live trong `test/uc15-host-qa-live-db.e2e-spec.ts`: 8 kịch bản của US1, gửi đồng thời, hai lần trả lời đầu cùng lúc, độ dài biên, địa điểm bị khóa, tạm ngưng, đã xóa, người hỏi bị xóa, phản hồi không có email và số, lọc và `unansweredCount` của Chủ cơ sở
+- [ ] T007 [US1] Viết ca live trong `test/uc15-host-qa-live-db.e2e-spec.ts`: 8 kịch bản của US1, gửi đồng thời, hai lần trả lời đầu cùng lúc, độ dài biên, địa điểm bị khóa, tạm ngưng, đã xóa, người hỏi bị xóa, phản hồi không có email và số, lọc và `unansweredCount` của Chủ cơ sở, thông báo đẩy được yêu cầu đúng một lần, địa điểm tạm ngưng vẫn trả lời được
 - [ ] T008 [US1] Thêm `QUESTION_CREATED`, `QUESTION_ANSWERED` vào `src/assets/enum/notification.enum.ts` và loại sau vào `src/services/notification-push.service.ts`
 - [ ] T009 [US1] Tạo `src/dtos/location-question.dto.ts` (ràng buộc `tb_location_question.content`, `tb_location_question.answer` theo `data-model.md`), `src/repositories/location-question.repository.ts`, `src/services/location-question.service.ts` theo R7, R8, R9
 - [ ] T010 [US1] Tạo `src/controllers/location-question.controller.ts`, `src/controllers/owner/owner-question.controller.ts`, `src/modules/location-question.module.ts` theo contract, kèm mô tả Swagger; đăng ký trong `src/app.module.ts`
@@ -35,11 +35,11 @@
 
 **Independent Test**: Kịch bản 5–7 trong [quickstart.md](quickstart.md).
 
-- [ ] T011 [P] [US2] Viết `src/utils/contact-visibility.util.spec.ts` (mọi trạng thái đơn; trên, đúng và dưới 72 giờ; theo giờ và theo đêm), rồi tạo `src/utils/contact-visibility.util.ts` theo R2
+- [ ] T011 [P] [US2] Viết `src/utils/contact-visibility.util.spec.ts` (mọi trạng thái đơn; trên, đúng và dưới 72 giờ; qua giờ trả phòng; theo giờ và theo đêm), rồi tạo `src/utils/contact-visibility.util.ts` theo R2
 - [ ] T012 [US2] Viết ca live trong `test/uc15-host-qa-live-db.e2e-spec.ts`: 8 kịch bản của US2 cho mọi dòng của bảng R3, gồm CSV báo cáo, khách có một đơn mở và một đơn đóng, khách có đơn mở với Chủ cơ sở khác, hồ sơ không có số, Quản trị viên vẫn thấy đủ
-- [ ] T013 [US2] Bỏ số điện thoại khỏi `src/repositories/location.repository.ts` và `GetLocationOwnerResponseDto` trong `src/dtos/location/getLocations.dto.ts`
+- [ ] T013 [US2] Bỏ số điện thoại khỏi `src/repositories/location.repository.ts` và `GetLocationOwnerResponseDto` trong `src/dtos/location/getLocations.dto.ts`; sửa ca ở `src/repositories/location.repository.spec.ts` đang chờ số của chủ phòng
 - [ ] T014 [US2] Thêm `owner`, `contactOpensAt` vào vé trong `src/services/booking.service.ts` và `src/dtos/booking.dto.ts`
-- [ ] T015 [US2] Áp dụng R2, R4, R5 trong `src/services/owner/owner-booking.service.ts`, `src/utils/customer-stats.util.ts`, `src/services/report.service.ts` (chỉ báo cáo của Chủ cơ sở); sửa ca cũ trong `src/services/owner/owner-booking.service.spec.ts` và `test/` đang kiểm tra hành vi trước đây
+- [ ] T015 [US2] Áp dụng R2, R4, R5 trong `src/services/owner/owner-booking.service.ts`, `src/utils/customer-stats.util.ts`, `src/services/report.service.ts` (chỉ báo cáo của Chủ cơ sở); sửa ca ở `test/uc08-live-db.e2e-spec.ts` đang chờ số của khách không có đơn mở
 
 **Checkpoint**: Không còn đường nào đọc được liên hệ ngoài FR-011.
 
@@ -47,7 +47,7 @@
 
 **Independent Test**: Kịch bản 8 trong [quickstart.md](quickstart.md).
 
-- [ ] T016 [US3] Viết ca live trong `test/uc15-host-qa-live-db.e2e-spec.ts`: ẩn, hiện, tìm kiếm, sai quyền, Chủ cơ sở sửa câu bị ẩn
+- [ ] T016 [US3] Viết ca live trong `test/uc15-host-qa-live-db.e2e-spec.ts`: ẩn, hiện, tìm kiếm, sai quyền, Chủ cơ sở sửa câu bị ẩn, trả lời và ẩn cùng lúc
 - [ ] T017 [US3] Tạo `src/controllers/admin/admin-question.controller.ts` và phần tương ứng trong `src/services/location-question.service.ts`, `src/repositories/location-question.repository.ts`
 
 ## Phase 6: Polish
