@@ -369,5 +369,5 @@ Chạy migration trước khi khởi động bản mới. Thiếu hai cột thì
 ### Kiểm chứng
 
 - 469 unit, 42 mocked E2E, 176 live E2E trên MySQL 8 local với schema tạm; build, lint 0 lỗi. payOS, email, FCM dùng stub.
-- Review độc lập: 0 blocker, 2 góp ý về test, đã sửa.
+- Review độc lập: 0 blocker, 2 góp ý về test. Đã sửa, trừ một phần: đích của thông báo check-in và câu hỏi được trả lời chỉ có test live kiểm tra, `npm test` không bắt được.
 - Chưa kiểm: FCM thật trên máy Android (làm cùng `mobile-app`), TiDB.
