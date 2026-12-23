@@ -11,7 +11,6 @@ import {
 } from '@/assets/enum/payment.enum';
 import { UserRole, UserStatus } from '@/assets/enum/user.enum';
 import dataSource from '@/data-source';
-import { TBBankTransfer } from '@/entities/bank_transfer.entity';
 import { TBBooking } from '@/entities/booking.entity';
 import { TBLocation } from '@/entities/location/location.entity';
 import { TBLocationReview } from '@/entities/location/location_review.entity';
@@ -25,10 +24,10 @@ import { TBPayment } from '@/entities/payment.entity';
 import { TBRefundRequest } from '@/entities/refund_request.entity';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
 import { TBUserProfile } from '@/entities/user/user_profile.entity';
-import { LocationReviewRepository } from '@/repositories/location-review.repository';
 import { splitCancellationFee } from '@/utils/refund.util';
 import { assertLocalDatabase } from './assert-local-db';
 import { planDemoBookings } from './demo-bookings';
+import { refreshRatings, removeBookings } from './seed-cleanup';
 
 /**
  * Demo bookings for the CMS charts. Everything belongs to guests under this
@@ -70,17 +69,6 @@ const CANCEL_REASONS = [
   'Đã chọn chỗ ở khác',
 ];
 
-/** Places keep their average rating in a column of their own. */
-async function refreshRatings(manager: EntityManager): Promise<void> {
-  const repository = new LocationReviewRepository(
-    manager.getRepository(TBLocationReview),
-    manager.getRepository(TBLocation),
-  );
-  const places = await manager.find(TBLocation, { select: { id: true } });
-  for (const { id } of places)
-    await repository.recalculateLocationAverageRating(id);
-}
-
 async function removeDemo(manager: EntityManager): Promise<number> {
   const guests = await manager.find(TBUserDefault, {
     where: { email: Like(`%${DEMO_DOMAIN}`) },
@@ -92,35 +80,8 @@ async function removeDemo(manager: EntityManager): Promise<number> {
     where: { userId },
     withDeleted: true,
   });
-  const bookingId = In(bookings.map(({ id }) => id));
-  const [refunds, payouts, reviews] = await Promise.all([
-    manager.find(TBRefundRequest, { where: { bookingId }, withDeleted: true }),
-    manager.find(TBOwnerPayout, { where: { bookingId }, withDeleted: true }),
-    manager.find(TBLocationReview, { where: { bookingId }, withDeleted: true }),
-  ]);
-  const transfers = await manager.count(TBBankTransfer, {
-    where: { sourceId: In([...refunds, ...payouts].map(({ id }) => id)) },
-  });
-  if (transfers)
-    throw new Error('Bank transfers may refer to demo rows. Check them first.');
-
-  // Cancelling already gave the rooms back.
-  for (const b of bookings.filter((x) => x.status !== BookingStatus.CANCELLED))
-    await manager.query(
-      `UPDATE tb_location_availability
-       SET bookedCount = GREATEST(0, bookedCount - ?)
-       WHERE locationId = ? AND date >= ? AND date < ?`,
-      [b.roomNumber, b.locationId, b.startDate, b.endDate],
-    );
-  await manager.delete(TBReviewReport, {
-    reviewId: In(reviews.map(({ id }) => id)),
-  });
-  await manager.delete(TBLocationReview, { bookingId });
-  await manager.delete(TBOwnerPayout, { bookingId });
-  await manager.delete(TBRefundRequest, { bookingId });
-  await manager.delete(TBPayment, { bookingId });
+  await removeBookings(manager, bookings);
   await manager.delete(TBNotification, { userId });
-  await manager.delete(TBBooking, { userId });
   await manager.delete(TBUserDefault, { id: userId });
   await manager.delete(TBUserProfile, {
     id: In(guests.map(({ userProfileId }) => userProfileId)),
