@@ -14,7 +14,7 @@ import { CloudinaryModule } from './modules/cloudinary.module';
 import { ServiceModule } from './modules/service.module';
 import { JwtAuthGuard } from './common/jwt/jwt.guard';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
-import { QueryFailedFilter } from './common/filters/query-failed.filter';
+import { AppExceptionFilter } from './common/filters/app-exception.filter';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { OtpModule } from './modules/OTP.module';
 import { BookingModule } from './modules/booking.module';
@@ -70,7 +70,7 @@ import { THROTTLER_OPTIONS } from './common/throttle.config';
   providers: [
     {
       provide: APP_FILTER,
-      useClass: QueryFailedFilter,
+      useClass: AppExceptionFilter,
     },
     // First, so blocked requests never reach the token lookup in the DB.
     {
