@@ -52,8 +52,8 @@
 
 ## Phase 6: Polish
 
-- [ ] T018 Chạy toàn bộ [quickstart.md](quickstart.md) và mọi bộ live có từ trước (SC-004)
-- [ ] T019 Cập nhật `docs/task.md`, `docs/usecase-audit.md`, `README.md`: route mới, thứ tự phát hành R11, việc cho từng client
+- [X] T018 Chạy toàn bộ [quickstart.md](quickstart.md) và mọi bộ live có từ trước (SC-004)
+- [X] T019 Cập nhật `docs/task.md`, `docs/usecase-audit.md`, `README.md`: route mới, thứ tự phát hành R11, việc cho từng client
 
 ## Dependencies
 

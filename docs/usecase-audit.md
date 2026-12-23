@@ -130,7 +130,7 @@ Khớp SRS và chi trả phí hủy ngày 2026-12-22 cho UC-04.3, 05.2, 05.3, 07
 
 ### `UC-03.2`: Xem chi tiết địa điểm
 - **Status**: `[PASS]`
-- **Main Flow**: `GET /locations/:id` and `GET /locations/:id/related` enforce `isActive = true AND isLocked = false`, return full details (`quantity`, `hourlyPrice`, `nightlyPrice`, `minHours`, `bufferMinutes`, `isActive`, `isLocked`, `owner { id, fullName, phoneNumber, avatarUrl }`, `address`, `type`, `media`, `services`), and return up to `3` active unlocked related locations (`meta.limit = 3`).
+- **Main Flow**: `GET /locations/:id` and `GET /locations/:id/related` enforce `isActive = true AND isLocked = false`, return full details (`quantity`, `hourlyPrice`, `nightlyPrice`, `minHours`, `bufferMinutes`, `isActive`, `isLocked`, `owner { id, fullName, avatarUrl }`, `address`, `type`, `media`, `services`), and return up to `3` active unlocked related locations (`meta.limit = 3`).
 - **Alt/Exception Flows**: `2a` (missing, `isActive = false`, or `isLocked = true` -> `404 NotFoundException`) — **PASS**.
 - **Test Evidence**: `src/repositories/location.repository.spec.ts`, `src/services/location.service.spec.ts`, `test/uc03-location-discovery.e2e-spec.ts`, `test/uc03-live-db.e2e-spec.ts`.
 - **Gap Ref**: Resolved (`BE-05`, `NEW`).
@@ -260,7 +260,8 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 ### `UC-07.7`: Quản lý danh sách đơn đặt phòng
 - **Status**: `[PASS]`
 - **Main Flow**: `GET /owner/bookings` (paginated, filtered, sorted by `sortBy=date|amount`, with `statusCounts`) and `GET /owner/bookings/:bookingCode` (`403` wrong owner, `404` missing) with guest, location, payment, and refund summaries.
-- **Customers (`2026-12-23`)**: `GET /owner/customers` lists the guests of the owner with booking count, value of valid bookings and last booking; search, `status`, `sortBy=date|amount`.
+- **Customers (`2026-12-23`)**: `GET /owner/customers` lists the guests of the owner with booking count, value of valid bookings and last booking; search by name, `status`, `sortBy=date|amount`.
+- **Contacts (`2026-12-23`)**: guest email and phone, and the owner phone on the ticket, are `null` until 72 hours before check-in (`src/utils/contact-visibility.util.ts`). Public questions replace calling before booking: `/location-questions`, `/owner/questions`, `/admin/location-questions`.
 
 ---
 

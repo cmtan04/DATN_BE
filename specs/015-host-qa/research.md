@@ -40,7 +40,8 @@ Email và thông báo gửi đi không chứa thông tin liên hệ của bên k
 - **Bộ mẫu SC-003**, đã thử trên bản nháp của mẫu so:
   - Chặn: `0912345678`, `091 234 5678`, `0912.345.678`, `+84 912 345 678`, `+840912345678`, `0084912345678`, `+84(0)912345678`, `(091) 234 5678`, `0912–345–678`, `028 3822 1234`, `1900 1234`, `a@b.com`, `https://x.y`, `zalo.me/091`, `bit.ly/abc`, `fb.gg/x`, `stayhub.vn`
   - Cho qua: `1.500.000đ`, `2.000.000/đêm`, `từ 1.900.000 đến 2.500.000`, `1.900.000 2 người`, `1.800.000-2.500.000`, `1.900.000.000`, `25/12/2026`, `05-12-2026 14:00`, `05-12-2026 - 07-12-2026`, `05.12.2026 10 người`, `10 người 2 phòng 45m2`, `phòng tốt.Có bếp không?`, `12h/14h`
-- **Giới hạn đã biết**: giá đúng dạng `84.500.000.000` và cặp số `1900 2500` bị chặn nhầm; số viết bằng chữ và tên miền lạ không có đường dẫn không bị bắt. Quản trị viên ẩn thủ công.
+- **Sửa sau review code**: không xóa giá trước khi tìm số, vì đuôi số viết `+84 912.345.678` trông như giá. Thay vào đó, không bắt đầu so từ giữa một giá. Giữa hai số có tối đa 5 ký tự ngăn cách. `1800`/`1900` theo sau là `000` được coi là giá. `TP.HCM/HN` không phải liên kết.
+- **Giới hạn đã biết**: giá đúng dạng `84.500.000.000`, cặp số `1900 2500` và chữ như `Co.opmart/chợ` bị chặn nhầm; số viết bằng chữ, số tổng đài dạng `1800 000x`, mã quốc gia bị tách đôi (`8 4 912…`) và tên miền lạ không có đường dẫn không bị bắt. Quản trị viên ẩn thủ công.
 - **Alternatives**: Dịch vụ kiểm duyệt ngoài: thêm phụ thuộc và gửi dữ liệu ra ngoài.
 
 ## R7. Giới hạn 3 câu
