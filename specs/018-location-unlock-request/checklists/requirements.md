@@ -31,4 +31,4 @@
 
 ## Notes
 
-- A-05 đến A-08 và C-01 chờ duyệt ở GATE 2.
+- A-05 đến A-08 và C-01 đã được duyệt ở GATE 2.

@@ -13,7 +13,7 @@
 ### Session 2026-12-23
 
 - Quét theo danh mục của `/speckit-clarify`: không có điểm chặn. Bốn điểm nghiệp vụ đã được duyệt ở GATE 0 (A-01 đến A-04).
-- Các điểm còn lại đảo lại dễ, không đụng tiền hay cam kết với khách, nên ghi `ASSUMED` chờ duyệt ở GATE 2 (A-05 đến A-08).
+- Các điểm còn lại đảo lại dễ, không đụng tiền hay cam kết với khách, đã được duyệt ở GATE 2 (A-05 đến A-08).
 - Một xung đột với hiến pháp về số bảng dữ liệu: C-01.
 - `/speckit-analyze` phát hiện chi tiết công khai không đủ dữ liệu để sửa rồi lưu lại; ghi ở FR-001.
 
@@ -155,8 +155,8 @@ Chủ cơ sở thêm một video giới thiệu; ảnh bìa trên danh sách lu�
 | A-02 | GAP | Mở khóa xong có tự hoạt động lại không? | Không, chủ cơ sở tự bật, như hiện nay | CONFIRMED | Người dùng duyệt GATE 0 | US-3 |
 | A-03 | GAP | Gửi nhiều yêu cầu | Một yêu cầu đang chờ mỗi địa điểm; bị từ chối thì gửi lại được | CONFIRMED | Người dùng duyệt GATE 0 | FR-007 |
 | A-04 | GAP | Số video | Tối đa 1, tính trong 8 tệp, phải có ít nhất 1 ảnh | CONFIRMED | Người dùng duyệt GATE 0 | FR-015 |
-| A-05 | GAP | Địa điểm đã khóa từ trước chưa có lý do lưu lại | Để trống, không dò lại từ thông báo cũ | ASSUMED | `/speckit-clarify` | FR-002 |
-| A-06 | GAP | Khóa lại với lý do khác khi đang khóa | Giữ lý do đầu, vì chủ cơ sở đã được báo lý do đó | ASSUMED | `/speckit-clarify` | FR-005 |
-| A-07 | GAP | Chủ cơ sở có rút lại yêu cầu được không? | Không, vì không gây hại gì khi để chờ | ASSUMED | `/speckit-clarify` | US-2 |
-| A-08 | GAP | Quản trị viên có xem được chi tiết địa điểm bị khóa không? Hiện chưa có | Có, để kiểm tra chủ cơ sở đã khắc phục | ASSUMED | `/speckit-clarify` | FR-010 |
-| C-01 | CONFLICT | Hiến pháp mục IV cố định 25 bảng, tính năng cần thêm 1 bảng | Sửa hiến pháp thành 26 bảng khi được duyệt | OPEN | Hiến pháp 1.3.0 | T002 |
+| A-05 | GAP | Địa điểm đã khóa từ trước chưa có lý do lưu lại | Để trống, không dò lại từ thông báo cũ | CONFIRMED | `/speckit-clarify`, duyệt ở GATE 2 | FR-002 |
+| A-06 | GAP | Khóa lại với lý do khác khi đang khóa | Giữ lý do đầu, vì chủ cơ sở đã được báo lý do đó | CONFIRMED | `/speckit-clarify`, duyệt ở GATE 2 | FR-005 |
+| A-07 | GAP | Chủ cơ sở có rút lại yêu cầu được không? | Không, vì không gây hại gì khi để chờ | CONFIRMED | `/speckit-clarify`, duyệt ở GATE 2 | US-2 |
+| A-08 | GAP | Quản trị viên có xem được chi tiết địa điểm bị khóa không? Hiện chưa có | Có, để kiểm tra chủ cơ sở đã khắc phục | CONFIRMED | `/speckit-clarify`, duyệt ở GATE 2 | FR-010 |
+| C-01 | CONFLICT | Hiến pháp mục IV cố định 25 bảng, tính năng cần thêm 1 bảng | Sửa hiến pháp thành 26 bảng khi được duyệt | CONFIRMED (duyệt ở GATE 2) | Hiến pháp 1.3.0 | T002 |
