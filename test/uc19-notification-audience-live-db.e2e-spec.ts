@@ -221,7 +221,7 @@ describeLive('019 notifications by audience (live MySQL)', () => {
     });
   const call = (
     [userId, aud]: readonly [number, Audience?],
-    method: 'get' | 'post' | 'patch',
+    method: 'get' | 'post' | 'patch' | 'put',
     url: string,
     body?: object,
   ) =>
@@ -248,8 +248,10 @@ describeLive('019 notifications by audience (live MySQL)', () => {
     }
     throw new Error('condition not reached');
   };
-  const newBooking = async (status: BookingStatus) => {
-    const hours = status === PENDING_PAYMENT ? 48 : -3;
+  const newBooking = async (
+    status: BookingStatus,
+    hours = status === PENDING_PAYMENT ? 48 : -3,
+  ) => {
     const startTime = new Date(Date.now() + hours * HOUR);
     const bookingCode = `BK19${randomUUID().slice(0, 8)}`.toUpperCase();
     const id = await insert('tb_booking', {
@@ -291,6 +293,20 @@ describeLive('019 notifications by audience (live MySQL)', () => {
         code: '00',
       },
     }).expect(200);
+  };
+
+  const ok = (res: { status: number }) => expect(res.status).toBeLessThan(300);
+  const expectSide = async (
+    userId: number,
+    key: string,
+    type: string,
+    audience: Audience | null,
+  ) => {
+    const found = await rows(
+      'SELECT type, audience FROM tb_notification WHERE userId = ? AND eventKey LIKE ?',
+      [userId, key],
+    );
+    expect([key, found]).toEqual([key, [{ type, audience }]]);
   };
 
   describe('what each side sees', () => {
@@ -421,20 +437,6 @@ describeLive('019 notifications by audience (live MySQL)', () => {
     const guest = [customerId, 'client'] as const;
     const owner = [ownerId, 'cms'] as const;
     const admin = [adminId, 'cms'] as const;
-    const ok = (res: { status: number }) =>
-      expect(res.status).toBeLessThan(300);
-    const expectSide = async (
-      userId: number,
-      key: string,
-      type: string,
-      audience: Audience | null,
-    ) => {
-      const found = await rows(
-        'SELECT type, audience FROM tb_notification WHERE userId = ? AND eventKey LIKE ?',
-        [userId, key],
-      );
-      expect([key, found]).toEqual([key, [{ type, audience }]]);
-    };
 
     const { body: question } = await call(
       guest,
@@ -549,6 +551,124 @@ describeLive('019 notifications by audience (live MySQL)', () => {
       status: 0,
     }).expect(ok);
     await expectSide(applicantId, 'user-status:%', 'GENERAL', null);
+  });
+
+  it('writes the side of every notice about a guest booking', async () => {
+    const guest = [customerId, 'client'] as const;
+    const owner = [ownerId, 'cms'] as const;
+    const admin = [adminId, 'cms'] as const;
+
+    const stay = await newBooking(CONFIRMED, 0);
+    for (const step of ['check-in', 'complete'])
+      await call(owner, 'post', `/booking/${step}`, {
+        bookingCode: stay.bookingCode,
+      }).expect(ok);
+    const about = (id: number, event: string) => `booking:${id}:${event}`;
+    await expectSide(
+      customerId,
+      about(stay.id, 'checked-in'),
+      'BOOKING_CHECKED_IN',
+      'client',
+    );
+    await expectSide(
+      customerId,
+      about(stay.id, 'completed'),
+      'BOOKING_COMPLETED',
+      'client',
+    );
+
+    const absent = await newBooking(CONFIRMED);
+    await call(
+      owner,
+      'post',
+      `/owner/bookings/${absent.bookingCode}/no-show`,
+    ).expect(ok);
+    await call(guest, 'post', `/booking/${absent.bookingCode}/arrival-claim`, {
+      note: 'Tôi có ảnh',
+    }).expect(ok);
+    await call(admin, 'post', `/admin/bookings/${absent.id}/no-show-decision`, {
+      guestStayed: false,
+      note: 'Không có bằng chứng',
+    }).expect(ok);
+    await expectSide(
+      customerId,
+      about(absent.id, 'no-show'),
+      'BOOKING_NO_SHOW',
+      'client',
+    );
+    for (const [userId, side] of [
+      [customerId, 'client'],
+      [ownerId, 'cms'],
+    ] as const)
+      await expectSide(
+        userId,
+        about(absent.id, 'no-show-decided'),
+        'NO_SHOW_DECIDED',
+        side,
+      );
+
+    const byGuest = await newBooking(CONFIRMED, 80);
+    const byAdmin = await newBooking(CONFIRMED, 80);
+    await call(guest, 'post', '/transactions/cancel-booking', {
+      bookingCode: byGuest.bookingCode,
+      bankBin: '970436',
+      accountNumber: '0123456789',
+      accountHolder: 'KHACH',
+    }).expect(ok);
+    await call(admin, 'post', `/admin/bookings/${byAdmin.id}/cancel`, {
+      reason: 'Cơ sở gặp sự cố',
+    }).expect(ok);
+    // Without an account to refund to, the guest is asked for one instead.
+    for (const [{ id }, guestType] of [
+      [byGuest, 'BOOKING_CANCELLED'],
+      [byAdmin, 'REFUND_BANK_INFO_REQUIRED'],
+    ] as const) {
+      const key = about(id, 'cancelled');
+      await expectSide(customerId, key, guestType, 'client');
+      await expectSide(ownerId, key, 'BOOKING_CANCELLED', 'cms');
+    }
+    await expectSide(
+      adminId,
+      'refund-request:%:pending',
+      'REFUND_REQUESTED',
+      'cms',
+    );
+
+    const [{ id: refund }] = await rows<{ id: number }>(
+      'SELECT id FROM tb_refund_request WHERE bookingId = ?',
+      [byGuest.id],
+    );
+    await call(admin, 'post', `/admin/refunds/${refund}/request-bank-update`, {
+      reason: 'Sai số tài khoản',
+    }).expect(ok);
+    await expectSide(
+      customerId,
+      `refund:${refund}:%`,
+      'REFUND_BANK_INFO_REQUIRED',
+      'client',
+    );
+    await call(guest, 'put', '/transactions/refund-account', {
+      bookingCode: byGuest.bookingCode,
+      bankBin: '970436',
+      accountNumber: '9876543210',
+      accountHolder: 'KHACH',
+    }).expect(ok);
+    await expectSide(
+      adminId,
+      `refund-request:${refund}:updated:%`,
+      'REFUND_REQUESTED',
+      'cms',
+    );
+    await call(admin, 'patch', `/admin/refunds/${refund}`, {
+      status: 'REJECTED',
+      adminNote: 'Trùng yêu cầu',
+    }).expect(ok);
+    await expectSide(
+      customerId,
+      `refund:${refund}:REJECTED`,
+      'REFUND_DECIDED',
+      'client',
+    );
   });
 
   // Last: it takes the column away for a moment.
