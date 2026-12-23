@@ -1,7 +1,7 @@
 # Session Handoff Task Checklist — `be-datn`
 
 - **Updated**: `2026-12-22`
-- **Branch**: `fix/backend-review-round-6`
+- **Branch**: `fix/backend-review-round-7`
 - **Audit Doc**: [usecase-audit.md](usecase-audit.md) (`46 PASS / 0 PARTIAL / 0 MISMATCH / 0 MISSING` — **100% Backend Complete!**)
 - **Gap Doc**: [gap-analysis.md](gap-analysis.md)
 - **Constitution**: [constitution.md](../.specify/memory/constitution.md) (`v1.1.0`)
@@ -249,3 +249,18 @@ Nhánh `fix/backend-review-round-6`, có 1 migration.
 - **Web và CMS**: `EventSource` không gửi được header `ngrok-skip-browser-warning`, nên thông báo trực tiếp có thể bị trang cảnh báo của ngrok miễn phí chặn.
 - Tài khoản cũ có email chứa dấu (nếu có) sẽ không đăng nhập được: `SELECT id FROM tb_user_default WHERE email <> CONVERT(email USING ascii)`.
 - Chưa thử qua ngrok thật.
+
+## Review backend vòng 7 (tiền cọc khi mất webhook) · 2026-12-23
+
+Nhánh `fix/backend-review-round-7`, không có migration.
+
+- **Mất webhook**. Trước khi hủy đơn hết hạn, hệ thống đóng link payOS và xử lý các khoản đã nhận. Trả đủ thì đơn được xác nhận. payOS không trả lời thì vẫn nhả phòng đúng hạn; tiền phát hiện sau đó được hoàn.
+- **Tiền đến khi đơn đã đóng**. Tự tạo yêu cầu hoàn 100%, báo khách nhập tài khoản, rồi admin duyệt như thường. Sai số tiền, hoặc đơn đã được trả bằng lần thanh toán khác, thì chỉ báo admin.
+- **Hỏi payOS**. Link đã trả của đơn đã đóng được đánh dấu xong. Link quá 30 ngày không hỏi nữa.
+- **Email xác nhận**. Đơn theo giờ có giờ nhận và trả; tên thương hiệu là StayHub.
+
+### Lưu ý khi chạy bản này
+
+- Lần chạy đầu, link đã trả trong 30 ngày qua mà chưa từng có webhook sẽ sinh yêu cầu hoàn tiền. Nếu admin đã chuyển tay cho khách nào trong số đó thì nhận chuyển tay yêu cầu đó và nhập mã giao dịch cũ, đừng duyệt chuyển lần nữa. Các yêu cầu này không từ chối được.
+- Khách trả cọc làm nhiều lần chuyển thì đơn không tự xác nhận, chỉ báo admin.
+- Giao dịch từ link và từ webhook được coi là một nếu cùng mã đơn và cùng thời điểm. Chưa kiểm chứng điều này với payOS thật.
