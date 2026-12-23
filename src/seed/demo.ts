@@ -71,15 +71,13 @@ const CANCEL_REASONS = [
 ];
 
 /** Places keep their average rating in a column of their own. */
-async function refreshRatings(
-  manager: EntityManager,
-  reviews: Pick<TBLocationReview, 'locationId'>[],
-): Promise<void> {
+async function refreshRatings(manager: EntityManager): Promise<void> {
   const repository = new LocationReviewRepository(
     manager.getRepository(TBLocationReview),
     manager.getRepository(TBLocation),
   );
-  for (const id of new Set(reviews.map(({ locationId }) => locationId)))
+  const places = await manager.find(TBLocation, { select: { id: true } });
+  for (const { id } of places)
     await repository.recalculateLocationAverageRating(id);
 }
 
@@ -118,7 +116,6 @@ async function removeDemo(manager: EntityManager): Promise<number> {
     reviewId: In(reviews.map(({ id }) => id)),
   });
   await manager.delete(TBLocationReview, { bookingId });
-  await refreshRatings(manager, reviews);
   await manager.delete(TBOwnerPayout, { bookingId });
   await manager.delete(TBRefundRequest, { bookingId });
   await manager.delete(TBPayment, { bookingId });
@@ -173,17 +170,19 @@ async function addDemo(manager: EntityManager): Promise<number> {
   );
   const guests = await addGuests(manager, now);
   const plan = planDemoBookings(
-    locations.map((l) => ({
-      id: l.id,
-      price: Number(l.nightlyPrice ?? l.price),
-      quantity: Number(l.quantity),
-    })),
+    locations
+      // Demo stays are nightly, and these places are only rented by the hour.
+      .filter((l) => l.nightlyPrice != null || !Number(l.hourlyPrice))
+      .map((l) => ({
+        id: l.id,
+        price: Number(l.nightlyPrice ?? l.price),
+        quantity: Number(l.quantity),
+      })),
     guests.length,
     now,
     new Map(availability.map(({ k, n }) => [k, Number(n)])),
   );
 
-  const reviews: TBLocationReview[] = [];
   let reviewCount = 0;
   let openRefunds = 0;
   for (const [i, item] of plan.entries()) {
@@ -309,7 +308,6 @@ async function addDemo(manager: EntityManager): Promise<number> {
       repliedAt: replied ? reviewedAt : null,
       createdAt: reviewedAt,
     });
-    reviews.push(review);
     if (rating === 3 && reviewCount % 4 === 1)
       await manager.save(TBReviewReport, {
         reviewId: review.id,
@@ -319,7 +317,6 @@ async function addDemo(manager: EntityManager): Promise<number> {
         createdAt: reviewedAt,
       });
   }
-  await refreshRatings(manager, reviews);
   return plan.length;
 }
 
@@ -330,8 +327,9 @@ async function main() {
     // One transaction: a failed run leaves the database as it was.
     await dataSource.transaction(async (manager) => {
       console.log(`✓ Removed ${await removeDemo(manager)} demo bookings.`);
-      if (process.argv.includes('--undo')) return;
-      console.log(`✓ Added ${await addDemo(manager)} demo bookings.`);
+      if (!process.argv.includes('--undo'))
+        console.log(`✓ Added ${await addDemo(manager)} demo bookings.`);
+      await refreshRatings(manager);
     });
   } finally {
     await dataSource.destroy();
