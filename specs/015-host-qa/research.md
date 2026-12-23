@@ -35,11 +35,11 @@ Email và thông báo gửi đi không chứa thông tin liên hệ của bên k
 ## R6. Lọc nội dung
 - **Decision**: Hàm thuần `findContactInfo(text)` trong `src/utils/contact-filter.util.ts`, chuẩn hóa NFKC, trả loại đầu tiên gặp: điện thoại, email, liên kết. Dùng ở service, trả `400` với thông báo tiếng Việt.
 - Trước khi so: đổi mọi loại gạch Unicode (`\p{Pd}`) thành `-`; bỏ ngày hợp lệ `dd[-./]mm[-./]20yy` khi tìm số điện thoại.
-- Điện thoại: `0`, hoặc `84` có thể kèm `+`/`00` ở trước và `0` ở sau; rồi `3|5|7|8|9` với 8 số nữa, hoặc `2` với 9 số nữa; hoặc `1800`/`1900` với 4–6 số nữa. Giữa các số có thể có dấu cách, chấm, ngoặc, gạch; không dính chữ số khác.
+- Điện thoại: `0`, hoặc `84` có thể kèm `+`/`00` ở trước và `0` ở sau; rồi `3|5|7|8|9` với 8 số nữa, hoặc `2` với 9 số nữa; hoặc `1800`/`1900` viết liền, theo sau là 4–6 số nữa (viết liền để không nhầm giá `1.900.000`). Giữa các số có thể có dấu cách, chấm, ngoặc, gạch; không dính chữ số khác.
 - Liên kết: `http(s)://`, `www.`, tên miền đuôi `com`, `vn`, `net`, `org`, `me`, `io`, `info`, hoặc tên miền bất kỳ có đường dẫn theo sau (`bit.ly/abc`).
 - **Bộ mẫu SC-003**, đã thử trên bản nháp của mẫu so:
   - Chặn: `0912345678`, `091 234 5678`, `0912.345.678`, `+84 912 345 678`, `+840912345678`, `0084912345678`, `+84(0)912345678`, `(091) 234 5678`, `0912–345–678`, `028 3822 1234`, `1900 1234`, `a@b.com`, `https://x.y`, `zalo.me/091`, `bit.ly/abc`, `fb.gg/x`, `stayhub.vn`
-  - Cho qua: `1.500.000đ`, `2.000.000/đêm`, `từ 1.900.000 đến 2.500.000`, `25/12/2026`, `05-12-2026 14:00`, `05-12-2026 - 07-12-2026`, `05.12.2026 10 người`, `10 người 2 phòng 45m2`, `phòng tốt.Có bếp không?`, `12h/14h`
+  - Cho qua: `1.500.000đ`, `2.000.000/đêm`, `từ 1.900.000 đến 2.500.000`, `1.900.000 2 người`, `1.800.000-2.500.000`, `1.900.000.000`, `25/12/2026`, `05-12-2026 14:00`, `05-12-2026 - 07-12-2026`, `05.12.2026 10 người`, `10 người 2 phòng 45m2`, `phòng tốt.Có bếp không?`, `12h/14h`
 - **Giới hạn đã biết**: giá đúng dạng `84.500.000.000` và cặp số `1900 2500` bị chặn nhầm; số viết bằng chữ và tên miền lạ không có đường dẫn không bị bắt. Quản trị viên ẩn thủ công.
 - **Alternatives**: Dịch vụ kiểm duyệt ngoài: thêm phụ thuộc và gửi dữ liệu ra ngoài.
 
