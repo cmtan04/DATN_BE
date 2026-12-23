@@ -31,4 +31,4 @@
 
 ## Notes
 
-- Không còn điểm chặn; A-05 đến A-08 chờ duyệt ở Gate 2.
+- Không còn điểm chặn; A-05 đến A-08 đã duyệt ở Gate 2 (2026-12-23).

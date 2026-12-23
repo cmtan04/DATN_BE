@@ -123,7 +123,7 @@ Quản trị viên chọn tỉnh từ danh sách thay vì gõ tay.
 | A-02 | GAP | Chủ cơ sở mới tính theo ngày gửi hay ngày duyệt? | Ngày duyệt | CONFIRMED | Người dùng duyệt GATE 0 | FR-002 |
 | A-03 | GAP | Tài khoản mới có theo bộ lọc loại hình, khu vực? | Không, tài khoản không gắn với địa điểm | CONFIRMED | Người dùng duyệt GATE 0 | FR-005 |
 | A-04 | GAP | Tên tỉnh viết khác nhau | Giữ riêng, không chuẩn hóa | CONFIRMED | Người dùng duyệt GATE 0 | FR-006 |
-| A-05 | GAP | Đăng ký nhưng chưa xác thực email có phải khách mới? | Không, vì chưa đăng nhập được; số tổng người dùng hiện có vẫn đếm như cũ | ASSUMED | `/speckit-clarify` | FR-001 |
-| A-06 | GAP | Số địa điểm và đơn gần đây có theo bộ lọc? Tổng quan hiện nhận `locationId` nhưng bỏ qua | Có, vì đều gắn với địa điểm; tổng quan áp dụng cả `locationId` | ASSUMED | `/speckit-clarify` | FR-004 |
-| A-07 | GAP | Tiền và đơn của địa điểm đã xóa khi lọc | Vẫn tính, như khi không lọc, để các phần cộng lại bằng tổng | ASSUMED | `/speckit-clarify` | FR-004, SC-001 |
-| A-08 | GAP | Người đăng ký thẳng làm chủ cơ sở có phải khách mới? | Có, vì trước khi duyệt họ là tài khoản khách bình thường; sau khi duyệt có mặt ở cả hai số | ASSUMED | `/speckit-analyze` F7 | FR-001 |
+| A-05 | GAP | Đăng ký nhưng chưa xác thực email có phải khách mới? | Không, vì chưa đăng nhập được; số tổng người dùng hiện có vẫn đếm như cũ | CONFIRMED | `/speckit-clarify`, duyệt ở GATE 2 | FR-001 |
+| A-06 | GAP | Số địa điểm và đơn gần đây có theo bộ lọc? Tổng quan hiện nhận `locationId` nhưng bỏ qua | Có, vì đều gắn với địa điểm; tổng quan áp dụng cả `locationId` | CONFIRMED | `/speckit-clarify`, duyệt ở GATE 2 | FR-004 |
+| A-07 | GAP | Tiền và đơn của địa điểm đã xóa khi lọc | Vẫn tính, như khi không lọc, để các phần cộng lại bằng tổng | CONFIRMED | `/speckit-clarify`, duyệt ở GATE 2 | FR-004, SC-001 |
+| A-08 | GAP | Người đăng ký thẳng làm chủ cơ sở có phải khách mới? | Có, vì trước khi duyệt họ là tài khoản khách bình thường; sau khi duyệt có mặt ở cả hai số | CONFIRMED | `/speckit-analyze` F7, duyệt ở GATE 2 | FR-001 |
