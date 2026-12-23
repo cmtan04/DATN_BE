@@ -315,7 +315,11 @@ describe('AuthService', () => {
       1,
     );
     expect(res.success).toBe(true);
-    expect(authRepo.changePassword).toHaveBeenCalled();
+    expect(authRepo.changePassword).toHaveBeenCalledWith(
+      1,
+      expect.any(String),
+      false, // no mailed code here, so nothing is proven about the email
+    );
     expect(eventEmitter.emit).toHaveBeenCalledWith('session.revoked', {
       userId: 1,
     });
@@ -327,7 +331,12 @@ describe('AuthService', () => {
 
     await service.resetPassword({ resetToken: 'tok', password: 'Password2' });
 
-    expect(authRepo.changePassword).toHaveBeenCalledWith(6, expect.any(String));
+    // The code came from the mailbox, so the email is proven as well.
+    expect(authRepo.changePassword).toHaveBeenCalledWith(
+      6,
+      expect.any(String),
+      true,
+    );
     expect(eventEmitter.emit).toHaveBeenCalledWith('session.revoked', {
       userId: 6,
     });
@@ -388,5 +397,80 @@ describe('AuthService', () => {
       'owner-application.submitted',
       expect.objectContaining({ userId: 77, applicationId: 501 }),
     );
+  });
+
+  describe('registerOwner with an email that already has an account', () => {
+    const register = () =>
+      service.registerOwner({
+        fullName: 'Chu Co So',
+        email: 'half@test.com',
+        phoneNumber: '0912345678',
+        password: 'Password1',
+        businessName: 'StayHub Villa',
+        businessAddress: '12 Pho Hue',
+        otp: '123456',
+      });
+    const existing = (changes: Partial<TBUserDefault> = {}) =>
+      authRepo.findByEmail.mockResolvedValue({
+        id: 8,
+        userProfileId: 9,
+        email: 'half@test.com',
+        status: UserStatus.ACTIVE,
+        userRole: UserRole.USER,
+        isEmailVerified: false,
+        ...changes,
+      } as TBUserDefault);
+
+    beforeEach(() => {
+      ownerAppRepo.createAndSave.mockResolvedValue({
+        id: 502,
+      } as TBOwnerApplication);
+      authRepo.updateUnverifiedUser.mockResolvedValue(true);
+    });
+
+    it('takes over an unfinished sign-up once the code is right', async () => {
+      existing();
+      await expect(register()).resolves.toMatchObject({ applicationId: 502 });
+      expect(authRepo.createUser).not.toHaveBeenCalled();
+      const [id, profileId, user, profile] =
+        authRepo.updateUnverifiedUser.mock.calls[0];
+      expect([id, profileId]).toEqual([8, 9]);
+      expect(user).toMatchObject({
+        isEmailVerified: true,
+        isApplyingForOwner: true,
+        ownerRequestStatus: OwnerRequestStatus.PENDING,
+      });
+      expect(await bcrypt.compare('Password1', user.password!)).toBe(true);
+      expect(profile).toEqual({
+        fullName: 'Chu Co So',
+        phoneNumber: '0912345678',
+      });
+    });
+
+    it('changes nothing when the code is wrong', async () => {
+      existing();
+      otpService.consumeVerificationForEmail.mockRejectedValueOnce(
+        new Error('wrong code'),
+      );
+      await expect(register()).rejects.toThrow('wrong code');
+      expect(authRepo.updateUnverifiedUser).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['verified', { isEmailVerified: true }],
+      ['blocked', { status: UserStatus.BLOCKED }],
+      ['non-customer', { userRole: UserRole.OWNER }],
+    ])('refuses a %s account without using the code', async (_, changes) => {
+      existing(changes);
+      await expect(register()).rejects.toThrow(ConflictException);
+      expect(otpService.consumeVerificationForEmail).not.toHaveBeenCalled();
+    });
+
+    it('refuses when the account was verified in the meantime', async () => {
+      existing();
+      authRepo.updateUnverifiedUser.mockResolvedValue(false);
+      await expect(register()).rejects.toThrow(ConflictException);
+      expect(ownerAppRepo.createAndSave).not.toHaveBeenCalled();
+    });
   });
 });

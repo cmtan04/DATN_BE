@@ -40,13 +40,13 @@
 
 ### `POST /auth/reset-password` (`@Public()`, `UC-01.5`, `@HttpCode(200)`)
 - **Request**: `{ resetToken, password }` (`password`: min 6 chars, >= 1 letter & >= 1 digit)
-- **Behavior**: Resolves `email` from valid unused `RESET` `resetToken`, hashes password, updates `tb_user_default`, consumes/removes `RESET` OTP/token records.
+- **Behavior**: Resolves `email` from valid unused `RESET` `resetToken`, hashes password, updates `tb_user_default` (also `isEmailVerified = true`: the mailed code proves the email), consumes/removes `RESET` OTP/token records.
 - **Revocation**: Increments `tokenVersion`, so every earlier access/refresh token returns `401` and open SSE streams close.
 - **Response (`200 OK`)**: `{ message: 'Password reset successfully' }`
 
 ### `POST /auth/owner-register` (`@Public()`, `UC-01.7`)
 - **Request**: `{ fullName, email, phoneNumber, password, businessName, businessAddress, identityDocUrl?, description?, otp?, verificationToken? }` (at least one of `verificationToken` or `otp` is required; `verificationToken` takes precedence if both supplied).
-- **Behavior**: Validates unique email, verifies `OWN` OTP (`verificationToken` or `otp`), atomically creates `TBUserProfile` + `TBUserDefault` (`userRole: USER`, `isEmailVerified: true`, `ownerRequestStatus: PENDING`, `isApplyingForOwner: true`) + `TBOwnerApplication` (`PENDING`), and emits `owner-application.submitted` via `EventEmitter2` so `NotificationService` notifies Admins asynchronously.
+- **Behavior**: `409` if the email belongs to a verified, blocked or non-`USER` account. An unfinished (unverified) sign-up is taken over once the code is right: its password, name and phone are replaced. Verifies `OWN` OTP (`verificationToken` or `otp`), atomically creates `TBUserProfile` + `TBUserDefault` (`userRole: USER`, `isEmailVerified: true`, `ownerRequestStatus: PENDING`, `isApplyingForOwner: true`) + `TBOwnerApplication` (`PENDING`), and emits `owner-application.submitted` via `EventEmitter2` so `NotificationService` notifies Admins asynchronously.
 - **Response (`201 Created`)**: `{ message, applicationId, ownerRequestStatus }`
 
 ---
