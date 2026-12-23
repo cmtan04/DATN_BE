@@ -381,6 +381,122 @@ describeLive('UC-08 live MySQL reports, dashboards & CSV export', () => {
     ).toMatchObject({ bookingCount: 1, totalRevenue: 37500 });
   });
 
+  it('fills the charts, recent bookings and customers', async () => {
+    interface Activity {
+      statusCounts: Record<string, number>;
+      series: {
+        date: string;
+        revenue: number;
+        bookings: number;
+        occupancyRate: number;
+      }[];
+      recentBookings: { bookingCode: string; locationName: string }[];
+      recentCustomers: Record<string, unknown>[];
+    }
+    const owner = await get<Activity>(ownerToken, `/owner/dashboard?${PERIOD}`);
+    expect(owner.series[0]).toMatchObject({ date: '2026-06-01', bookings: 6 });
+    expect(owner.recentBookings).toHaveLength(5);
+    expect(owner.recentBookings[0]).toMatchObject({
+      bookingCode: 'BK08-7',
+      locationName: 'UC08 Villa',
+      guestName: 'E2E customer',
+      status: BookingStatus.CANCELLED,
+    });
+    expect(owner.recentBookings.map((b) => b.locationName)).not.toContain(
+      'UC08 Foreign',
+    );
+    const ownerReport = await get<Activity>(
+      ownerToken,
+      `/owner/reports/revenue?${PERIOD}`,
+    );
+    expect(ownerReport.statusCounts).toEqual(owner.statusCounts);
+    expect(ownerReport.recentCustomers).toEqual([
+      expect.objectContaining({
+        fullName: 'E2E customer',
+        bookingCount: 6,
+        totalAmount: 1600000, // without the unpaid and the cancelled
+      }),
+    ]);
+
+    const admin = await get<Activity>(adminToken, `/admin/dashboard?${PERIOD}`);
+    expect(admin.statusCounts).toMatchObject({
+      completed: 4,
+      cancelled: 2,
+      pending_payment: 1,
+    });
+    expect(admin.series[0].bookings).toBe(7);
+    expect(admin.series.reduce((sum, p) => sum + p.revenue, 0)).toBe(452500);
+    expect(admin.recentBookings).toHaveLength(5);
+    const adminReport = await get<Activity>(
+      adminToken,
+      `/admin/reports/overview?${PERIOD}`,
+    );
+    expect(adminReport.series[3]).toMatchObject({
+      date: '2026-06-04',
+      occupancyRate: 50, // the villa and the foreign place, 2 of 4 rooms
+    });
+    expect(adminReport.recentCustomers[0]).toMatchObject({
+      bookingCount: 7,
+      totalAmount: 2100000,
+    });
+    // Nothing was booked then, but the latest bookings still show.
+    expect(
+      await get(
+        ownerToken,
+        '/owner/dashboard?fromDate=2025-01-01&toDate=2025-01-03',
+      ),
+    ).toMatchObject({
+      totalBookings: 0,
+      recentBookings: expect.arrayContaining([]) as unknown,
+    });
+  });
+
+  it('lists only the customers of the owner', async () => {
+    type Page = {
+      data: Record<string, unknown>[];
+      meta: Record<string, number>;
+    };
+    const list = (query: string) =>
+      get<Page>(ownerToken, `/owner/customers?${query}`);
+    const all = await list('page=1&limit=10&sortBy=amount&sortOrder=ASC');
+    expect(all.meta).toEqual({ page: 1, limit: 10, total: 1, totalPages: 1 });
+    expect(all.data[0]).toMatchObject({
+      fullName: 'E2E customer',
+      phoneNumber: '0912345678',
+      status: 0,
+      bookingCount: 6,
+      totalAmount: 1600000,
+    });
+    expect((await list('search=e2e CUSTOMER')).data).toHaveLength(1);
+    expect((await list('search=%25')).data).toHaveLength(0);
+    expect((await list('status=2')).data).toHaveLength(0);
+    await get(ownerToken, '/owner/customers?sortBy=password', 400);
+    await get(adminToken, '/owner/customers', 403);
+  });
+
+  it('sorts admin bookings and shows type and creation time', async () => {
+    const page = await get<{ data: Record<string, unknown>[] }>(
+      adminToken,
+      '/admin/bookings?sortBy=amount&sortOrder=ASC&limit=3',
+    );
+    expect(page.data.map((b) => b.totalAmount)).toEqual([
+      200000, 400000, 500000,
+    ]);
+    expect(page.data[1]).toMatchObject({
+      bookingType: 'HOURLY',
+      createdAt: expect.stringMatching(/Z$/) as unknown,
+    });
+    expect(
+      (
+        await get<{ data: unknown[] }>(
+          adminToken,
+          '/admin/bookings?search=e2e customer&limit=1',
+        )
+      ).data,
+    ).toHaveLength(1);
+    await get(adminToken, '/admin/bookings?sortBy=password', 400);
+  });
+
   it('exports the same figures and keeps roles apart', async () => {
     const csv = async (token: string, role: string) => {
       const res = await request(app.getHttpServer())

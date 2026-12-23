@@ -23,6 +23,12 @@ import {
   ReportPeriod,
   resolveReportPeriod,
 } from '@/utils/report-period.util';
+import {
+  bookingsWithGuest,
+  CustomerRow,
+  groupByCustomer,
+  toCustomer,
+} from '@/utils/customer-stats.util';
 
 const csvCell = (value: string | number | null | undefined): string => {
   const raw = value === null || value === undefined ? '' : String(value);
@@ -70,6 +76,9 @@ const STATUS_NAMES = {
   [BookingStatus.CHECKED_IN]: 'checked_in',
   [BookingStatus.NO_SHOW]: 'no_show',
 } as const;
+
+/** How many bookings or guests the short lists show. */
+const RECENT = 5;
 
 interface MoneyRow {
   locationId: number;
@@ -228,83 +237,162 @@ export class ReportService {
     });
   }
 
-  /** Revenue and occupancy, shared by the owner's dashboard and report. */
+  /** Room-days sold per day, out of `totalRooms` rooms. */
+  private async getRoomDays(
+    locations: Pick<TBLocation, 'id' | 'quantity'>[],
+    period: ReportPeriod,
+  ) {
+    const quantities = new Map(
+      locations.map(({ id, quantity }) => [id, Number(quantity || 0)]),
+    );
+    const totalRooms = [...quantities.values()].reduce((a, b) => a + b, 0);
+    const bookings = await this.bookingRepo
+      .createQueryBuilder('b')
+      .select('b.locationId', 'locationId')
+      .addSelect('b.bookingType', 'bookingType')
+      .addSelect("DATE_FORMAT(b.startDate, '%Y-%m-%d')", 'startDate')
+      .addSelect("DATE_FORMAT(b.endDate, '%Y-%m-%d')", 'endDate')
+      .addSelect('b.startTime', 'startTime')
+      .addSelect('b.roomNumber', 'roomNumber')
+      .where({
+        locationId: In([...quantities.keys()]),
+        status: In([
+          BookingStatus.CONFIRMED,
+          BookingStatus.CHECKED_IN,
+          BookingStatus.COMPLETED,
+          // The room was kept for the guest all the same.
+          BookingStatus.NO_SHOW,
+        ]),
+      })
+      // An hourly startDate may be one day off, hence the extra day.
+      .andWhere('b.startDate <= DATE_ADD(:to, INTERVAL 1 DAY)', {
+        to: period.toDate,
+      })
+      .andWhere('b.endDate >= DATE_SUB(:from, INTERVAL 1 DAY)', {
+        from: period.fromDate,
+      })
+      .getRawMany<OccupyingBooking>();
+    return {
+      totalRooms,
+      roomDays: countRoomDays(period.days, quantities, bookings),
+    };
+  }
+
+  /** Bookings made in the period, per status and per Vietnam day. */
+  private async getBookingCounts(period: ReportPeriod, locationIds?: number[]) {
+    const query = this.bookingRepo
+      .createQueryBuilder('b')
+      .select('b.status', 'status')
+      .addSelect(VN_DAY('b.createdAt'), 'day')
+      .addSelect('COUNT(*)', 'count')
+      .where('b.createdAt >= :start AND b.createdAt < :end', period);
+    if (locationIds) query.andWhere({ locationId: In(locationIds) });
+    const rows = await query
+      .groupBy('b.status')
+      .addGroupBy('day')
+      .getRawMany<{ status: BookingStatus; day: string; count: string }>();
+
+    const statusCounts = Object.fromEntries(
+      Object.entries(STATUS_NAMES).map(([status, name]) => [
+        name,
+        rows
+          .filter((row) => Number(row.status) === Number(status))
+          .reduce((sum, row) => sum + Number(row.count), 0),
+      ]),
+    ) as Record<(typeof STATUS_NAMES)[BookingStatus], number>;
+    const bookingsByDay = new Map<string, number>();
+    for (const { day, count } of rows)
+      bookingsByDay.set(day, (bookingsByDay.get(day) ?? 0) + Number(count));
+    return { statusCounts, bookingsByDay };
+  }
+
+  /** The latest bookings of all time, so a quiet month is not an empty list. */
+  private async getRecentBookings(locationIds?: number[]) {
+    const query = bookingsWithGuest(this.bookingRepo).select([
+      'b.id AS id',
+      'b.bookingCode AS bookingCode',
+      'b.status AS status',
+      'b.createdAt AS createdAt',
+      'l.name AS locationName',
+      'up.fullName AS guestName',
+    ]);
+    if (locationIds) query.where({ locationId: In(locationIds) });
+    return await query
+      .orderBy('b.createdAt', 'DESC')
+      .addOrderBy('b.id', 'DESC')
+      .limit(RECENT)
+      .getRawMany<{
+        id: number;
+        bookingCode: string;
+        status: BookingStatus;
+        createdAt: Date;
+        locationName: string;
+        guestName: string | null;
+      }>();
+  }
+
+  /** Guests who booked in the period, the latest first. */
+  private async getRecentCustomers(
+    period: ReportPeriod,
+    locationIds?: number[],
+  ) {
+    const query = bookingsWithGuest(this.bookingRepo).where(
+      'b.createdAt >= :start AND b.createdAt < :end',
+      period,
+    );
+    if (locationIds) query.andWhere({ locationId: In(locationIds) });
+    const rows = await groupByCustomer(query)
+      .orderBy('lastBookingAt', 'DESC')
+      .addOrderBy('b.userId', 'DESC')
+      .limit(RECENT)
+      .getRawMany<CustomerRow>();
+    return rows.map(toCustomer);
+  }
+
+  /** Revenue, bookings and occupancy of an owner's places. */
   private async getOwnerStats(
     locations: TBLocation[],
     ownerId: number,
     period: ReportPeriod,
     locationId?: number,
   ) {
-    const quantities = new Map(
-      locations.map(({ id, quantity }) => [id, Number(quantity || 0)]),
-    );
-    const totalRooms = [...quantities.values()].reduce((a, b) => a + b, 0);
-    const [money, bookings] = await Promise.all([
-      this.getOwnerMoney(ownerId, period, locationId),
-      this.bookingRepo
-        .createQueryBuilder('b')
-        .select('b.locationId', 'locationId')
-        .addSelect('b.bookingType', 'bookingType')
-        .addSelect("DATE_FORMAT(b.startDate, '%Y-%m-%d')", 'startDate')
-        .addSelect("DATE_FORMAT(b.endDate, '%Y-%m-%d')", 'endDate')
-        .addSelect('b.startTime', 'startTime')
-        .addSelect('b.roomNumber', 'roomNumber')
-        .where({
-          locationId: In([...quantities.keys()]),
-          status: In([
-            BookingStatus.CONFIRMED,
-            BookingStatus.CHECKED_IN,
-            BookingStatus.COMPLETED,
-            // The room was kept for the guest all the same.
-            BookingStatus.NO_SHOW,
-          ]),
-        })
-        // An hourly startDate may be one day off, hence the extra day.
-        .andWhere('b.startDate <= DATE_ADD(:to, INTERVAL 1 DAY)', {
-          to: period.toDate,
-        })
-        .andWhere('b.endDate >= DATE_SUB(:from, INTERVAL 1 DAY)', {
-          from: period.fromDate,
-        })
-        .getRawMany<OccupyingBooking>(),
-    ]);
-    const roomDays = countRoomDays(period.days, quantities, bookings);
+    const [money, { totalRooms, roomDays }, { statusCounts, bookingsByDay }] =
+      await Promise.all([
+        this.getOwnerMoney(ownerId, period, locationId),
+        this.getRoomDays(locations, period),
+        this.getBookingCounts(
+          period,
+          locations.map(({ id }) => id),
+        ),
+      ]);
     const { items, revenueByDay, ...totals } = money;
     return {
       items,
       totals,
       totalRooms,
+      statusCounts,
       occupancyRate: percentage(
         [...roomDays.values()].reduce((a, b) => a + b, 0),
         totalRooms * period.days.length,
       ),
-      series: buildSeries(period, revenueByDay, roomDays, totalRooms),
+      series: buildSeries(
+        period,
+        revenueByDay,
+        roomDays,
+        totalRooms,
+        bookingsByDay,
+      ),
     };
   }
 
   public async getOwnerDashboard(ownerId: number, query: ReportQueryDto) {
     const period = resolveReportPeriod(query);
     const locations = await this.findOwnerLocations(ownerId, query.locationId);
-    const [stats, counts] = await Promise.all([
+    const [stats, recentBookings] = await Promise.all([
       this.getOwnerStats(locations, ownerId, period, query.locationId),
-      this.bookingRepo
-        .createQueryBuilder('b')
-        .select('b.status', 'status')
-        .addSelect('COUNT(*)', 'count')
-        .where({ locationId: In(locations.map(({ id }) => id)) })
-        .andWhere('b.createdAt >= :start AND b.createdAt < :end', period)
-        .groupBy('b.status')
-        .getRawMany<{ status: BookingStatus; count: string }>(),
+      this.getRecentBookings(locations.map(({ id }) => id)),
     ]);
-    const statusCounts = Object.fromEntries(
-      Object.entries(STATUS_NAMES).map(([status, name]) => [
-        name,
-        Number(
-          counts.find((row) => Number(row.status) === Number(status))?.count ??
-            0,
-        ),
-      ]),
-    ) as Record<(typeof STATUS_NAMES)[BookingStatus], number>;
+    const { statusCounts } = stats;
 
     return {
       period: this.toPeriodView(period),
@@ -319,24 +407,28 @@ export class ReportService {
       ...stats.totals,
       occupancyRate: stats.occupancyRate,
       series: stats.series,
+      recentBookings,
     };
   }
 
   public async getOwnerRevenueReport(ownerId: number, query: ReportQueryDto) {
     const period = resolveReportPeriod(query);
     const locations = await this.findOwnerLocations(ownerId, query.locationId);
-    const stats = await this.getOwnerStats(
-      locations,
-      ownerId,
-      period,
-      query.locationId,
-    );
+    const [stats, recentCustomers] = await Promise.all([
+      this.getOwnerStats(locations, ownerId, period, query.locationId),
+      this.getRecentCustomers(
+        period,
+        locations.map(({ id }) => id),
+      ),
+    ]);
     return {
       period: this.toPeriodView(period),
       items: stats.items,
       totalBookings: stats.items.reduce((sum, i) => sum + i.bookingCount, 0),
       ...stats.totals,
+      statusCounts: stats.statusCounts,
       series: stats.series,
+      recentCustomers,
     };
   }
 
@@ -382,15 +474,43 @@ export class ReportService {
       ),
       this.sumPayouts(period, { locationId }),
     ]);
-    const items = this.toItems([
+    const rows = [
       ...deposits,
       ...refunds.map((row) => ({ ...row, bookings: 0 })),
       ...payouts.map((row) => ({ ...row, amount: -row.amount, bookings: 0 })),
-    ]);
+    ];
+    const items = this.toItems(rows);
     return {
       items,
+      revenueByDay: this.byDay(rows),
       totalBookings: items.reduce((sum, i) => sum + i.bookingCount, 0),
       totalRevenue: items.reduce((sum, i) => sum + i.totalRevenue, 0),
+    };
+  }
+
+  /** Money, bookings and occupancy of the whole platform or one place. */
+  private async getAdminStats(period: ReportPeriod, locationId?: number) {
+    const locations = await this.locationRepo.find({
+      where: { id: locationId },
+      select: ['id', 'quantity'],
+    });
+    const [money, { totalRooms, roomDays }, { statusCounts, bookingsByDay }] =
+      await Promise.all([
+        this.getAdminMoney(period, locationId),
+        this.getRoomDays(locations, period),
+        this.getBookingCounts(period, locationId ? [locationId] : undefined),
+      ]);
+    const { revenueByDay, ...totals } = money;
+    return {
+      totals,
+      statusCounts,
+      series: buildSeries(
+        period,
+        revenueByDay,
+        roomDays,
+        totalRooms,
+        bookingsByDay,
+      ),
     };
   }
 
@@ -426,21 +546,19 @@ export class ReportService {
       }),
     ]);
 
-    const [money, totalBookings] = await Promise.all([
-      this.getAdminMoney(period),
-      this.bookingRepo
-        .createQueryBuilder('b')
-        .where('b.createdAt >= :start AND b.createdAt < :end', period)
-        .getCount(),
-    ]);
+    const [{ totals, statusCounts, series }, recentBookings] =
+      await Promise.all([this.getAdminStats(period), this.getRecentBookings()]);
 
     return {
       period: this.toPeriodView(period),
       totalUsers,
       totalOwners,
       totalLocations,
-      totalBookings,
-      totalRevenue: money.totalRevenue,
+      totalBookings: Object.values(statusCounts).reduce((a, b) => a + b, 0),
+      totalRevenue: totals.totalRevenue,
+      statusCounts,
+      series,
+      recentBookings,
       pendingQueues: {
         ownerApplications: pendingOwnerApplications,
         refundRequests: pendingRefunds,
@@ -451,14 +569,28 @@ export class ReportService {
 
   public async getAdminOverviewReport(query: ReportQueryDto) {
     const period = resolveReportPeriod(query);
+    const [{ totals, statusCounts, series }, recentCustomers] =
+      await Promise.all([
+        this.getAdminStats(period, query.locationId),
+        this.getRecentCustomers(
+          period,
+          query.locationId ? [query.locationId] : undefined,
+        ),
+      ]);
     return {
       period: this.toPeriodView(period),
-      ...(await this.getAdminMoney(period, query.locationId)),
+      ...totals,
+      statusCounts,
+      series,
+      recentCustomers,
     };
   }
 
   public async exportAdminReportCsv(query: ReportQueryDto): Promise<string> {
-    const report = await this.getAdminOverviewReport(query);
+    const report = await this.getAdminMoney(
+      resolveReportPeriod(query),
+      query.locationId,
+    );
     return toCsv(
       ['Location ID', 'Location Name', 'Booking Count', 'Total Revenue (VND)'],
       report.items.map((i) => [

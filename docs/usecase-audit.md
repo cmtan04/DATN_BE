@@ -260,6 +260,7 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 ### `UC-07.7`: Quản lý danh sách đơn đặt phòng
 - **Status**: `[PASS]`
 - **Main Flow**: `GET /owner/bookings` (paginated, filtered, with `statusCounts`) and `GET /owner/bookings/:bookingCode` (`403` wrong owner, `404` missing) with guest, location, payment, and refund summaries.
+- **Customers (`2026-12-23`)**: `GET /owner/customers` lists the guests of the owner with booking count, value of valid bookings and last booking; search, `status`, `sortBy=date|amount`.
 
 ---
 
@@ -272,6 +273,8 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 ### `UC-08.1`: Xem thống kê doanh thu & tỷ lệ lấp đầy cơ sở
 - **Status**: `[PASS]`
 - **Main Flow**: `GET /owner/dashboard` and `GET /owner/reports/revenue` (`@Role(UserRole.OWNER) @Audience('cms')`). Revenue = total minus deposit at check-out, plus the owner's share of cancellation fees; occupancy by room-day; gapless `series`.
+
+- **Chart data (`2026-12-23`)**: owner and admin dashboards and reports return `statusCounts` and `series` (revenue, bookings, occupancy); dashboards add `recentBookings`, reports add `recentCustomers`.
 
 ### `UC-08.2`: Xem bảng điều khiển thống kê toàn hệ thống (Admin Dashboard)
 - **Status**: `[PASS]`
