@@ -453,4 +453,5 @@ Phát hành backend trước.
 ### Kiểm chứng
 
 - 480 unit, 44 mocked E2E, live E2E `uc20`, `uc19`, `uc02-notifications-live` trên MySQL 8 local với schema tạm đều đạt. Build, lint 0 lỗi.
+- Review độc lập: 0 blocker, 2 góp ý; ghi chú điều kiện của TypeORM vào `research.md`.
 - Chưa kiểm: TiDB.

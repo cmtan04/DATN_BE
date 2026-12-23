@@ -9,7 +9,7 @@
 ## R2. Điều kiện phía
 
 - **Decision**: Dùng lại `visibleTo` của repository cho `update()`, và truyền thêm `deletedAt: IsNull()`.
-- **Rationale**: Danh sách, bộ đếm và thao tác này dùng chung một quy tắc phía nên không lệch nhau. TypeORM 0.3.30 nhận mảng điều kiện và tạo một câu `UPDATE` duy nhất. Khác với `find()`, `update()` không tự bỏ qua dòng đã xóa mềm.
+- **Rationale**: Danh sách, bộ đếm và thao tác này dùng chung một quy tắc phía nên không lệch nhau. TypeORM 0.3.30 nhận mảng điều kiện và tạo một câu `UPDATE` duy nhất. Khác với `find()`, `update()` không tự bỏ qua dòng đã xóa mềm. Nếu sau này bật `invalidWhereValuesBehavior` cho DataSource thì phải chạy lại bộ live `uc20`, vì bản này xử lý sai mảng điều kiện khi tùy chọn đó được đặt.
 - **Alternatives considered**: Hai câu `UPDATE` (không nguyên tử); `Or(Equal(aud), IsNull())` (viết lại quy tắc phía lần thứ hai); SQL viết tay (không cần).
 
 ## R3. Đường dẫn và phản hồi
