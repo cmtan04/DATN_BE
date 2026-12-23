@@ -1,7 +1,6 @@
 import {
   PASSWORD_REGEX,
   PASSWORD_RULE_MESSAGE,
-  Trim,
 } from '@/common/validators/validators';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
@@ -15,14 +14,12 @@ import {
 
 export class ChangePasswordDto {
   @ApiProperty()
-  @Trim()
   @IsString()
   @IsNotEmpty()
   @MaxLength(255)
   currentPassword: string;
 
   @ApiProperty({ minLength: 6, example: 'NewPassword123' })
-  @Trim()
   @IsString()
   @IsNotEmpty()
   @MinLength(6, { message: PASSWORD_RULE_MESSAGE })
@@ -32,7 +29,6 @@ export class ChangePasswordDto {
 
   @ApiPropertyOptional({ example: 'NewPassword123' })
   @IsOptional()
-  @Trim()
   @IsString()
   @MaxLength(255)
   confirmPassword?: string;

@@ -8,6 +8,7 @@ import * as bcrypt from 'bcrypt';
 import * as dotenv from 'dotenv';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { ThrottlerStorage } from '@nestjs/throttler';
 import { createConnection, type Connection } from 'mysql2/promise';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
@@ -1016,6 +1017,56 @@ describeLive('Backend review round 2 live MySQL regressions', () => {
       .set(bearer(ownerToken))
       .expect(200);
     expect(body).toMatchObject({ toDate: '2035-03-31', bookings: [{ id }] });
+  });
+
+  it('answers 400 for days that do not exist and for a cleared name', async () => {
+    for (const path of ['/owner/bookings', '/owner/calendar'])
+      for (const day of ['2026-02-30', '2026-W05', '2026-12-01T10:00:00Z'])
+        await http()
+          .get(path)
+          .query({ fromDate: day, toDate: day })
+          .set(bearer(ownerToken))
+          .expect(400);
+    await http()
+      .patch('/users/me')
+      .set(bearer(ownerToken))
+      .send({ fullName: null, phoneNumber: null })
+      .expect(400);
+  });
+
+  it('signs in with exactly the password that was set, spaces included', async () => {
+    // The whole suite shares one address, so these sign-ins are not counted.
+    const counter = jest
+      .spyOn(app.get<ThrottlerStorage>(ThrottlerStorage), 'increment')
+      .mockResolvedValue({
+        totalHits: 1,
+        timeToExpire: 60,
+        isBlocked: false,
+        timeToBlockExpire: 0,
+      });
+    const email = `spaces-${tag}@example.com`;
+    await conn.query(
+      'INSERT INTO tb_user_profile (fullName, phoneNumber) VALUES (?, ?)',
+      ['Spaces', '0900000009'],
+    );
+    await conn.query(
+      `INSERT INTO tb_user_default
+         (email, password, userRole, status, isEmailVerified, isApplyingForOwner,
+          ownerRequestStatus, userProfileId)
+       VALUES (?, ?, 2, 0, 1, 0, 0, LAST_INSERT_ID())`,
+      [email, await bcrypt.hash('Before12 ', 4)],
+    );
+    const login = (typed: string) =>
+      http().post('/auth/sign-in').send({ email, password: typed });
+    const { body } = await login('Before12 ').expect(200);
+    await http()
+      .post('/users/me/change-password')
+      .set(bearer((body as { accessToken: string }).accessToken))
+      .send({ currentPassword: 'Before12 ', newPassword: ' After123 ' })
+      .expect(200);
+    await login(' After123 ').expect(200);
+    await login('After123').expect(401);
+    counter.mockRestore();
   });
 
   // TiDB creates text columns as utf8mb4_bin, which tells "A" from "a".
