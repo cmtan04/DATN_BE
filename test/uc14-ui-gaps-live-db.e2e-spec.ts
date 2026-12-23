@@ -208,7 +208,7 @@ describeLive('014 backend gaps of the current UI (live MySQL)', () => {
       return { id, email };
     };
     const admin = await seedUser('admin', 0, '2026-01-01 00:00:00');
-    const owner = await seedUser('owner', 1, '2026-01-02 00:00:00');
+    const owner = await seedUser('owner', 1, '2026-01-01 00:00:00');
     const customer = await seedUser('customer', 2, '2026-01-03 00:00:00');
     ownerId = owner.id;
     customerId = customer.id;
@@ -350,6 +350,14 @@ describeLive('014 backend gaps of the current UI (live MySQL)', () => {
         ),
       );
       expect(raced.map((r) => r.status).sort()).toEqual([200, 409]);
+
+      // Old data may hold a name twice; the CMS resends it with a new icon.
+      const twin = await seedService('Trùng cũ');
+      await seedService('Trùng cũ');
+      await http('patch', `/services/${twin}`, adminToken, {
+        name: 'Trùng cũ',
+        icon: 'star',
+      }).expect(200);
     });
 
     it('deletes only unused amenities, also while one is being attached', async () => {
@@ -370,6 +378,20 @@ describeLive('014 backend gaps of the current UI (live MySQL)', () => {
           [200, 400],
           [409, 200],
         ]).toContainEqual([removed.status, attached.status]);
+        const fresh = await seedService(`Đua tạo ${round}`);
+        const [deleted, created] = await Promise.all([
+          http('delete', `/services/${fresh}`, adminToken),
+          http(
+            'post',
+            '/owner/location',
+            ownerToken,
+            newPlaceBody({ services: [free(fresh)] }),
+          ),
+        ]);
+        expect([
+          [200, 400],
+          [409, 201],
+        ]).toContainEqual([deleted.status, created.status]);
         const dangling = await rows(
           'SELECT 1 FROM tb_location_service ls LEFT JOIN tb_service s ON s.id = ls.serviceId WHERE s.id IS NULL',
         );
@@ -472,6 +494,7 @@ describeLive('014 backend gaps of the current UI (live MySQL)', () => {
         `/locations?page=1&limit=50&locationTypeId=${cabin}`,
       );
       expect(found.data.map((l) => l.id)).toEqual([cabinPlace]);
+      await http('get', `/locations/${cabinPlace}`).expect(200);
       await http('post', '/booking', customerToken, {
         locationId: cabinPlace,
         bookingType: 'NIGHTLY',
@@ -546,6 +569,7 @@ describeLive('014 backend gaps of the current UI (live MySQL)', () => {
       ['Ngân hàng 50'],
       ['7770001'],
       ['%'],
+      ['_'],
       ['50%_an'],
     ])('finds the oldest refund by %s', async (search) => {
       const page = await list(
@@ -678,10 +702,10 @@ describeLive('014 backend gaps of the current UI (live MySQL)', () => {
   });
 
   it('US4 sorts users by the day they joined', async () => {
-    const emails = async (query: string) =>
+    const emails = async (query: string, limit = 100) =>
       (
         await get<Page<{ email: string }>>(
-          `/admin/users?limit=100&search=${tag}${query}`,
+          `/admin/users?limit=${limit}&search=${tag}${query}`,
           adminToken,
         )
       ).data.map((u) => u.email.split('-')[2]);
@@ -689,6 +713,16 @@ describeLive('014 backend gaps of the current UI (live MySQL)', () => {
     expect(await emails('&sortOrder=ASC')).toEqual(oldest);
     expect(await emails('&sortOrder=DESC')).toEqual([...oldest].reverse());
     expect(await emails('')).toEqual([...oldest].reverse());
+    // Two of them joined at the same moment, so pages need a second sort key.
+    for (const [sort, expected] of [
+      ['ASC', oldest],
+      ['DESC', [...oldest].reverse()],
+    ] as const) {
+      const walked: string[] = [];
+      for (const page of [1, 2, 3])
+        walked.push(...(await emails(`&sortOrder=${sort}&page=${page}`, 1)));
+      expect(walked).toEqual(expected);
+    }
     await http('get', '/admin/users?sortOrder=up', adminToken).expect(400);
   });
 
