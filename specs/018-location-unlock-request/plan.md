@@ -73,6 +73,7 @@ src/
 ├── services/location-unlock.service.ts                  # mới
 ├── services/{owner,admin}/location.service.ts           # chi tiết
 ├── services/admin/admin-moderation.service.ts           # lưu lý do, chấp nhận yêu cầu
+├── services/admin/admin-booking.service.ts              # truyền adminId
 ├── controllers/{owner,admin}/location.controller.ts     # GET :id
 ├── controllers/{owner/owner-unlock,admin/admin-unlock}.controller.ts  # mới
 ├── services/notification-push.service.ts (+ .spec.ts)   # đẩy loại thông báo mới

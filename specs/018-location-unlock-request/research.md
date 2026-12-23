@@ -5,7 +5,7 @@ Dựa trên code ở `origin/develop` (`e41847c`).
 ## R1. Chi tiết cho chủ cơ sở và Quản trị viên
 
 - **Decision**: Tách phần dựng dữ liệu của `LocationRepository.getLocationDetail` thành hàm riêng nhận một `TBLocation`. Hàm công khai giữ nguyên điều kiện ẩn, khóa, chủ cơ sở ngừng hoạt động. Thêm `getManagedLocationDetail(id)` không có điều kiện đó, trả thêm `lockReason`, `lockedAt`, `unlockRequest`.
-- **Đủ để sửa rồi lưu**: chi tiết công khai thiếu dữ liệu mà `PATCH` cần, nên chi tiết quản lý trả thêm `services[].serviceId`, cả dịch vụ có liên kết đang tắt (`isActive: false`, vì `PATCH` xóa mọi liên kết không được gửi lại), và `address.province`, `district`, `country`. Dịch vụ bị Quản trị viên ngừng toàn hệ thống vẫn không trả, vì `PATCH` tự giữ chúng.
+- **Đủ để sửa rồi lưu**: chi tiết công khai thiếu dữ liệu mà `PATCH` cần, nên chi tiết quản lý trả thêm `services[].serviceId`, cả dịch vụ có liên kết đang tắt (`isActive: false`, vì `PATCH` xóa mọi liên kết không được gửi lại), và `address.province`, `district`, `country`. `media[].type` trả chữ thường, vì dữ liệu cũ viết `IMAGE`, `VIDEO` mà `PATCH` chỉ nhận chữ thường. Dịch vụ bị Quản trị viên ngừng toàn hệ thống vẫn không trả, vì `PATCH` tự giữ chúng.
 - **Rationale**: Cùng một nguồn dữ liệu, không lặp truy vấn. Trường riêng tư chỉ có ở hàm quản lý nên API công khai không thể lộ.
 - **Alternatives**: Nới điều kiện của API công khai theo người gọi: dễ lộ địa điểm bị khóa, bác bỏ.
 

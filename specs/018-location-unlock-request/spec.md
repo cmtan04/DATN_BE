@@ -34,7 +34,7 @@ Chủ cơ sở mở địa điểm của mình dù nó đang ẩn hay bị khóa
 3. **Given** địa điểm bị khóa, **When** chủ cơ sở đổi mô tả, giá, ảnh, video, dịch vụ, **Then** thay đổi được lưu và địa điểm vẫn bị khóa.
 4. **Given** địa điểm bị khóa, **When** chủ cơ sở bật hoạt động lại, **Then** bị từ chối.
 5. **Given** địa điểm của người khác, **When** chủ cơ sở xem chi tiết, **Then** bị từ chối.
-6. **Given** địa điểm có dịch vụ đang tạm tắt, **When** chủ cơ sở mở chi tiết rồi lưu lại không đổi gì, **Then** dịch vụ, địa chỉ và bộ tệp còn nguyên.
+6. **Given** địa điểm có dịch vụ đang tạm tắt và bộ tệp đúng quy tắc, **When** chủ cơ sở mở chi tiết rồi lưu lại không đổi gì, **Then** dịch vụ, địa chỉ và bộ tệp còn nguyên.
 7. **Given** địa điểm bị khóa, **When** khách mở trang của nó, **Then** vẫn báo không tìm thấy và không lộ lý do khóa.
 
 ---
@@ -108,7 +108,7 @@ Chủ cơ sở thêm một video giới thiệu; ảnh bìa trên danh sách lu�
 
 ### Functional Requirements
 
-- **FR-001**: Chủ cơ sở MUST xem được chi tiết đầy đủ của địa điểm mình sở hữu ở mọi trạng thái, đủ để lưu lại nguyên trạng mà không mất dịch vụ hay địa chỉ nào; địa điểm của người khác MUST bị từ chối.
+- **FR-001**: Chủ cơ sở MUST xem được chi tiết đầy đủ của địa điểm mình sở hữu ở mọi trạng thái, đủ để lưu lại nguyên trạng mà không mất dịch vụ, địa chỉ hay tệp nào (riêng bộ tệp cũ trái FR-015 thì phải sửa cho đúng trước khi lưu lại bộ tệp); địa điểm của người khác MUST bị từ chối.
 - **FR-002**: Chi tiết cho chủ cơ sở và Quản trị viên MUST có lý do khóa, thời điểm khóa và yêu cầu mới nhất của lần khóa hiện tại.
 - **FR-003**: Chủ cơ sở MUST sửa được mọi thông tin của địa điểm đang ẩn hoặc bị khóa; việc sửa MUST NOT đổi trạng thái khóa.
 - **FR-004**: Khách MUST NOT thấy địa điểm bị khóa, lý do khóa hay yêu cầu mở khóa ở bất kỳ đâu.

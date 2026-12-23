@@ -20,11 +20,11 @@
 
 ## Phase 3: User Story 1 - Sửa địa điểm đang ẩn hoặc bị khóa (P1) 🎯 MVP
 
-**Independent Test**: Kịch bản 1, 2, 3 trong [quickstart.md](quickstart.md).
+**Independent Test**: Kịch bản 1, 1b, 2, 3 trong [quickstart.md](quickstart.md).
 
 - [ ] T005 [US1] Thêm ca live hỏng vào `test/uc17-location-unlock-live-db.e2e-spec.ts`: 7 kịch bản US1, mở rồi lưu lại nguyên trạng (kịch bản 1b), API chi tiết của Quản trị viên, lý do và thời điểm khóa được lưu và xóa, khóa lại giữ lý do đầu, địa điểm khóa từ trước (kịch bản 9), mở khóa hai lần chỉ một thông báo
 - [ ] T006 [US1] Ghi `TBLocation.lockReason`, `TBLocation.lockedAt`; chuyển giao dịch sang `READ COMMITTED` và khóa dòng địa điểm ngay ở truy vấn đầu trong `updateLocationStatus` của `src/services/admin/admin-moderation.service.ts`; không gửi thông báo khi trạng thái không đổi; thông báo mở khóa nhắc bật hoạt động lại (FR-005, FR-014, R3, R6)
-- [ ] T007 [US1] Tách phần dựng chi tiết và thêm `getManagedLocationDetail` trong `src/repositories/location.repository.ts`, có `serviceId`, dịch vụ đang tắt, đủ địa chỉ, đọc yêu cầu qua `dataSource`; API công khai không đổi; thêm DTO vào `src/dtos/location-unlock.dto.ts`; thêm hàm vào `src/services/owner/location.service.ts`, `src/services/admin/location.service.ts` và `GET :id` vào `src/controllers/owner/location.controller.ts`, `src/controllers/admin/location.controller.ts` (FR-001, FR-002, FR-003, FR-004, FR-010, R1, R5)
+- [ ] T007 [US1] Tách phần dựng chi tiết và thêm `getManagedLocationDetail` trong `src/repositories/location.repository.ts`, có `serviceId`, dịch vụ đang tắt, đủ địa chỉ, `media[].type` chữ thường, đọc yêu cầu qua `dataSource`; API công khai không đổi; thêm DTO vào `src/dtos/location-unlock.dto.ts`; thêm hàm vào `src/services/owner/location.service.ts`, `src/services/admin/location.service.ts` và `GET :id` vào `src/controllers/owner/location.controller.ts`, `src/controllers/admin/location.controller.ts` (FR-001, FR-002, FR-003, FR-004, FR-010, R1, R5)
 
 **Checkpoint**: US1 dùng được riêng; `unlockRequest` là `null` cho tới US2.
 
@@ -47,7 +47,7 @@
 
 ## Phase 6: User Story 4 - Video đi cùng ảnh (P2)
 
-**Independent Test**: Kịch bản 10 trong [quickstart.md](quickstart.md).
+**Independent Test**: Kịch bản 10, 10b trong [quickstart.md](quickstart.md).
 
 - [ ] T013 [US4] Thêm ca quy tắc bộ tệp vào `src/dtos/input-rules.dto.spec.ts` và ca live ảnh bìa hỏng vào `test/uc17-location-unlock-live-db.e2e-spec.ts` cho danh sách công khai, chủ cơ sở, Quản trị viên, liên quan, đơn của khách, với `type` là `VIDEO` và `video`; địa điểm cũ chỉ có video, địa điểm cũ có 2 video (kịch bản 10b)
 - [ ] T014 [US4] Thêm quy tắc vào `src/common/validators/validators.ts`, dùng ở `src/dtos/location/createLocation.dto.ts`, `src/dtos/location/updateLocation.dto.ts`; bỏ video khỏi ảnh bìa ở `src/repositories/location.repository.ts`, `src/repositories/booking.repository.ts`; bỏ phép nối ảnh thừa ở truy vấn địa điểm liên quan (FR-015, FR-016, R9)

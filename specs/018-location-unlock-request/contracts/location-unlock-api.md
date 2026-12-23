@@ -25,6 +25,7 @@ Khác với API công khai để có thể gửi lại qua `PATCH`:
 
 - `services[]` thêm `serviceId`, và gồm cả dịch vụ đang tắt ở địa điểm này (`isActive: false`). Dịch vụ bị ngừng toàn hệ thống không có trong danh sách; `PATCH` tự giữ chúng.
 - `address` thêm `province`, `district`, `country`.
+- `media[].type` luôn là `image` hoặc `video` chữ thường.
 
 `lockReason`, `lockedAt`, `unlockRequest` là `null` khi địa điểm không bị khóa. `unlockRequest` là yêu cầu mới nhất của lần khóa hiện tại, `null` nếu chưa gửi. `isFavourite` luôn `false`. `404`: không có địa điểm. `403`: chủ cơ sở xem địa điểm của người khác.
 
