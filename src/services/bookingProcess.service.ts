@@ -10,13 +10,9 @@ import {
   Injectable,
   Inject,
   Logger,
-  BadRequestException,
   BadGatewayException,
-  ConflictException,
   NotFoundException,
-  InternalServerErrorException,
   HttpException,
-  HttpStatus,
 } from '@nestjs/common';
 import {
   HOLD_SLOT_TTL_MS,
@@ -72,6 +68,7 @@ import {
 import { TBLocation } from '@/entities/location/location.entity';
 import { TBOwnerBankAccount } from '@/entities/owner_bank_account.entity';
 import { TBOwnerPayout } from '@/entities/owner_payout.entity';
+import { appError } from '@common/errors/app-error';
 type CancelActor = 'guest' | 'admin' | 'admin-upcoming';
 
 /** A refund the guest has to complete with a bank account first. */
@@ -179,9 +176,7 @@ export class BookingProcessService {
     if (latest?.checkoutDetails && latest.status === PaymentStatus.UNPAID)
       return latest.checkoutDetails;
     if (!latest || latest.checkoutClaimId !== payment.checkoutClaimId)
-      throw new ConflictException(
-        'Liên kết thanh toán đang được tạo. Vui lòng thử lại.',
-      );
+      throw appError('PAYMENT_LINK_CREATING');
     const buyer: User = await this.userService.getCurrentUser(booking.userId);
     const returnUrl = this.paymentRedirectUrl('PAYOS_RETURN_URL');
     const cancelUrl = this.paymentRedirectUrl('PAYOS_CANCEL_URL');
@@ -222,15 +217,12 @@ export class BookingProcessService {
       )
         return null;
       if (error instanceof HttpException) throw error;
-      throw new BadGatewayException(
-        'Không thể kết nối với cổng thanh toán PayOS',
-      );
+      throw appError('PAYMENT_GATEWAY_UNREACHABLE', undefined, {
+        cause: error,
+      });
     }
     const result = await this.finalizeCheckout(booking.id, payment, details);
-    if (result === 'stale')
-      throw new ConflictException(
-        'Liên kết thanh toán đang được tạo. Vui lòng thử lại.',
-      );
+    if (result === 'stale') throw appError('PAYMENT_LINK_CREATING');
     if (result === 'closed') {
       await this.paymentService.markLinkOpen(payment.id);
       await this.closePaymentLink(
@@ -238,7 +230,7 @@ export class BookingProcessService {
         orderCode,
         'Đơn đặt phòng không còn giữ chỗ',
       );
-      throw new BadRequestException('Đơn đặt phòng không còn giữ chỗ');
+      throw appError('BOOKING_HOLD_LOST');
     }
     return details;
   }
@@ -259,9 +251,9 @@ export class BookingProcessService {
       url.username ||
       url.password
     ) {
-      throw new InternalServerErrorException(
-        'Invalid PayOS URL configuration: ' + key,
-      );
+      throw appError('COMMON_NOT_CONFIGURED', undefined, {
+        cause: new Error('Invalid PayOS URL configuration: ' + key),
+      });
     }
     return url.href;
   }
@@ -277,11 +269,9 @@ export class BookingProcessService {
     });
     const booking = await this.bookingService.lockBooking(reference.id);
     if (!booking || booking.userId !== userId)
-      throw new NotFoundException('Booking not found');
+      throw appError('BOOKING_NOT_FOUND');
     if (!this.isAwaitingPayment(booking.status))
-      throw new BadRequestException(
-        'Booking không ở trạng thái có thể thanh toán',
-      );
+      throw appError('BOOKING_NOT_AWAITING_PAYMENT');
     this.assertActiveHold(booking);
     const existing = await this.paymentService.findExistingUnpaidPayment(
       booking.id,
@@ -293,9 +283,7 @@ export class BookingProcessService {
           existing.updatedAt &&
           existing.updatedAt.getTime() > Date.now() - leaseMs
         ) {
-          throw new ConflictException(
-            'Liên kết thanh toán đang được tạo. Vui lòng thử lại.',
-          );
+          throw appError('PAYMENT_LINK_CREATING');
         }
         existing.updatedAt = new Date();
         existing.checkoutClaimId = randomUUID();
@@ -306,13 +294,9 @@ export class BookingProcessService {
     const [pendingClosure] = await this.paymentService.findPendingLinkClosures(
       booking.id,
     );
-    if (pendingClosure)
-      throw new ConflictException(
-        'Liên kết thanh toán cũ đang được đóng. Vui lòng thử lại.',
-      );
+    if (pendingClosure) throw appError('PAYMENT_LINK_CLOSING');
     const depositAmount = await this.paymentService.getBookingDeposit(booking);
-    if (depositAmount <= 0)
-      throw new BadRequestException('Số tiền đặt cọc không hợp lệ');
+    if (depositAmount <= 0) throw appError('PAYMENT_DEPOSIT_INVALID');
     await this.bookingService.updateBookingStatus(
       booking.id,
       BookingStatus.PENDING_PAYMENT,
@@ -443,7 +427,10 @@ export class BookingProcessService {
           : 'Webhook already processed',
       };
     } catch (error) {
-      const code = (error as { code?: unknown } | null)?.code;
+      // A failed payment update carries the database error as its cause.
+      const { code } = ((error as Error | null)?.cause ?? error ?? {}) as {
+        code?: unknown;
+      };
       const reason =
         typeof code === 'string' && /^ER_[A-Z_]+$/.test(code)
           ? code
@@ -451,11 +438,7 @@ export class BookingProcessService {
             ? error.name
             : 'unknown';
       this.logger.error('Could not process PayOS webhook: ' + reason);
-      throw new HttpException(
-        'Không thể xử lý webhook thanh toán',
-        HttpStatus.BAD_REQUEST,
-        { cause: error },
-      );
+      throw appError('PAYMENT_WEBHOOK_FAILED', undefined, { cause: error });
     }
   }
 
@@ -490,13 +473,13 @@ export class BookingProcessService {
     const booking = await this.bookingService.lockBooking(
       paymentReference.bookingId,
     );
-    if (!booking) throw new NotFoundException('Booking not found');
+    if (!booking) throw appError('BOOKING_NOT_FOUND');
 
     const [payment] = await this.paymentService.findPayments({
       id: paymentReference.id,
       bookingId: booking.id,
     });
-    if (!payment) throw new NotFoundException('Payment not found');
+    if (!payment) throw appError('PAYMENT_NOT_FOUND');
     const wasSettled = [
       PaymentStatus.PAID,
       PaymentStatus.REFUND_PENDING,
@@ -728,10 +711,7 @@ export class BookingProcessService {
         allClosed = allClosed && closed;
       }
     }
-    if (!allClosed)
-      throw new BadGatewayException(
-        'Đơn đã hủy. Hệ thống sẽ thử đóng lại liên kết thanh toán.',
-      );
+    if (!allClosed) throw appError('PAYMENT_LINK_NOT_CLOSED');
     return response;
   }
 
@@ -767,7 +747,7 @@ export class BookingProcessService {
   ): asserts booking is TBBooking {
     const byAdmin = actor !== 'guest';
     if (!booking || (!byAdmin && booking.userId !== actorId))
-      throw new NotFoundException('Không tìm thấy đơn đặt phòng');
+      throw appError('BOOKING_NOT_FOUND');
     if (actor === 'admin') {
       const allowed =
         [
@@ -778,10 +758,7 @@ export class BookingProcessService {
         ].includes(booking.status) ||
         (booking.status === BookingStatus.NO_SHOW &&
           booking.noShowState !== NoShowState.CLOSED);
-      if (!allowed)
-        throw new ConflictException(
-          'Đơn đã hoàn tất, đã hủy hoặc đã chốt nên không hủy được',
-        );
+      if (!allowed) throw appError('BOOKING_CLOSED');
       return;
     }
     if (actor === 'guest')
@@ -790,11 +767,9 @@ export class BookingProcessService {
       !this.isAwaitingPayment(booking.status) &&
       booking.status !== BookingStatus.CONFIRMED
     )
-      throw new ConflictException('Đơn không còn là đơn sắp tới');
+      throw appError('BOOKING_NOT_UPCOMING');
     if (stayEndOf(booking).getTime() <= Date.now())
-      throw new ConflictException(
-        'Đơn đã qua giờ trả phòng nên không hủy được',
-      );
+      throw appError('BOOKING_PAST_CHECKOUT');
   }
 
   @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
@@ -815,7 +790,7 @@ export class BookingProcessService {
       ({ status }) => status === PaymentStatus.PAID,
     );
     if (!this.isAwaitingPayment(booking.status) && !paidPayment) {
-      throw new BadRequestException('Không tìm thấy khoản cọc đã thanh toán');
+      throw appError('REFUND_DEPOSIT_NOT_FOUND');
     }
     const refundPercentage = !paidPayment
       ? 0
@@ -1015,12 +990,9 @@ export class BookingProcessService {
         order: { id: 'DESC' },
         lock: { mode: 'pessimistic_write' },
       }));
-    if (!refund)
-      throw new NotFoundException('Không tìm thấy yêu cầu hoàn tiền');
+    if (!refund) throw appError('REFUND_NOT_FOUND');
     if (refund.status !== RefundStatus.NEEDS_BANK_INFO)
-      throw new ConflictException(
-        'Yêu cầu hoàn tiền này không cần cập nhật tài khoản',
-      );
+      throw appError('REFUND_ACCOUNT_UPDATE_NOT_NEEDED');
     const account = this.bookingService.validateBankDetails(payload);
     Object.assign(refund, account, {
       status: RefundStatus.PENDING,
@@ -1263,9 +1235,7 @@ export class BookingProcessService {
   private assertActiveHold(booking: TBBooking): Date {
     const deadline = this.holdDeadline(booking);
     if (deadline.getTime() <= Date.now()) {
-      throw new BadRequestException(
-        'Đơn đặt phòng đã hết thời gian giữ chỗ 10 phút',
-      );
+      throw appError('BOOKING_HOLD_EXPIRED');
     }
     return deadline;
   }

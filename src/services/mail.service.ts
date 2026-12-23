@@ -1,6 +1,7 @@
-import { Injectable, InternalServerErrorException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import * as nodemailer from 'nodemailer';
 import 'dotenv/config';
+import { appError } from '@common/errors/app-error';
 
 @Injectable()
 export class MailService {
@@ -39,9 +40,7 @@ export class MailService {
       await this.transporter.sendMail(mailOptions);
     } catch (error) {
       console.error('Lỗi sendMail:', error);
-      throw new InternalServerErrorException(
-        'Không thể gửi email, vui lòng thử lại sau.',
-      );
+      throw appError('MAIL_SEND_FAILED');
     }
   }
 }

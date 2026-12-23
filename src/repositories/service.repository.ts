@@ -5,17 +5,13 @@ import {
 } from '@/dtos/service/service.dto';
 import { TBLocationService } from '@/entities/location/location_service.entity';
 import { TBService } from '@/entities/service.entity';
-import {
-  BadRequestException,
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { IsolationLevel, Transactional } from 'typeorm-transactional';
 import { lockFirstRow } from '@/utils/lock.util';
 import { definedOnly } from '@/utils/object.util';
+import { appError } from '@common/errors/app-error';
 
 const toResponse = (service: TBService): ServiceResponseDto => ({
   id: service.id,
@@ -65,7 +61,7 @@ export class ServiceRepository {
   ): Promise<ServiceResponseDto> {
     const changes = definedOnly(payload);
     if (!Object.keys(changes).length)
-      throw new BadRequestException('Không có thông tin nào để cập nhật');
+      throw appError('SERVICE_NOTHING_TO_UPDATE');
     if (changes.name !== undefined) await lockFirstRow(this.serviceRepository);
     const service = await this.lockService(id);
     // Old data may hold a name twice; keeping one's own name is no rename.
@@ -87,10 +83,7 @@ export class ServiceRepository {
       TBLocationService,
       { where: { serviceId: id } },
     );
-    if (used)
-      throw new ConflictException(
-        'Tiện ích đang được địa điểm sử dụng, không thể xóa. Bạn có thể tắt tiện ích này.',
-      );
+    if (used) throw appError('SERVICE_IN_USE');
     await this.serviceRepository.delete(id);
   }
 
@@ -99,7 +92,7 @@ export class ServiceRepository {
       where: { id },
       lock: { mode: 'pessimistic_write' },
     });
-    if (!service) throw new NotFoundException('Không tìm thấy tiện ích');
+    if (!service) throw appError('SERVICE_NOT_FOUND');
     return service;
   }
 
@@ -112,6 +105,6 @@ export class ServiceRepository {
       })
       .andWhere('service.id <> :exceptId', { exceptId })
       .getExists();
-    if (taken) throw new ConflictException('Tên tiện ích đã tồn tại');
+    if (taken) throw appError('SERVICE_NAME_TAKEN');
   }
 }

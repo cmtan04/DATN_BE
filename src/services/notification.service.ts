@@ -1,9 +1,4 @@
-import {
-  BadRequestException,
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { UserRole } from '@/assets/enum/user.enum';
 import { TokenAudience } from '@/common/decorators/audience.decorator';
 import {
@@ -17,6 +12,7 @@ import {
   NOTIFICATION_PAGE_SIZE,
   NotificationRepository,
 } from '@/repositories/notification.repository';
+import { appError } from '@common/errors/app-error';
 
 @Injectable()
 export class NotificationService {
@@ -54,7 +50,7 @@ export class NotificationService {
       await this.notificationRepository.findById(notificationId);
     this.assertOwnNotification(notification, userId);
     if (notification.audience && notification.audience !== audience)
-      throw new NotFoundException('Notification not found');
+      throw appError('NOTIFICATION_NOT_FOUND');
     if (notification.isRead) {
       return this.notificationRepository.mapResponse(notification);
     }
@@ -78,9 +74,9 @@ export class NotificationService {
     notification: { userId: number } | null,
     userId: number,
   ): asserts notification is { userId: number } {
-    if (!notification) throw new NotFoundException('Notification not found');
+    if (!notification) throw appError('NOTIFICATION_NOT_FOUND');
     if (notification.userId !== userId)
-      throw new ForbiddenException('Cannot update this notification');
+      throw appError('NOTIFICATION_NOT_YOURS');
   }
 
   public async registerDeviceToken(
@@ -92,17 +88,13 @@ export class NotificationService {
     const provider = dto.provider ?? 'legacy';
     if (provider === 'fcm') {
       if (dto.platform === 'web') {
-        throw new BadRequestException(
-          'FCM registration requires a mobile platform',
-        );
+        throw appError('NOTIFICATION_PUSH_MOBILE_ONLY');
       }
       if (
         audience !== 'client' ||
         ![UserRole.USER, UserRole.OWNER].includes(role)
       ) {
-        throw new ForbiddenException(
-          'FCM registration requires a client session',
-        );
+        throw appError('NOTIFICATION_PUSH_CLIENT_ONLY');
       }
     }
     return this.notificationRepository.upsertDeviceToken({

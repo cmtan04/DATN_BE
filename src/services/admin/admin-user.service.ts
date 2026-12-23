@@ -1,9 +1,5 @@
 import { ANY_CASE, contains } from '@/utils/search.util';
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Repository } from 'typeorm';
@@ -17,6 +13,7 @@ import {
   AdminUserListQueryDto,
   UpdateUserStatusRequestDto,
 } from '@/dtos/admin/user.dto';
+import { appError } from '@common/errors/app-error';
 
 interface RawAdminUserRow {
   id: number;
@@ -123,9 +120,7 @@ export class AdminUserService {
     payload: UpdateUserStatusRequestDto,
   ) {
     if (adminId === targetUserId) {
-      throw new BadRequestException(
-        'Khong the tu khoa hoac thay doi trang thai tai khoan cua chinh minh',
-      );
+      throw appError('USER_CANNOT_CHANGE_SELF');
     }
 
     const user = await this.userRepo.findOne({
@@ -133,7 +128,7 @@ export class AdminUserService {
       lock: { mode: 'pessimistic_write' },
     });
     if (!user) {
-      throw new NotFoundException('User not found');
+      throw appError('USER_NOT_FOUND');
     }
 
     user.status = payload.status;

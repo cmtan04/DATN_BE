@@ -1,4 +1,3 @@
-import { BadRequestException } from '@nestjs/common';
 import { BookingType } from '@/assets/enum/payment.enum';
 import {
   formatDateString,
@@ -6,6 +5,7 @@ import {
   toVnDateString,
   vnMidnight,
 } from './date.util';
+import { appError } from '@common/errors/app-error';
 
 const DAY_MS = 86_400_000;
 const MAX_DAYS = 366;
@@ -33,8 +33,7 @@ export function resolveReportPeriod(
     fromDate = toVnDateString(now).slice(0, 8) + '01';
     toDate = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
   }
-  if (!fromDate || !toDate)
-    throw new BadRequestException('Vui lòng chọn cả ngày bắt đầu và kết thúc');
+  if (!fromDate || !toDate) throw appError('REPORT_DATES_REQUIRED');
 
   const start = vnMidnight(fromDate);
   const last = vnMidnight(toDate);
@@ -44,12 +43,11 @@ export function resolveReportPeriod(
     toVnDateString(start) !== fromDate ||
     toVnDateString(last) !== toDate
   )
-    throw new BadRequestException('Ngày không hợp lệ');
+    throw appError('REPORT_DATE_INVALID');
   const count = Math.round((last.getTime() - start.getTime()) / DAY_MS) + 1;
-  if (count < 1)
-    throw new BadRequestException('Ngày kết thúc phải từ ngày bắt đầu trở đi');
+  if (count < 1) throw appError('REPORT_DATES_ORDER');
   if (count > MAX_DAYS)
-    throw new BadRequestException(`Kỳ báo cáo tối đa ${MAX_DAYS} ngày`);
+    throw appError('REPORT_PERIOD_TOO_LONG', { max: MAX_DAYS });
 
   return {
     fromDate,

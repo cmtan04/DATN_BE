@@ -2,11 +2,7 @@ import { MAX_BUFFER_MINUTES } from '@/common/validators/validators';
 import { ANY_CASE, contains } from '@/utils/search.util';
 import { TBPayment } from '@/entities/payment.entity';
 import { TBRefundRequest } from '@/entities/refund_request.entity';
-import {
-  Injectable,
-  BadRequestException,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import {
   Repository,
   LessThan,
@@ -35,6 +31,7 @@ import {
 } from '@/utils/date.util';
 import { FindOptionsWhere } from 'typeorm';
 import { isOwnerInactive } from '@/utils/owner.util';
+import { appError } from '@common/errors/app-error';
 
 @Injectable()
 export class BookingRepository {
@@ -288,7 +285,7 @@ export class BookingRepository {
       .execute();
 
     if (updateResult.affected !== dateStrings.length) {
-      throw new BadRequestException('Phòng đã hết trong khoảng thời gian này.');
+      throw appError('BOOKING_SOLD_OUT');
     }
   }
 
@@ -373,7 +370,7 @@ export class BookingRepository {
         select: { quantity: true, bufferMinutes: true },
       });
       if (!found) {
-        throw new NotFoundException('Location not exist');
+        throw appError('LOCATION_NOT_FOUND');
       }
       location = found;
     }
@@ -454,7 +451,7 @@ export class BookingRepository {
   async findBooking(where: FindOptionsWhere<TBBooking>): Promise<TBBooking> {
     const booking = await this.bookingRepository.findOne({ where });
     if (!booking) {
-      throw new NotFoundException('Booking not found!');
+      throw appError('BOOKING_NOT_FOUND');
     }
     return booking;
   }

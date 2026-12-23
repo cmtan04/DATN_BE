@@ -1,15 +1,11 @@
-import {
-  BadRequestException,
-  Injectable,
-  HttpException,
-  HttpStatus,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { CreateUploadSignatureRequestDto } from '@/dtos/upload.dto';
 import cloudinary, {
   configureCloudinary,
 } from '@common/cloudinary/cloudinary.config';
 import { FileUpload } from '@/assets/interface/cloudinay.interface';
 import { UploadApiOptions, UploadApiResponse } from 'cloudinary';
+import { appError } from '@common/errors/app-error';
 
 export type CloudinaryResourceType = 'image' | 'video';
 export type CloudinaryUploadPurpose = 'general' | 'location';
@@ -84,10 +80,7 @@ export class CloudinaryService {
       }
       return result.secure_url;
     } catch (error) {
-      throw new HttpException(
-        error instanceof Error ? error.message : 'Upload Failed!',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
+      throw appError('UPLOAD_FAILED', undefined, { cause: error });
     }
   }
 
@@ -95,10 +88,7 @@ export class CloudinaryService {
     try {
       await cloudinary.uploader.destroy(publicId, { resource_type: 'auto' });
     } catch (error) {
-      throw new HttpException(
-        error instanceof Error ? error.message : 'Delete Failed!',
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
+      throw appError('UPLOAD_DELETE_FAILED', undefined, { cause: error });
     }
   }
 
@@ -140,25 +130,16 @@ export class CloudinaryService {
 
   public async uploadImage(file: FileUpload): Promise<string> {
     if (!file) {
-      throw new HttpException(
-        'Image file is required.',
-        HttpStatus.BAD_REQUEST,
-      );
+      throw appError('UPLOAD_IMAGE_REQUIRED');
     }
 
     if (!file.mimetype.startsWith('image/')) {
-      throw new HttpException(
-        'Unsupported file type. Only image files are allowed.',
-        HttpStatus.BAD_REQUEST,
-      );
+      throw appError('UPLOAD_IMAGE_TYPE');
     }
 
     // 2. Giới hạn 10MB
     if (file.size > MAX_IMAGE_SIZE) {
-      throw new HttpException(
-        'File size exceeds the limit of 10MB.',
-        HttpStatus.BAD_REQUEST,
-      );
+      throw appError('UPLOAD_IMAGE_TOO_LARGE');
     }
 
     // 3. Gọi hàm Core để thực hiện upload
@@ -169,25 +150,16 @@ export class CloudinaryService {
   }
   public async uploadVideo(file: FileUpload): Promise<string> {
     if (!file) {
-      throw new HttpException(
-        'Video file is required.',
-        HttpStatus.BAD_REQUEST,
-      );
+      throw appError('UPLOAD_VIDEO_REQUIRED');
     }
 
     if (!file.mimetype.startsWith('video/')) {
-      throw new HttpException(
-        'Unsupported file type. Only video files are allowed.',
-        HttpStatus.BAD_REQUEST,
-      );
+      throw appError('UPLOAD_VIDEO_TYPE');
     }
 
     // 2. Giới hạn 50MB
     if (file.size > MAX_VIDEO_SIZE) {
-      throw new HttpException(
-        'File size exceeds the limit of 50MB.',
-        HttpStatus.BAD_REQUEST,
-      );
+      throw appError('UPLOAD_VIDEO_TOO_LARGE');
     }
 
     // 3. Gọi hàm Core để thực hiện upload
@@ -203,7 +175,7 @@ export class CloudinaryService {
   ): string {
     if (purpose === 'location') {
       if (resourceType !== 'image') {
-        throw new BadRequestException('Location uploads only support images');
+        throw appError('UPLOAD_LOCATION_IMAGE_ONLY');
       }
 
       return 'locations';
@@ -216,10 +188,9 @@ export class CloudinaryService {
     const value = process.env[name];
 
     if (!value) {
-      throw new HttpException(
-        `${name} is not configured`,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
+      throw appError('COMMON_NOT_CONFIGURED', undefined, {
+        cause: new Error(`${name} is not configured`),
+      });
     }
 
     return value;

@@ -1,8 +1,4 @@
-import {
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { ManagedLocationDetailDto } from '@/dtos/location-unlock.dto';
 import { LocationRepository } from '@/repositories/location.repository';
 import {
@@ -16,6 +12,7 @@ import {
 import { UpdateLocationRequestDto } from '@/dtos/location/updateLocation.dto';
 import { TBLocation } from '@/entities/location/location.entity';
 import { IsolationLevel, Transactional } from 'typeorm-transactional';
+import { appError } from '@common/errors/app-error';
 
 @Injectable()
 export class LocationService {
@@ -38,9 +35,9 @@ export class LocationService {
   ): Promise<ManagedLocationDetailDto> {
     const owner = await this.locationRepository.findOwnerIdByLocationId(id);
     if (owner !== null && owner !== ownerId)
-      throw new ForbiddenException('Địa điểm này không phải của bạn');
+      throw appError('LOCATION_NOT_YOURS');
     const location = await this.locationRepository.getManagedLocationDetail(id);
-    if (!location) throw new NotFoundException('Không tìm thấy địa điểm');
+    if (!location) throw appError('LOCATION_NOT_FOUND');
     return location;
   }
 

@@ -40,13 +40,7 @@ import { TBService } from '@/entities/service.entity';
 import { TBLocationReview } from '@/entities/location/location_review.entity';
 import { TBBooking } from '@/entities/booking.entity';
 import { BookingStatus } from '@/assets/enum/payment.enum';
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   Brackets,
@@ -59,6 +53,7 @@ import {
 } from 'typeorm';
 import { addMinutes, peakRooms, resolveBookingWindow } from '@/utils/date.util';
 import { TBLocationFavourite } from '@/entities/location/location_favourite.entity';
+import { appError } from '@common/errors/app-error';
 
 type RawLocationRow = Omit<
   LocationDto,
@@ -120,10 +115,8 @@ export class LocationRepository {
     const type = await this.dataSource
       .getRepository(TBLocationType)
       .findOne({ where: { id: locationTypeId } });
-    if (!type)
-      throw new BadRequestException('Loai hinh dia diem khong ton tai');
-    if (!type.isActive)
-      throw new BadRequestException('Loại hình địa điểm này đã ngừng sử dụng');
+    if (!type) throw appError('LOCATION_TYPE_UNKNOWN');
+    if (!type.isActive) throw appError('LOCATION_TYPE_INACTIVE');
   }
 
   /**
@@ -141,7 +134,7 @@ export class LocationRepository {
       lock: { mode: 'pessimistic_write' },
     });
     if (services.length !== serviceIds.length)
-      throw new BadRequestException('Mot hoac nhieu tien ich khong ton tai');
+      throw appError('SERVICE_UNKNOWN');
     const disabled = services.filter((s) => !s.isActive).map((s) => s.id);
     if (!disabled.length) return;
     const owned =
@@ -151,8 +144,7 @@ export class LocationRepository {
             locationId,
             serviceId: In(disabled),
           });
-    if (owned !== disabled.length)
-      throw new BadRequestException('Một hoặc nhiều tiện ích đã ngừng sử dụng');
+    if (owned !== disabled.length) throw appError('SERVICE_INACTIVE');
   }
 
   public async locationExists(locationId: number): Promise<boolean> {
@@ -1245,19 +1237,17 @@ export class LocationRepository {
     });
 
     if (!location) {
-      throw new NotFoundException('Khong tim thay dia diem');
+      throw appError('LOCATION_NOT_FOUND');
     }
 
     if (location.ownerId !== ownerId) {
-      throw new ForbiddenException('Ban khong co quyen chinh sua dia diem nay');
+      throw appError('LOCATION_EDIT_FORBIDDEN');
     }
     // Not locked: that would be the reverse order of removing the role.
     await assertIsOwner(this.dataSource.manager, ownerId);
 
     if (payload.isActive === true && location.isLocked) {
-      throw new ForbiddenException(
-        'Dia diem dang bi Admin khoa, khong the bat hoat dong',
-      );
+      throw appError('LOCATION_LOCKED_BY_ADMIN');
     }
 
     if (
@@ -1275,9 +1265,7 @@ export class LocationRepository {
         payload.bufferMinutes ?? Number(location.bufferMinutes ?? 0),
       );
       if (payload.quantity < minimum) {
-        throw new ConflictException(
-          `Không thể giảm số phòng xuống dưới ${minimum} vì đang có ${minimum} phòng được đặt cùng lúc`,
-        );
+        throw appError('LOCATION_ROOMS_BELOW_BOOKED', { minimum });
       }
     }
 
@@ -1405,9 +1393,7 @@ export class LocationRepository {
         Math.abs(Number(current.lat) - next.lat) < 1e-7 &&
         Math.abs(Number(current.lng) - next.lng) < 1e-7;
       if (unmoved) return;
-      throw new BadRequestException(
-        'Vui lòng nhập đủ tỉnh/thành, quận/huyện và quốc gia khi đổi địa chỉ',
-      );
+      throw appError('LOCATION_ADDRESS_INCOMPLETE');
     }
     // Never move another location that happens to share the address row.
     const shared = await this.location.exists({

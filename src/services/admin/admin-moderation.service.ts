@@ -1,11 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { LessThanOrEqual, Not, Repository } from 'typeorm';
 import { IsolationLevel, Transactional } from 'typeorm-transactional';
@@ -53,6 +47,7 @@ import {
   AdminUpdateLocationTypeDto,
   AdminUpdateRefundDto,
 } from '@/dtos/admin/moderation.dto';
+import { appError } from '@common/errors/app-error';
 
 @Injectable()
 export class AdminModerationService {
@@ -83,10 +78,10 @@ export class AdminModerationService {
   ) {
     const location = await this.unlockRequests.lockLocation(locationId);
     if (!location) {
-      throw new NotFoundException('Khong tim thay dia diem');
+      throw appError('LOCATION_NOT_FOUND');
     }
     if (dto.isLocked && !dto.lockReason?.trim()) {
-      throw new BadRequestException('Vui long nhap ly do khoa dia diem');
+      throw appError('LOCATION_LOCK_REASON_REQUIRED');
     }
 
     const wasLocked = location.isLocked;
@@ -140,7 +135,7 @@ export class AdminModerationService {
       where: { code: dto.code },
     });
     if (existing) {
-      throw new ConflictException('Ma loai hinh dia diem da ton tai');
+      throw appError('LOCATION_TYPE_CODE_TAKEN');
     }
     return await this.locationTypeRepo.save(
       this.locationTypeRepo.create({
@@ -157,14 +152,14 @@ export class AdminModerationService {
     await lockFirstRow(this.locationTypeRepo);
     const entity = await this.locationTypeRepo.findOne({ where: { id } });
     if (!entity) {
-      throw new NotFoundException('Khong tim thay loai hinh dia diem');
+      throw appError('LOCATION_TYPE_NOT_FOUND');
     }
     if (dto.code && dto.code !== entity.code) {
       const dup = await this.locationTypeRepo.findOne({
         where: { code: dto.code },
       });
       if (dup) {
-        throw new ConflictException('Ma loai hinh dia diem da ton tai');
+        throw appError('LOCATION_TYPE_CODE_TAKEN');
       }
     }
     Object.assign(entity, definedOnly(dto));
@@ -174,15 +169,13 @@ export class AdminModerationService {
   public async deleteLocationType(id: number) {
     const entity = await this.locationTypeRepo.findOne({ where: { id } });
     if (!entity) {
-      throw new NotFoundException('Khong tim thay loai hinh dia diem');
+      throw appError('LOCATION_TYPE_NOT_FOUND');
     }
     const usedCount = await this.locationRepo.count({
       where: { locationTypeId: id },
     });
     if (usedCount > 0) {
-      throw new ConflictException(
-        'Khong the xoa loai hinh dang duoc su dung boi dia diem',
-      );
+      throw appError('LOCATION_TYPE_IN_USE');
     }
     await this.locationTypeRepo.softDelete(id);
     return { deleted: true, id };
@@ -241,7 +234,7 @@ export class AdminModerationService {
       where: { id: reportId },
     });
     if (!report) {
-      throw new NotFoundException('Khong tim thay bao cao danh gia');
+      throw appError('REVIEW_REPORT_NOT_FOUND');
     }
 
     report.status = dto.status as ReviewReportStatus;
@@ -399,7 +392,7 @@ export class AdminModerationService {
       lock: { mode: 'pessimistic_write' },
     });
     if (!refund) {
-      throw new NotFoundException('Khong tim thay yeu cau hoan tien');
+      throw appError('REFUND_NOT_FOUND');
     }
     return refund;
   }
@@ -412,21 +405,16 @@ export class AdminModerationService {
   ) {
     const refund = await this.lockRefund(refundId);
     if (dto.status === 'COMPLETED') {
-      if (!dto.transferReference)
-        throw new BadRequestException('Vui lòng nhập mã giao dịch');
+      if (!dto.transferReference) throw appError('REFUND_REFERENCE_REQUIRED');
       if (refund.status !== RefundStatus.MANUAL)
-        throw new ConflictException(
-          'Hãy nhận chuyển tay yêu cầu này trước khi ghi nhận đã chuyển',
-        );
+        throw appError('REFUND_NOT_CLAIMED');
       await this.assertHolder(refund, adminId);
       if (
         await this.refundRepo.exists({
           where: { transferReference: dto.transferReference },
         })
       )
-        throw new ConflictException(
-          'Mã giao dịch này đã được dùng cho một khoản khác',
-        );
+        throw appError('TRANSFER_REFERENCE_USED');
       return this.settleRefund(
         refund,
         RefundStatus.COMPLETED,
@@ -441,7 +429,7 @@ export class AdminModerationService {
       RefundStatus.NEEDS_BANK_INFO,
     ]);
     if (!dto.adminNote?.trim()) {
-      throw new BadRequestException('Vui lòng nhập lý do từ chối hoàn tiền');
+      throw appError('REFUND_REJECT_REASON_REQUIRED');
     }
     const payment = await this.paymentRepo.findOne({
       where: { id: refund.paymentId },
@@ -463,9 +451,7 @@ export class AdminModerationService {
         withDeleted: true,
       })
     )
-      throw new ConflictException(
-        'Đơn do quản trị viên hủy hoặc tiền đến sau khi đơn đã đóng nên khách luôn được hoàn cọc',
-      );
+      throw appError('REFUND_CANNOT_REJECT');
     return this.settleRefund(
       refund,
       RefundStatus.REJECTED,
@@ -529,8 +515,7 @@ export class AdminModerationService {
   public async cancelBankUpdate(id: number) {
     const refund = await this.lockRefund(id);
     this.assertStatus(refund, [RefundStatus.NEEDS_BANK_INFO]);
-    if (refund.accountNumber === '')
-      throw new ConflictException('Khách chưa khai báo tài khoản nhận tiền');
+    if (refund.accountNumber === '') throw appError('REFUND_NO_BANK_ACCOUNT');
     refund.status = RefundStatus.FAILED;
     refund.adminNote = null;
     await this.refundRepo.save(refund);
@@ -576,16 +561,12 @@ export class AdminModerationService {
 
   private assertStatus(refund: TBRefundRequest, allowed: RefundStatus[]) {
     if (!allowed.includes(refund.status))
-      throw new ConflictException(
-        'Trạng thái hiện tại của yêu cầu hoàn tiền không cho phép thao tác này',
-      );
+      throw appError('REFUND_STATE_CONFLICT');
   }
 
   private async assertHolder(refund: TBRefundRequest, adminId: number) {
     if (!(await mayActFor(this.refundRepo.manager, refund.manualBy, adminId)))
-      throw new ForbiddenException(
-        'Yêu cầu này đang được quản trị viên khác chuyển tay',
-      );
+      throw appError('REFUND_CLAIMED_BY_OTHER');
   }
 
   private async settleRefund(

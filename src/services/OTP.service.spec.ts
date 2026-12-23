@@ -1,9 +1,12 @@
 import {
   BadRequestException,
   ConflictException,
+  Logger,
   HttpStatus,
   NotFoundException,
 } from '@nestjs/common';
+import { QueryFailedError } from 'typeorm';
+import { inspect } from 'util';
 import { OtpService } from './OTP.service';
 import { AuthRepository } from '@/repositories/auth.repository';
 import { OtpRepository } from '@/repositories/otp.repository';
@@ -51,6 +54,25 @@ describe('OtpService', () => {
     } as unknown as jest.Mocked<OwnerApplicationRepository>;
 
     service = new OtpService(otpRepo, mailService, authRepo, ownerAppRepo);
+  });
+
+  it('logs a failed query without the code it was saving', async () => {
+    const log = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    authRepo.findByEmail.mockResolvedValue(null);
+    otpRepo.saveNewOtp.mockRejectedValue(
+      new QueryFailedError(
+        'INSERT INTO otp VALUES (?)',
+        ['private-otp'],
+        new Error('Lock wait timeout'),
+      ),
+    );
+    await expect(
+      service.sendOtp('a@test.com', OtpPurpose.REG),
+    ).rejects.toMatchObject({ status: 500 });
+    const logged = inspect(log.mock.calls, { depth: 9 });
+    log.mockRestore();
+    expect(logged).toContain('Lock wait timeout');
+    expect(logged).not.toContain('private-otp');
   });
 
   it('throws NotFoundException on RESET when email is not registered without sending mail', async () => {

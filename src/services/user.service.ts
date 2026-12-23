@@ -1,9 +1,4 @@
-import {
-  BadRequestException,
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Transactional } from 'typeorm-transactional';
 import { UpdateCurrentUserRequestDto, User } from '@/dtos/user/user.dto';
@@ -18,6 +13,7 @@ import { AuthService } from './auth.service';
 import { ChangePasswordDto } from '@/dtos/auth/changePassword.dto';
 
 import { NotificationWriter } from '@/services/notification-writer.service';
+import { appError } from '@common/errors/app-error';
 
 @Injectable()
 export class UserService {
@@ -55,14 +51,14 @@ export class UserService {
       user.ownerRequestStatus ?? Number(OwnerRequestStatus.NONE);
 
     if (user.userRole === Number(UserRole.ADMIN)) {
-      throw new BadRequestException('Admin cannot apply to become owner');
+      throw appError('OWNER_ADMIN_CANNOT_APPLY');
     }
 
     if (
       user.userRole === Number(UserRole.OWNER) ||
       ownerRequestStatus === Number(OwnerRequestStatus.APPROVED)
     ) {
-      throw new ConflictException('Account is already an approved owner');
+      throw appError('OWNER_ALREADY_APPROVED');
     }
 
     const existingActive =
@@ -71,9 +67,7 @@ export class UserService {
       existingActive ||
       ownerRequestStatus === Number(OwnerRequestStatus.PENDING)
     ) {
-      throw new ConflictException(
-        'An active owner application is already pending or approved',
-      );
+      throw appError('OWNER_APPLICATION_ACTIVE');
     }
 
     const application = await this.persistOwnerRequest(user.id, payload);
@@ -90,15 +84,13 @@ export class UserService {
   @Transactional()
   private async persistOwnerRequest(userId: number, payload: OwnerRequestDto) {
     const user = await this.userRepository.lockOwnerRequestUser(userId);
-    if (!user) throw new NotFoundException('User not found');
+    if (!user) throw appError('USER_NOT_FOUND');
     if (
       user.userRole !== Number(UserRole.USER) ||
       user.ownerRequestStatus === Number(OwnerRequestStatus.PENDING) ||
       user.ownerRequestStatus === Number(OwnerRequestStatus.APPROVED)
     ) {
-      throw new ConflictException(
-        'An active owner application is already pending or approved',
-      );
+      throw appError('OWNER_APPLICATION_ACTIVE');
     }
 
     const application = await this.ownerApplicationRepository.createAndSave({
@@ -121,7 +113,7 @@ export class UserService {
   private async getUserAndProfile(userId: number) {
     const user = await this.userRepository.findById(userId);
     if (!user) {
-      throw new NotFoundException('User not found');
+      throw appError('USER_NOT_FOUND');
     }
 
     const profile = user.userProfileId
@@ -129,7 +121,7 @@ export class UserService {
       : null;
 
     if (!profile) {
-      throw new NotFoundException('User profile not found');
+      throw appError('USER_PROFILE_NOT_FOUND');
     }
 
     return { user, profile };
@@ -153,7 +145,7 @@ export class UserService {
     }
 
     if (Object.keys(updateData).length === 0) {
-      throw new BadRequestException('Missing profile update information');
+      throw appError('USER_NOTHING_TO_UPDATE');
     }
 
     return updateData;

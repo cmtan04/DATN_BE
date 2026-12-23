@@ -1,4 +1,5 @@
-import { BadGatewayException } from '@nestjs/common';
+import { BadGatewayException, Logger } from '@nestjs/common';
+import { appError } from '@common/errors/app-error';
 import { ConfigService } from '@nestjs/config';
 import { HoldSlotCacheService } from './hold-slot-cache.service';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -515,6 +516,22 @@ describe('UC-02 booking transitions', () => {
       status: 400,
     });
     expect(payments.findPaymentByOrderCode).not.toHaveBeenCalled();
+  });
+
+  it('logs the database code behind a failed payment update', async () => {
+    const log = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    payos.verifyWebhook.mockRejectedValue(
+      appError('PAYMENT_UPDATE_FAILED', undefined, {
+        cause: Object.assign(new Error('x'), { code: 'ER_LOCK_WAIT_TIMEOUT' }),
+      }),
+    );
+    await expect(service.handleWebhook(webhook)).rejects.toMatchObject({
+      status: 400,
+    });
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining('ER_LOCK_WAIT_TIMEOUT'),
+    );
+    log.mockRestore();
   });
 
   it('allows only one transition across twenty concurrent duplicate events', async () => {

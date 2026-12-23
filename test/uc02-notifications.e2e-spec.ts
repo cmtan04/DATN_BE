@@ -384,7 +384,7 @@ describe('UC-02 Notifications HTTP', () => {
     events.emit('session.revoked', { userId: 1, jti });
     const first = firstValueFrom(stream);
     events.emit('notification.1', item(8, 1));
-    await expect(first).rejects.toThrow('Token has been revoked');
+    await expect(first).rejects.toThrow('hết hiệu lực');
   });
 
   it('rejects expired credentials and closes a stream at its expiration', async () => {
