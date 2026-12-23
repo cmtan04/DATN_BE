@@ -31,4 +31,4 @@
 
 ## Notes
 
-- A-01 và A-02 trong Decision log cần duyệt ở Gate 2.
+- A-01 và A-02 trong Decision log đã được duyệt ở Gate 2.

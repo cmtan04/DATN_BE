@@ -110,6 +110,7 @@ Khớp SRS và chi trả phí hủy ngày 2026-12-22 cho UC-04.3, 05.2, 05.3, 07
 - `GET /notifications/stream/:userId` kiểm tra JWT, vai trò, audience và blacklist. Stream đóng khi phiên bị thu hồi hoặc hết hạn. Client gọi lại GET để bù thông báo bị lỡ.
 
 ### `UC-02.4`: Đăng ký thiết bị nhận thông báo (FCM Device Token)
+- **Cập nhật 2026-12-23** (`016-push-content-target`): thông báo đẩy có nội dung thật và mang `bookingCode` hoặc `locationId` để ứng dụng mở đúng màn.
 - **Status**: `[PASS]` backend
 - `POST /notifications/device-token` duy trì contract cũ và hỗ trợ đăng ký FCM cho Android/iOS. Gửi qua adapter được kiểm thử mô phỏng, gồm vô hiệu hóa an toàn token lỗi. Xác nhận nhận push trên thiết bị thật thuộc đợt mobile.
 

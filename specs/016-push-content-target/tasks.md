@@ -41,8 +41,8 @@
 
 ## Phase 5: Polish
 
-- [ ] T012 Chạy toàn bộ [quickstart.md](quickstart.md) và mọi bộ live có từ trước (SC-003); `uc01-live-db` trỏ tới server và schema tạm đã chạy migration, không dùng schema chính
-- [ ] T013 Cập nhật `docs/task.md`, `docs/usecase-audit.md`: trường mới, migration cần chạy trước khi phát hành, việc cho `mobile-app`; ghi chú trong `specs/002-uc02-notification-management/contracts/notifications-api.md` rằng quy định câu chung được 016 thay
+- [X] T012 Chạy toàn bộ [quickstart.md](quickstart.md) và mọi bộ live có từ trước (SC-003); `uc01-live-db` trỏ tới server và schema tạm đã chạy migration, không dùng schema chính
+- [X] T013 Cập nhật `docs/task.md`, `docs/usecase-audit.md`: trường mới, migration cần chạy trước khi phát hành, việc cho `mobile-app`; ghi chú trong `specs/002-uc02-notification-management/contracts/notifications-api.md` rằng quy định câu chung được 016 thay
 
 ## Dependencies
 
