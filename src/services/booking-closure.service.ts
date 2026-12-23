@@ -135,6 +135,8 @@ export class BookingClosureService {
               eventKey: `booking:${booking.id}:no-show-decided`,
               title: 'Đã có kết luận về đơn đặt phòng',
               message: `Quản trị viên kết luận ${verdict} với đơn ${booking.bookingCode}. Lý do: ${note}`,
+              bookingCode:
+                userId === booking.userId ? booking.bookingCode : null,
             },
           ],
           userId,
@@ -226,6 +228,7 @@ export class BookingClosureService {
           eventKey: `booking:${booking.id}:no-show`,
           title,
           message,
+          bookingCode: booking.bookingCode,
         },
       ],
       booking.userId,

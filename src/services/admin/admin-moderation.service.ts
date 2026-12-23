@@ -616,14 +616,19 @@ export class AdminModerationService {
   }
 
   private async tellGuest(
-    { userId }: TBRefundRequest,
+    { userId, bookingId }: TBRefundRequest,
     type: NotificationType,
     eventKey: string,
     title: string,
     message: string,
   ): Promise<void> {
+    const booking = await this.refundRepo.manager.findOne(TBBooking, {
+      select: { id: true, bookingCode: true },
+      where: { id: bookingId },
+    });
+    const bookingCode = booking?.bookingCode ?? null;
     await this.notifications.stage(
-      [{ userId, type, eventKey, title, message }],
+      [{ userId, type, eventKey, title, message, bookingCode }],
       userId,
     );
     this.emails.stage({

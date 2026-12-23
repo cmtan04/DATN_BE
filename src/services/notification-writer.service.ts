@@ -5,6 +5,7 @@ import { runOnTransactionCommit } from 'typeorm-transactional';
 import { NotificationType } from '@/assets/enum/notification.enum';
 import { UserRole, UserStatus } from '@/assets/enum/user.enum';
 import { NotificationResponseDto } from '@/dtos/notification.dto';
+import { TBBooking } from '@/entities/booking.entity';
 import { TBLocation } from '@/entities/location/location.entity';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
 import {
@@ -92,7 +93,7 @@ export class NotificationWriter {
       | NotificationType.BOOKING_CREATED
       | NotificationType.BOOKING_CANCELLED
       | NotificationType.HOLD_EXPIRED,
-    booking: { id: number; userId: number; locationId: number },
+    booking: Pick<TBBooking, 'id' | 'userId' | 'locationId' | 'bookingCode'>,
     manager: EntityManager = this.dataSource.manager,
     refundRequested = false,
   ): Promise<CreateNotificationData[]> {
@@ -117,7 +118,16 @@ export class NotificationWriter {
     };
     const [transition, title, message] = labels[type];
     const eventKey = 'booking:' + booking.id + ':' + transition;
-    const items = [{ userId: booking.userId, type, eventKey, title, message }];
+    const items: CreateNotificationData[] = [
+      {
+        userId: booking.userId,
+        type,
+        eventKey,
+        title,
+        message,
+        bookingCode: booking.bookingCode,
+      },
+    ];
     const location = await manager.findOne(TBLocation, {
       select: { ownerId: true },
       where: { id: booking.locationId },

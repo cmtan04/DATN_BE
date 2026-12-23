@@ -11,10 +11,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PaymentStatus, RefundStatus } from '@/assets/enum/payment.enum';
+import { TBBooking } from '@/entities/booking.entity';
 import { AdminModerationService } from './admin-moderation.service';
 
 describe('AdminModerationService refunds', () => {
-  const manager = { exists: jest.fn() };
+  const manager = { exists: jest.fn(), findOne: jest.fn() };
   const refunds = {
     findOne: jest.fn(),
     save: jest.fn(),
@@ -47,6 +48,7 @@ describe('AdminModerationService refunds', () => {
       id: 3,
       userId: 8,
       paymentId: 7,
+      bookingId: 5,
       refundAmount: 100,
       needsReview: false,
       status,
@@ -276,6 +278,22 @@ describe('AdminModerationService refunds', () => {
     });
     expect(new Set(keys).size).toBe(2);
     expect(emails.stage).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['ABC123', { bookingCode: 'ABC123' }],
+    [null, null], // the booking can no longer be read
+  ])('leads the guest to booking %s', async (bookingCode, booking) => {
+    manager.findOne.mockResolvedValue(booking);
+    await service.requestBankUpdate(3, 'Sai số');
+    expect(manager.findOne).toHaveBeenCalledWith(
+      TBBooking,
+      expect.objectContaining({ where: { id: 5 } }),
+    );
+    expect(notifications.stage).toHaveBeenCalledWith(
+      [expect.objectContaining({ userId: 8, bookingCode })],
+      8,
+    );
   });
 
   it('rejects missing and already processed requests', async () => {

@@ -165,6 +165,7 @@ describe('UC-02 booking transitions', () => {
           type: NotificationType.PAYMENT_SUCCEEDED,
           userId: booking.userId,
           eventKey: 'payment:7:succeeded',
+          bookingCode: 'TEST-BOOKING',
         }),
       ],
       booking.userId,
@@ -229,6 +230,7 @@ describe('UC-02 booking transitions', () => {
         expect.objectContaining({
           userId: booking.userId,
           type: NotificationType.REFUND_BANK_INFO_REQUIRED,
+          bookingCode: 'TEST-BOOKING',
         }),
       ],
       booking.userId,
