@@ -35,7 +35,7 @@
 
 **Independent Test**: Kịch bản 6 trong [quickstart.md](quickstart.md).
 
-- [ ] T011 [P] [US2] Viết ca unit cho `refundCheckInAt` trong `src/utils/refund.util.spec.ts` (theo giờ, theo đêm, theo đêm có `startTime` lệch), rồi tách hàm trong `src/utils/refund.util.ts`; `calculateRefundPercentage` không đổi kết quả
+- [ ] T011 [P] [US2] Viết ca unit cho `refundCheckInAt` trong `src/utils/refund.util.spec.ts` (theo giờ, theo đêm, theo đêm có `startTime` lệch), rồi tách hàm trong `src/utils/refund.util.ts`; `calculateRefundPercentage` giữ nguyên chữ ký và kết quả: có `startTime` thì coi là đơn theo giờ, không có thì theo đêm
 - [ ] T012 [US2] Viết ca live trong `test/uc14-ui-gaps-live-db.e2e-spec.ts`: tìm theo từng trường của FR-009, ký tự `%` và `_`, kết hợp trạng thái, sắp hai chiều qua nhiều trang có số tiền bằng nhau, `cancelledAt` trống, tham số sai
 - [ ] T013 [US2] Thêm tham số vào `src/dtos/admin/moderation.dto.ts` và sửa `getRefunds` trong `src/services/admin/admin-moderation.service.ts` theo R6
 
