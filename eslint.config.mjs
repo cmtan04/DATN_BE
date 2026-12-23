@@ -43,6 +43,19 @@ export default tseslint.config(
     },
   },
   {
+    files: ['src/**/*.ts'],
+    ignores: ['src/**/*.spec.ts', 'src/common/errors/**'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'NewExpression[callee.name=/Exception$/]',
+          message: 'Dùng appError() với mã trong error-catalog.ts',
+        },
+      ],
+    },
+  },
+  {
     files: ['src/**/*.spec.ts', 'test/**/*.ts'],
     rules: {
       // Jest assertions pass unbound mocks and use dynamically shaped fixtures.
