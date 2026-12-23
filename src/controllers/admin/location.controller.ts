@@ -24,6 +24,7 @@ export class LocationController {
   @Get(':id')
   @ApiOperation({ summary: 'Any location, also when closed' })
   @ApiResponse({ status: 200, type: ManagedLocationDetailDto })
+  @ApiResponse({ status: 404, description: 'Not found' })
   public async getLocation(
     @Param('id', ParseIntPipe) id: number,
   ): Promise<ManagedLocationDetailDto> {

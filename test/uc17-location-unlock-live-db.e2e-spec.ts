@@ -653,6 +653,36 @@ describeLive('018 unlock requests of locked locations (live MySQL)', () => {
       }
     });
 
+    it('makes every writer wait for the location', async () => {
+      const asked = await seedLocked('UC17 Held Ask');
+      const refused = await seedLocked('UC17 Held Reject');
+      const opened = await seedLocked('UC17 Held Unlock');
+      const { id } = await sent(refused);
+      await conn.query('START TRANSACTION');
+      let writers: Promise<number>[] = [];
+      const finished: number[] = [];
+      try {
+        await conn.query(
+          'SELECT id FROM tb_location WHERE id IN (?) FOR UPDATE',
+          [[asked, refused, opened]],
+        );
+        writers = [
+          send(asked),
+          reject(id, 'Chưa'),
+          setLocked(opened, false),
+        ].map(async (pending) => {
+          const { status } = await pending;
+          finished.push(status);
+          return status;
+        });
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        expect(finished).toEqual([]);
+      } finally {
+        await conn.query('COMMIT');
+      }
+      expect(await Promise.all(writers)).toEqual([201, 200, 200]);
+    });
+
     it('records one decision when two admins disagree', async () => {
       for (let round = 0; round < 5; round++) {
         const place = await seedLocked(`UC17 Two Admins ${round}`);
