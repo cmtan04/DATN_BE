@@ -85,8 +85,8 @@ export class AdminUserService {
         'up.phoneNumber AS phoneNumber',
         'up.avatarUrl AS avatarUrl',
       ])
-      .orderBy('u.createdAt', 'DESC')
-      .addOrderBy('u.id', 'DESC')
+      .orderBy('u.createdAt', query.sortOrder ?? 'DESC')
+      .addOrderBy('u.id', query.sortOrder ?? 'DESC')
       .offset((page - 1) * limit)
       .limit(limit)
       .getRawMany<RawAdminUserRow>();
