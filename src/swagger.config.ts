@@ -1,5 +1,6 @@
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { DocumentBuilder, getSchemaPath, SwaggerModule } from '@nestjs/swagger';
 import { INestApplication } from '@nestjs/common';
+import { ErrorResponseDto } from './common/errors/error-response.dto';
 
 export function setupSwagger(app: INestApplication) {
   const config = new DocumentBuilder()
@@ -18,9 +19,20 @@ export function setupSwagger(app: INestApplication) {
       'JWT-auth',
     )
     .addSecurityRequirements('JWT-auth')
+    .addGlobalResponse({
+      status: 'default',
+      description: 'Any error',
+      content: {
+        'application/json': {
+          schema: { $ref: getSchemaPath(ErrorResponseDto) },
+        },
+      },
+    })
     .build();
 
-  const document = SwaggerModule.createDocument(app, config);
+  const document = SwaggerModule.createDocument(app, config, {
+    extraModels: [ErrorResponseDto],
+  });
   SwaggerModule.setup('api', app, document, {
     swaggerOptions: {
       persistAuthorization: true,
