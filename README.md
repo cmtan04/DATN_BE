@@ -353,7 +353,10 @@ npm run seed:run
 > [!TIP]
 > If you ever need to reset seed data, run `npm run seed:undo`. It empties the user and location tables.
 >
-> Both seed commands refuse to run unless `DB_HOST` is this machine. Set `SEED_ALLOW_REMOTE=true` to override.
+> For charts with data, add demo bookings around today. Run it again to refresh them, or with `--undo` to remove only them:
+> `npx ts-node -r tsconfig-paths/register src/seed/demo.ts [--undo]`
+>
+> All seed commands refuse to run unless `DB_HOST` is this machine. Set `SEED_ALLOW_REMOTE=true` to override.
 
 ---
 
