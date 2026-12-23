@@ -1,10 +1,11 @@
 import { TBUserDefault } from '@/entities/user/user_default.entity';
 import { TBUserProfile } from '@/entities/user/user_profile.entity';
-import { ConflictException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Transactional } from 'typeorm-transactional';
 import { isDuplicateKey } from '@/utils/db-error.util';
+import { appError } from '@common/errors/app-error';
 
 @Injectable()
 export class AuthRepository {
@@ -43,7 +44,7 @@ export class AuthRepository {
       return await this.user.save(user);
     } catch (error) {
       if (!isDuplicateKey(error)) throw error;
-      throw new ConflictException('Email already exists');
+      throw appError('AUTH_EMAIL_TAKEN');
     }
   }
 

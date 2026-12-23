@@ -1,6 +1,7 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { BookingType } from '@/assets/enum/payment.enum';
 import { calculateDurationHours, getDateRange } from '@/utils/date.util';
+import { appError } from '@common/errors/app-error';
 
 @Injectable()
 export class PaymentPricingService {
@@ -22,12 +23,10 @@ export class PaymentPricingService {
     if (bookingType === BookingType.HOURLY) {
       const unitPrice = Number(options?.hourlyPrice);
       if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
-        throw new BadRequestException('Location hourlyPrice is invalid');
+        throw appError('BOOKING_HOURLY_PRICE_INVALID');
       }
       if (!options?.startTime || !options?.endTime) {
-        throw new BadRequestException(
-          'Khoảng thời gian đặt phòng theo giờ không hợp lệ',
-        );
+        throw appError('BOOKING_HOURS_INVALID');
       }
       const hours = Math.ceil(
         calculateDurationHours(
@@ -36,21 +35,19 @@ export class PaymentPricingService {
         ),
       );
       if (!Number.isFinite(hours) || hours <= 0) {
-        throw new BadRequestException(
-          'Khoảng thời gian đặt phòng theo giờ không hợp lệ',
-        );
+        throw appError('BOOKING_HOURS_INVALID');
       }
       return unitPrice * hours * roomNumber * 0.15;
     }
 
     const numPrice = Number(options?.nightlyPrice ?? price);
     if (!Number.isFinite(numPrice) || numPrice <= 0) {
-      throw new BadRequestException('Location price is invalid');
+      throw appError('BOOKING_NIGHTLY_PRICE_INVALID');
     }
 
     const date = getDateRange(startDate, endDate);
     if (date.length <= 0) {
-      throw new BadRequestException('Khoảng thời gian đặt phòng không hợp lệ');
+      throw appError('BOOKING_DATES_INVALID');
     }
 
     return numPrice * date.length * roomNumber * 0.15;

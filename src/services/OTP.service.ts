@@ -1,13 +1,4 @@
-import {
-  BadRequestException,
-  ConflictException,
-  HttpException,
-  HttpStatus,
-  Injectable,
-  InternalServerErrorException,
-  Logger,
-  NotFoundException,
-} from '@nestjs/common';
+import { HttpException, Injectable, Logger } from '@nestjs/common';
 import 'dotenv/config';
 import * as crypto from 'node:crypto';
 import {
@@ -20,6 +11,8 @@ import { AuthRepository } from '@/repositories/auth.repository';
 import { OtpRepository } from '@/repositories/otp.repository';
 import { OwnerApplicationRepository } from '@/repositories/owner-application.repository';
 import { MailService } from '@/services/mail.service';
+import { appError } from '@common/errors/app-error';
+import { logSafe } from '@common/errors/log-safe';
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const OTP_SEND_WINDOW_MS = 60 * 60 * 1000;
@@ -64,11 +57,7 @@ export class OtpService {
         purpose,
         new Date(Date.now() - OTP_SEND_WINDOW_MS + OTP_TTL_MS),
       );
-    const tooMany = () =>
-      new HttpException(
-        'Bạn đã yêu cầu quá nhiều mã OTP. Vui lòng thử lại sau 1 giờ.',
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
+    const tooMany = () => appError('OTP_TOO_MANY_REQUESTS');
     if ((await countRecent()) >= MAX_OTPS_PER_WINDOW) throw tooMany();
     await this.otpRepository.invalidateActiveOtps(email, purpose);
     const otpCode = crypto.randomInt(100000, 1000000).toString();
@@ -89,7 +78,7 @@ export class OtpService {
 
   private async useOnce(id: number): Promise<void> {
     if (!(await this.otpRepository.markOtpUsed(id))) {
-      throw new BadRequestException('Mã OTP đã được sử dụng!');
+      throw appError('OTP_ALREADY_USED');
     }
   }
 
@@ -100,17 +89,13 @@ export class OtpService {
   ): Promise<void> {
     const validOtp = await this.otpRepository.findValidOtp(email, purpose);
     if (!validOtp || !validOtp.otp) {
-      throw new NotFoundException(
-        'Không tìm thấy OTP hợp lệ cho email này hoặc đã hết hạn!',
-      );
+      throw appError('OTP_NOT_FOUND');
     }
     if (!(await this.otpRepository.claimAttempt(validOtp.id))) {
-      throw new BadRequestException(
-        'Bạn đã nhập sai OTP quá nhiều lần. Vui lòng yêu cầu mã mới!',
-      );
+      throw appError('OTP_TOO_MANY_ATTEMPTS');
     }
     if (validOtp.otp !== otp) {
-      throw new BadRequestException('Mã OTP không chính xác hoặc đã hết hạn!');
+      throw appError('OTP_INVALID');
     }
     await this.useOnce(validOtp.id);
   }
@@ -139,11 +124,11 @@ export class OtpService {
     const user = await this.authRepository.findByEmail(email);
 
     if (purpose === OtpPurpose.RESET && !user) {
-      throw new NotFoundException('Email không tồn tại trong hệ thống.');
+      throw appError('OTP_EMAIL_UNKNOWN');
     }
 
     if (purpose === OtpPurpose.REG && user?.isEmailVerified) {
-      throw new ConflictException('Email đã được đăng ký.');
+      throw appError('AUTH_EMAIL_TAKEN');
     }
 
     if (purpose === OtpPurpose.OWN && user) {
@@ -152,9 +137,7 @@ export class OtpService {
         user.userRole === Number(UserRole.ADMIN) ||
         user.ownerRequestStatus === Number(OwnerRequestStatus.APPROVED)
       ) {
-        throw new ConflictException(
-          'Tài khoản đã là Chủ cơ sở hoặc không hợp lệ để đăng ký.',
-        );
+        throw appError('OWNER_NOT_ELIGIBLE');
       }
 
       const activeApp =
@@ -164,9 +147,7 @@ export class OtpService {
         activeApp ||
         user.ownerRequestStatus === Number(OwnerRequestStatus.PENDING)
       ) {
-        throw new ConflictException(
-          'Tài khoản đã có hồ sơ đăng ký Chủ cơ sở đang chờ duyệt.',
-        );
+        throw appError('OWNER_APPLICATION_PENDING');
       }
     }
   }
@@ -217,10 +198,8 @@ export class OtpService {
       if (error instanceof HttpException) {
         throw error;
       }
-      this.logger.error('Lỗi sendOtp:', error);
-      throw new InternalServerErrorException(
-        'Không thể tạo mã OTP, vui lòng thử lại sau.',
-      );
+      this.logger.error('Lỗi sendOtp:', logSafe(error));
+      throw appError('OTP_CREATE_FAILED');
     }
   }
 
@@ -266,9 +245,7 @@ export class OtpService {
         purpose,
       );
       if (!record || record.email !== email) {
-        throw new BadRequestException(
-          'Token xác thực OTP không hợp lệ hoặc đã hết hạn!',
-        );
+        throw appError('OTP_TOKEN_INVALID');
       }
       await this.useOnce(record.id);
       await this.otpRepository.deleteOldOtps(email, purpose);
@@ -281,9 +258,7 @@ export class OtpService {
       return;
     }
 
-    throw new BadRequestException(
-      'Vui lòng cung cấp mã OTP hoặc token xác thực!',
-    );
+    throw appError('OTP_CODE_OR_TOKEN_REQUIRED');
   }
 
   public async getEmailFromToken(
@@ -295,9 +270,7 @@ export class OtpService {
       purpose,
     );
     if (!record) {
-      throw new NotFoundException(
-        'Không tìm thấy token hợp lệ cho email này hoặc đã hết hạn!',
-      );
+      throw appError('OTP_TOKEN_NOT_FOUND');
     }
 
     return record.email;

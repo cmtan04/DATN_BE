@@ -1,9 +1,5 @@
 import type { CreatePayosPaymentLinkResponse } from '@/dtos/payment/payos.dto';
-import {
-  Injectable,
-  InternalServerErrorException,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { EntityManager, DataSource, FindOptionsWhere } from 'typeorm';
 import {
@@ -19,6 +15,7 @@ import { TBRefundRequest } from '@/entities/refund_request.entity';
 import { MailService } from '@/services/mail.service';
 import { escapeHtml } from '@/services/transaction-email.service';
 import { formatVnTime } from '@/utils/date.util';
+import { appError } from '@common/errors/app-error';
 
 export const PAYOS_WEBHOOK_TEST_ORDER_CODE = 123;
 
@@ -59,7 +56,7 @@ export class PaymentService {
     const payment =
       await this.paymentRepository.findPaymentByBookingId(bookingId);
     if (!payment) {
-      throw new NotFoundException('Payment not found');
+      throw appError('PAYMENT_NOT_FOUND');
     }
     return payment;
   }
@@ -97,8 +94,8 @@ export class PaymentService {
   ): Promise<void> {
     try {
       await this.paymentRepository.updatePayment(where, status);
-    } catch {
-      throw new InternalServerErrorException('Error updating payment status');
+    } catch (error) {
+      throw appError('PAYMENT_UPDATE_FAILED', undefined, { cause: error });
     }
   }
 
@@ -157,7 +154,7 @@ export class PaymentService {
     );
 
     if (!location) {
-      throw new NotFoundException('Địa điểm không tồn tại');
+      throw appError('LOCATION_NOT_FOUND');
     }
 
     const calculatedTotal = this.pricingService.calculateLocationAmount(
@@ -283,8 +280,8 @@ export class PaymentService {
       return await this.paymentRepository.createAndSaveRefundRequest(
         refundRequest,
       );
-    } catch {
-      throw new InternalServerErrorException('Lỗi khi tạo yêu cầu hoàn tiền');
+    } catch (error) {
+      throw appError('REFUND_CREATE_FAILED', undefined, { cause: error });
     }
   }
 }

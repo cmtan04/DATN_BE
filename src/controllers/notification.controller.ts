@@ -1,10 +1,10 @@
 import {
-  BadRequestException,
   Body,
   Controller,
   DefaultValuePipe,
-  ForbiddenException,
   Get,
+  HttpException,
+  Logger,
   MessageEvent,
   Param,
   ParseIntPipe,
@@ -25,6 +25,7 @@ import {
   getSchemaPath,
 } from '@nestjs/swagger';
 import {
+  catchError,
   defer,
   filter,
   fromEvent,
@@ -52,6 +53,8 @@ import {
 } from '@/dtos/notification.dto';
 import { UserDecoratorDtoResponse } from '@/dtos/user/user.dto';
 import { NotificationService } from '@/services/notification.service';
+import { appError } from '@common/errors/app-error';
+import { logSafe } from '@common/errors/log-safe';
 
 @Controller('notifications')
 @ApiTags('Notifications')
@@ -62,6 +65,8 @@ import { NotificationService } from '@/services/notification.service';
   LegacyDeviceRegistrationDto,
 )
 export class NotificationController {
+  private readonly logger = new Logger(NotificationController.name);
+
   constructor(
     private readonly notificationService: NotificationService,
     private readonly eventEmitter: EventEmitter2,
@@ -98,10 +103,9 @@ export class NotificationController {
       includeUnreadCount !== 'true' &&
       includeUnreadCount !== 'false'
     ) {
-      throw new BadRequestException('includeUnreadCount must be true or false');
+      throw appError('NOTIFICATION_COUNT_FLAG_INVALID');
     }
-    if (page < 1 || page > MAX_INT)
-      throw new BadRequestException('page is out of range');
+    if (page < 1 || page > MAX_INT) throw appError('NOTIFICATION_PAGE_INVALID');
     return this.notificationService.getCurrentUserNotifications(
       userId,
       audience,
@@ -148,14 +152,14 @@ export class NotificationController {
     @Query('audience') audience?: string,
   ): Promise<Observable<MessageEvent>> {
     if (audience !== undefined && audience !== 'client' && audience !== 'cms') {
-      throw new BadRequestException('audience must be client or cms');
+      throw appError('NOTIFICATION_AUDIENCE_INVALID');
     }
     const session = await this.streamAuthService.verifyNotificationSession(
       token,
       audience,
     );
     if (session.userId !== userId) {
-      throw new ForbiddenException('Cannot access this notification stream');
+      throw appError('NOTIFICATION_STREAM_FORBIDDEN');
     }
     const revoked = this.streamAuthService.createRevocationSignal(
       userId,
@@ -165,6 +169,13 @@ export class NotificationController {
     return defer(() =>
       this.streamAuthService.assertNotRevoked(session.jti),
     ).pipe(
+      // The stream is open, so Nest writes the message of an error into it as
+      // it is, without the exception filter.
+      catchError((error: unknown) => {
+        if (error instanceof HttpException) throw error;
+        this.logger.error(logSafe(error));
+        throw appError('COMMON_INTERNAL');
+      }),
       switchMap(() =>
         fromEvent<NotificationResponseDto>(
           this.eventEmitter,

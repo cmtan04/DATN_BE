@@ -1,13 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import {
-  BadRequestException,
-  ConflictException,
-  Inject,
-  Injectable,
-  Logger,
-  NotFoundException,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { DataSource, In, IsNull, LessThan, MoreThan } from 'typeorm';
 import { IsolationLevel, Transactional } from 'typeorm-transactional';
 import { NotificationType } from '@/assets/enum/notification.enum';
@@ -47,6 +39,7 @@ import {
 import { noShowBookingIds } from '@/utils/booking-closure.util';
 import { isDuplicateKey } from '@/utils/db-error.util';
 import { findRefundBank, getBankNameByBin } from '@/utils/vietqr-bank.util';
+import { appError } from '@common/errors/app-error';
 
 export const MAX_SENDS = 5;
 export const MAX_BATCH = 200;
@@ -197,10 +190,7 @@ export class BankTransferService {
   ) {
     await this.assertMayStart(kind, dto.ids);
     const account = await this.readBalance();
-    if (!account)
-      throw new ServiceUnavailableException(
-        'Không đọc được số dư kênh chi. Chưa khoản nào được duyệt.',
-      );
+    if (!account) throw appError('TRANSFER_BALANCE_UNAVAILABLE');
     const { transferIds, totalAmount } = await this.queueAll(
       kind,
       adminId,
@@ -219,22 +209,16 @@ export class BankTransferService {
   ): Promise<number> {
     const refund = await this.refunds.lockRefund(id);
     if (![RefundStatus.PENDING, RefundStatus.FAILED].includes(refund.status))
-      throw new ConflictException(
-        'Yêu cầu này không ở trạng thái chờ duyệt hoặc chuyển tiền lỗi',
-      );
+      throw appError('TRANSFER_REFUND_NOT_APPROVABLE');
     const { target, reason } = this.refundTarget(refund);
     this.assertSeen([target], dto.fingerprint);
     if (reason === 'ACCOUNT_INVALID')
-      throw new BadRequestException('Số tài khoản không hợp lệ');
+      throw appError('TRANSFER_ACCOUNT_INVALID');
     if (reason === 'BANK_UNSUPPORTED')
-      throw new BadRequestException('Ngân hàng này không nhận chuyển khoản');
-    if (target.bankBin && dto.bankBin)
-      throw new BadRequestException(
-        'Ngân hàng đã xác định, không thể chọn ngân hàng khác',
-      );
+      throw appError('TRANSFER_BANK_UNSUPPORTED');
+    if (target.bankBin && dto.bankBin) throw appError('TRANSFER_BANK_FIXED');
     const bankBin = target.bankBin ?? dto.bankBin;
-    if (!bankBin)
-      throw new BadRequestException('Vui lòng chọn ngân hàng nhận tiền');
+    if (!bankBin) throw appError('TRANSFER_BANK_REQUIRED');
     return this.queue(
       BankTransferKind.REFUND,
       refund,
@@ -251,12 +235,9 @@ export class BankTransferService {
   ): Promise<number> {
     const payout = await this.payouts.lockPayout(id);
     if (![PayoutStatus.PENDING, PayoutStatus.FAILED].includes(payout.status))
-      throw new ConflictException(
-        'Khoản này không ở trạng thái chờ chi hoặc chuyển tiền lỗi',
-      );
+      throw appError('TRANSFER_PAYOUT_NOT_APPROVABLE');
     const [target] = await this.payoutTargets([payout], true);
-    if (!target)
-      throw new ConflictException('Chủ cơ sở chưa khai báo tài khoản');
+    if (!target) throw appError('PAYOUT_NO_BANK_ACCOUNT');
     this.assertSeen([target], fingerprint);
     return this.queue(BankTransferKind.OWNER_PAYOUT, payout, target, adminId);
   }
@@ -293,9 +274,7 @@ export class BankTransferService {
       ({ status }) => String(status) === String(RefundStatus.PENDING),
     );
     if (!waiting || targets.length !== dto.ids.length)
-      throw new ConflictException(
-        'Danh sách đã thay đổi. Vui lòng xem lại trước khi duyệt.',
-      );
+      throw appError('TRANSFER_LIST_CHANGED');
     this.assertSeen(targets, dto.fingerprint);
 
     const totalAmount = targets.reduce((sum, { amount }) => sum + amount, 0);
@@ -304,10 +283,7 @@ export class BankTransferService {
         status: In([QUEUED, SENDING]),
       })) ?? 0;
     const missing = totalAmount + Number(reserved) - balance;
-    if (missing > 0)
-      throw new ConflictException(
-        `Số dư kênh chi không đủ, còn thiếu ${missing} VND. Chưa khoản nào được duyệt.`,
-      );
+    if (missing > 0) throw appError('TRANSFER_BALANCE_SHORT', { missing });
 
     const transferIds: number[] = [];
     for (const source of sources) {
@@ -352,7 +328,7 @@ export class BankTransferService {
       });
     } catch (error) {
       if (!isDuplicateKey(error)) throw error;
-      throw new ConflictException('Khoản này đã có lệnh chuyển tiền');
+      throw appError('TRANSFER_ALREADY_EXISTS');
     }
     if (kind === BankTransferKind.REFUND)
       await this.refunds.startRefundTransfer(
@@ -608,13 +584,8 @@ export class BankTransferService {
   public async resolve(id: number, adminId: number, dto: ResolveTransferDto) {
     const row = await this.findTransfer(id);
     if (![SENDING, SENT].includes(row.status) || !row.alertedAt)
-      throw new ConflictException(
-        'Chỉ kết luận được lệnh chưa rõ kết quả và đã được cảnh báo',
-      );
-    if (this.isForeign(row))
-      throw new ConflictException(
-        'Lệnh này thuộc kênh chi khác. Hãy khôi phục khóa cũ để kiểm tra.',
-      );
+      throw appError('TRANSFER_NOT_RESOLVABLE');
+    if (this.isForeign(row)) throw appError('TRANSFER_OTHER_CHANNEL');
     const outcomes = outcomesOf(await this.lookUpOr503(row));
     const agreed =
       dto.outcome === 'SENT'
@@ -625,10 +596,10 @@ export class BankTransferService {
             row.sentAt !== null &&
             Date.now() - row.sentAt.getTime() > OVERDUE_MS;
     if (!agreed)
-      throw new ConflictException(
+      throw appError(
         outcomes.length
-          ? 'Kết luận trái với trạng thái trên payOS. Vui lòng kiểm tra lại.'
-          : 'Chưa đủ căn cứ là tiền chưa được chuyển. Hãy đợi đủ 24 giờ từ lần gửi cuối hoặc liên hệ payOS.',
+          ? 'TRANSFER_RESOLUTION_CONTRADICTS'
+          : 'TRANSFER_RESOLUTION_TOO_EARLY',
       );
     await this.applyDecision(row, adminId, dto);
     return { id, status: dto.outcome === 'SENT' ? SUCCEEDED : FAILED };
@@ -643,7 +614,7 @@ export class BankTransferService {
     await this.lockSource(seen.kind, seen.sourceId);
     const row = await this.lockTransfer(seen.id);
     if (row.status !== seen.status || row.sendCount !== seen.sendCount)
-      throw new ConflictException('Lệnh vừa thay đổi. Vui lòng tải lại.');
+      throw appError('TRANSFER_CHANGED');
     row.resolvedBy = adminId;
     row.resolveNote = dto.note;
     if (dto.outcome === 'NOT_SENT')
@@ -655,9 +626,7 @@ export class BankTransferService {
         where: { transferReference: reference },
       }))
     )
-      throw new ConflictException(
-        'Mã giao dịch này đã được dùng cho một khoản khác',
-      );
+      throw appError('TRANSFER_REFERENCE_USED');
     await this.succeed(row, reference, adminId);
   }
 
@@ -667,7 +636,7 @@ export class BankTransferService {
     await this.lockSource(kind, sourceId);
     const row = await this.lockTransfer(id);
     if (row.status !== QUEUED || row.sendCount !== 0)
-      throw new ConflictException('Lệnh đã được gửi, không thể hủy');
+      throw appError('TRANSFER_ALREADY_SENT');
     await this.close(row, 'Quản trị viên hủy trước khi gửi', adminId);
     return { id, status: FAILED };
   }
@@ -680,7 +649,7 @@ export class BankTransferService {
     sourceIds: number[],
   ): Promise<void> {
     if (!this.gateway.channel)
-      throw new ServiceUnavailableException('Kênh chi chưa được cấu hình');
+      throw appError('TRANSFER_CHANNEL_NOT_CONFIGURED');
     for (const row of await this.findSentAndFailed(kind, sourceIds)) {
       // Without its channel, only a failure payOS itself reported is trusted.
       if (this.isForeign(row) ? row.resolvedBy : await this.isAlive(row))
@@ -721,18 +690,16 @@ export class BankTransferService {
   }
 
   private refuseAlive({ referenceId }: TBBankTransfer): never {
-    throw new ConflictException(
-      `Lệnh cũ ${referenceId} có thể vẫn còn hiệu lực. Hãy kiểm tra trên payOS trước khi chuyển lại.`,
-    );
+    throw appError('TRANSFER_PREVIOUS_ALIVE', { referenceId });
   }
 
   private async lookUpOr503(row: TBBankTransfer): Promise<PayoutResult[]> {
     try {
       return await this.lookUp(row);
-    } catch {
-      throw new ServiceUnavailableException(
-        'Không tra được payOS. Vui lòng thử lại sau.',
-      );
+    } catch (error) {
+      throw appError('TRANSFER_GATEWAY_UNREACHABLE', undefined, {
+        cause: error,
+      });
     }
   }
 
@@ -747,9 +714,7 @@ export class BankTransferService {
 
   private assertSeen(targets: TransferTarget[], fingerprint: string): void {
     if (fingerprintOf(targets) !== fingerprint)
-      throw new ConflictException(
-        'Số tiền hoặc tài khoản nhận đã thay đổi. Vui lòng xem lại trước khi duyệt.',
-      );
+      throw appError('TRANSFER_TARGET_CHANGED');
   }
 
   private async findCandidates(kind: BankTransferKind) {
@@ -846,7 +811,7 @@ export class BankTransferService {
     const row = await this.dataSource.manager.findOne(TBBankTransfer, {
       where: { id },
     });
-    if (!row) throw new NotFoundException('Không tìm thấy lệnh chuyển tiền');
+    if (!row) throw appError('TRANSFER_NOT_FOUND');
     return row;
   }
 

@@ -1,8 +1,4 @@
-import {
-  ForbiddenException,
-  Injectable,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -14,6 +10,7 @@ import { TBUserDefault } from '@/entities/user/user_default.entity';
 import { TBTokenBlacklist } from '@/entities/token_blacklist.entity';
 import { UserRole, UserStatus } from '@/assets/enum/user.enum';
 import { TokenAudience } from '@/common/decorators/audience.decorator';
+import { appError } from '@common/errors/app-error';
 
 export interface VerifiedStreamSession {
   userId: number;
@@ -44,14 +41,14 @@ export class StreamAuthService {
     expectedAudience?: TokenAudience,
   ): Promise<VerifiedStreamSession> {
     if (!token) {
-      throw new UnauthorizedException('Missing stream token');
+      throw appError('AUTH_REQUIRED');
     }
 
     let payload: JwtPayload & { exp?: number };
     try {
       payload = this.jwtService.verify<JwtPayload & { exp?: number }>(token);
     } catch {
-      throw new UnauthorizedException('Invalid stream token');
+      throw appError('AUTH_SESSION_EXPIRED');
     }
 
     if (payload.jti) await this.assertNotRevoked(payload.jti);
@@ -61,20 +58,20 @@ export class StreamAuthService {
     });
 
     if (!user || user.status !== Number(UserStatus.ACTIVE)) {
-      throw new UnauthorizedException('User no longer exists or is inactive');
+      throw appError('AUTH_ACCOUNT_INACTIVE');
     }
 
     if (!user.isEmailVerified) {
-      throw new UnauthorizedException('User email is not verified');
+      throw appError('AUTH_EMAIL_NOT_VERIFIED');
     }
 
     if ((payload.tokenVersion ?? 0) !== (user.tokenVersion ?? 0)) {
-      throw new UnauthorizedException('Token has been revoked');
+      throw appError('AUTH_SESSION_EXPIRED');
     }
 
     const aud: TokenAudience = payload.aud ?? 'client';
     if (expectedAudience && aud !== expectedAudience) {
-      throw new ForbiddenException('Stream token scope mismatch');
+      throw appError('AUTH_WRONG_PLATFORM');
     }
 
     return {
@@ -92,22 +89,21 @@ export class StreamAuthService {
   ): Promise<VerifiedStreamSession & { jti: string; expiresAt: number }> {
     const session = await this.verifyStreamToken(token, audience);
     if (!session.jti || !session.expiresAt || session.expiresAt <= Date.now()) {
-      throw new UnauthorizedException('Invalid notification access session');
+      throw appError('AUTH_SESSION_EXPIRED');
     }
     const authorized =
       (session.aud === 'client' &&
         [UserRole.USER, UserRole.OWNER].includes(session.role)) ||
       (session.aud === 'cms' &&
         [UserRole.ADMIN, UserRole.OWNER].includes(session.role));
-    if (!authorized)
-      throw new ForbiddenException('Stream token scope mismatch');
+    if (!authorized) throw appError('AUTH_WRONG_PLATFORM');
     await this.assertNotRevoked(session.jti);
     return { ...session, jti: session.jti, expiresAt: session.expiresAt };
   }
 
   public async assertNotRevoked(jti: string): Promise<void> {
     if (await this.blacklistRepository.exists({ where: { jti } })) {
-      throw new UnauthorizedException('Token has been revoked');
+      throw appError('AUTH_SESSION_EXPIRED');
     }
   }
 

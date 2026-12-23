@@ -1,10 +1,4 @@
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { IsolationLevel, Transactional } from 'typeorm-transactional';
 import { NotificationType } from '@/assets/enum/notification.enum';
 import {
@@ -26,6 +20,7 @@ import {
 import { LocationRepository } from '@/repositories/location.repository';
 import { NotificationWriter } from '@/services/notification-writer.service';
 import { findContactInfo } from '@/utils/contact-filter.util';
+import { appError } from '@common/errors/app-error';
 
 /** Questions of one person to one location that may wait for an answer. */
 const MAX_WAITING = 3;
@@ -53,10 +48,7 @@ const toManaged = (row: QuestionRow): ManagedQuestionDto => ({
 
 const assertNoContactInfo = (text: string): void => {
   const found = findContactInfo(text);
-  if (found)
-    throw new BadRequestException(
-      `Nội dung không được chứa ${found}. Vui lòng bỏ ${found} rồi gửi lại.`,
-    );
+  if (found) throw appError('QUESTION_CONTAINS_CONTACT', { found });
 };
 
 @Injectable()
@@ -89,18 +81,13 @@ export class LocationQuestionService {
     assertNoContactInfo(content);
     await this.assertLocationIsPublic(locationId);
     const location = await this.questions.findLocation(locationId);
-    if (location?.ownerId === userId)
-      throw new ForbiddenException(
-        'Bạn không thể đặt câu hỏi cho địa điểm của mình',
-      );
+    if (location?.ownerId === userId) throw appError('QUESTION_OWN_LOCATION');
     const waiting = await this.questions.lockAskerAndCountWaiting(
       userId,
       locationId,
     );
     if (waiting >= MAX_WAITING)
-      throw new ConflictException(
-        `Bạn đang có ${MAX_WAITING} câu hỏi chờ trả lời ở địa điểm này. Vui lòng đợi chủ cơ sở trả lời.`,
-      );
+      throw appError('QUESTION_TOO_MANY_WAITING', { max: MAX_WAITING });
     const { id } = await this.questions.save({ userId, locationId, content });
     if (location)
       await this.notifications.stage([
@@ -137,11 +124,8 @@ export class LocationQuestionService {
     const question = await this.findForUpdate(id);
     const location = await this.questions.findLocation(question.locationId);
     if (location?.ownerId !== ownerId)
-      throw new ForbiddenException(
-        'Bạn không có quyền trả lời câu hỏi của địa điểm này',
-      );
-    if (question.isHidden)
-      throw new ConflictException('Câu hỏi đã bị Quản trị viên ẩn');
+      throw appError('QUESTION_ANSWER_FORBIDDEN');
+    if (question.isHidden) throw appError('QUESTION_HIDDEN');
     const isFirst = !question.answeredAt;
     question.answer = answer;
     question.answeredAt ??= new Date();
@@ -184,12 +168,12 @@ export class LocationQuestionService {
 
   private async findForUpdate(id: number) {
     const question = await this.questions.findForUpdate(id);
-    if (!question) throw new NotFoundException('Không tìm thấy câu hỏi');
+    if (!question) throw appError('QUESTION_NOT_FOUND');
     return question;
   }
 
   private async assertLocationIsPublic(id: number): Promise<void> {
     if (!(await this.locations.isPublicLocationAvailable(id)))
-      throw new NotFoundException('Không tìm thấy địa điểm');
+      throw appError('LOCATION_NOT_FOUND');
   }
 }

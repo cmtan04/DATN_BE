@@ -1,9 +1,4 @@
-import {
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { IsolationLevel, Transactional } from 'typeorm-transactional';
 import { NotificationType } from '@/assets/enum/notification.enum';
 import {
@@ -14,6 +9,7 @@ import {
 } from '@/dtos/location-unlock.dto';
 import { LocationUnlockRepository } from '@/repositories/location-unlock.repository';
 import { NotificationWriter } from '@/services/notification-writer.service';
+import { appError } from '@common/errors/app-error';
 
 @Injectable()
 export class LocationUnlockService {
@@ -29,16 +25,12 @@ export class LocationUnlockService {
     message: string,
   ): Promise<UnlockRequestDto> {
     const location = await this.requests.lockLocation(locationId);
-    if (!location) throw new NotFoundException('Không tìm thấy địa điểm');
-    if (location.ownerId !== ownerId)
-      throw new ForbiddenException('Địa điểm này không phải của bạn');
+    if (!location) throw appError('LOCATION_NOT_FOUND');
+    if (location.ownerId !== ownerId) throw appError('LOCATION_NOT_YOURS');
     await this.requests.assertIsOwner(ownerId);
-    if (!location.isLocked)
-      throw new ConflictException('Địa điểm này không bị khóa');
+    if (!location.isLocked) throw appError('UNLOCK_LOCATION_NOT_LOCKED');
     if (await this.requests.hasPending(locationId))
-      throw new ConflictException(
-        'Bạn đã gửi yêu cầu mở khóa. Vui lòng đợi Quản trị viên xử lý.',
-      );
+      throw appError('UNLOCK_ALREADY_REQUESTED');
     const request = await this.requests.create(location, message);
     const admins = await this.notifications.activeAdminIds();
     await this.notifications.stage(
@@ -90,10 +82,10 @@ export class LocationUnlockService {
     reason: string,
   ): Promise<UnlockRequestDto> {
     const request = await this.requests.find(id);
-    if (!request) throw new NotFoundException('Không tìm thấy yêu cầu mở khóa');
+    if (!request) throw appError('UNLOCK_NOT_FOUND');
     const location = await this.requests.lockLocation(request.locationId);
     if (!(await this.requests.reject(id, adminId, reason)))
-      throw new ConflictException('Yêu cầu này đã được xử lý');
+      throw appError('UNLOCK_ALREADY_DECIDED');
     await this.notifications.stage(
       [
         {

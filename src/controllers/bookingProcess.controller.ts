@@ -1,7 +1,6 @@
 import {
   Body,
   Controller,
-  ForbiddenException,
   HttpCode,
   MessageEvent,
   ParseIntPipe,
@@ -38,6 +37,7 @@ import { Audience } from '@/common/decorators/audience.decorator';
 import { Public } from '@/common/decorators/public.decorator';
 import { StreamAuthService } from '@/common/jwt/stream-auth.service';
 import type { Webhook } from '@payos/node';
+import { appError } from '@common/errors/app-error';
 
 @Controller('transactions')
 @ApiTags('Transactions')
@@ -157,7 +157,7 @@ export class BookingProcessController {
     const ownerUserId =
       await this.bookingProcessService.getPaymentOwnerId(paymentId);
     if (ownerUserId === null || ownerUserId !== session.userId) {
-      throw new ForbiddenException('Cannot access this payment stream');
+      throw appError('PAYMENT_STREAM_FORBIDDEN');
     }
 
     const revocation$ = this.streamAuthService.createRevocationSignal(

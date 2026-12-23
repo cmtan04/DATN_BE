@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   Body,
   Controller,
   Post,
@@ -18,6 +17,7 @@ import {
 import { CreateUploadSignatureRequestDto } from '@/dtos/upload.dto';
 import type { CreateUploadSignatureResponse } from '@/services/cloudinary.service';
 import { ApiTags, ApiOperation, ApiConsumes, ApiBody } from '@nestjs/swagger';
+import { appError } from '@common/errors/app-error';
 
 /** Refuses other file types before their content is read. */
 const uploadOptions = (fileSize: number, mimeTypes: string[]) => ({
@@ -30,9 +30,7 @@ const uploadOptions = (fileSize: number, mimeTypes: string[]) => ({
     mimeTypes.includes(mimetype)
       ? done(null, true)
       : done(
-          new BadRequestException(
-            'Chỉ nhận tệp định dạng: ' + mimeTypes.join(', '),
-          ),
+          appError('UPLOAD_TYPE_NOT_ALLOWED', { types: mimeTypes.join(', ') }),
           false,
         ),
 });

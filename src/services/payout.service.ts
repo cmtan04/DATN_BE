@@ -1,10 +1,4 @@
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { DataSource, In } from 'typeorm';
 import { IsolationLevel, Transactional } from 'typeorm-transactional';
@@ -48,6 +42,7 @@ import {
 import { isDuplicateKey } from '@/utils/db-error.util';
 import { assertIsOwner } from '@/utils/owner.util';
 import { getBankNameByBin } from '@/utils/vietqr-bank.util';
+import { appError } from '@common/errors/app-error';
 
 type BankFields = Pick<
   TBOwnerBankAccount,
@@ -99,7 +94,7 @@ export class PayoutService {
       where: { id: ownerId },
     });
     if (!user || !(await bcrypt.compare(dto.currentPassword, user.password)))
-      throw new ForbiddenException('Mật khẩu hiện tại không đúng');
+      throw appError('PAYOUT_PASSWORD_WRONG');
     return this.saveBankAccount(ownerId, {
       bankBin: dto.bankBin,
       accountNumber: dto.accountNumber,
@@ -127,9 +122,7 @@ export class PayoutService {
         });
       } catch (error) {
         if (!isDuplicateKey(error)) throw error;
-        throw new ConflictException(
-          'Tài khoản vừa được khai báo ở nơi khác. Vui lòng tải lại trang.',
-        );
+        throw appError('PAYOUT_ACCOUNT_CHANGED');
       }
     } else if (changed) {
       await manager.update(
@@ -215,7 +208,7 @@ export class PayoutService {
 
   public async getOwnerPayouts(ownerId: number, query: PayoutsQueryDto) {
     if (query.status === PayoutStatus.FAILED)
-      throw new BadRequestException('Trạng thái không hợp lệ');
+      throw appError('PAYOUT_STATUS_INVALID');
     const { rows, meta } = await this.findPayouts(query, ownerId);
     const sums = await this.dataSource
       .getRepository(TBOwnerPayout)
@@ -261,8 +254,7 @@ export class PayoutService {
 
   public async getAdminPayout(id: number, adminId: number) {
     const { rows } = await this.findPayouts({}, undefined, id);
-    if (!rows.length)
-      throw new NotFoundException('Không tìm thấy khoản chi trả');
+    if (!rows.length) throw appError('PAYOUT_NOT_FOUND');
     const { payout } = rows[0];
     const visible =
       payout.status === PayoutStatus.PAID ||
@@ -292,10 +284,10 @@ export class PayoutService {
       payout.status === PayoutStatus.PROCESSING && payout.claimedBy === adminId;
     if (!resumed) {
       if (![PayoutStatus.PENDING, PayoutStatus.FAILED].includes(payout.status))
-        throw new ConflictException(
+        throw appError(
           payout.status === PayoutStatus.PAID
-            ? 'Khoản này đã được chuyển'
-            : 'Khoản này đang được quản trị viên khác xử lý',
+            ? 'PAYOUT_ALREADY_PAID'
+            : 'PAYOUT_CLAIMED_BY_OTHER',
         );
       const account = await this.dataSource.manager.findOne(
         TBOwnerBankAccount,
@@ -304,8 +296,7 @@ export class PayoutService {
           lock: { mode: 'pessimistic_write' },
         },
       );
-      if (!account)
-        throw new ConflictException('Chủ cơ sở chưa khai báo tài khoản');
+      if (!account) throw appError('PAYOUT_NO_BANK_ACCOUNT');
       await this.startTransfer(payout, account, adminId);
     }
     return { ...(await this.getAdminPayout(id, adminId)), resumed };
@@ -341,9 +332,7 @@ export class PayoutService {
       await this.dataSource.manager.save(payout);
     } catch (error) {
       if (!isDuplicateKey(error)) throw error;
-      throw new ConflictException(
-        'Mã giao dịch này đã được dùng cho một khoản khác',
-      );
+      throw appError('TRANSFER_REFERENCE_USED');
     }
     const noShow = await noShowBookingIds(this.dataSource.manager, [
       payout.bookingId,
@@ -433,7 +422,7 @@ export class PayoutService {
   private async lockRunning(id: number): Promise<TBOwnerPayout> {
     const payout = await this.lockPayout(id);
     if (payout.status !== PayoutStatus.PROCESSING)
-      throw new ConflictException('Khoản này không ở trạng thái đang chuyển');
+      throw appError('PAYOUT_NOT_IN_PROGRESS');
     return payout;
   }
 
@@ -463,9 +452,7 @@ export class PayoutService {
         where: { lockKey },
       })
     )
-      throw new ConflictException(
-        'Khoản này đang được hoặc đã được chuyển tự động',
-      );
+      throw appError('PAYOUT_AUTOMATIC');
   }
 
   public async lockPayout(id: number): Promise<TBOwnerPayout> {
@@ -473,7 +460,7 @@ export class PayoutService {
       where: { id },
       lock: { mode: 'pessimistic_write' },
     });
-    if (!payout) throw new NotFoundException('Không tìm thấy khoản chi trả');
+    if (!payout) throw appError('PAYOUT_NOT_FOUND');
     return payout;
   }
 
@@ -483,15 +470,11 @@ export class PayoutService {
     claimVersion: number,
   ): Promise<void> {
     if (payout.status !== PayoutStatus.PROCESSING)
-      throw new ConflictException('Khoản này không ở trạng thái đang chuyển');
+      throw appError('PAYOUT_NOT_IN_PROGRESS');
     if (!(await this.mayHandle(payout, adminId)))
-      throw new ForbiddenException(
-        'Khoản này đang được quản trị viên khác xử lý',
-      );
+      throw appError('PAYOUT_NOT_YOURS');
     if (payout.claimVersion !== claimVersion)
-      throw new ConflictException(
-        'Màn hình đã cũ: khoản này đã được bắt đầu lại. Vui lòng tải lại.',
-      );
+      throw appError('PAYOUT_CLAIM_OUTDATED');
   }
 
   /** The claimer, or anyone once the claimer can no longer act. */

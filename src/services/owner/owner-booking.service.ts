@@ -8,11 +8,7 @@ import {
 } from '@/utils/customer-stats.util';
 import { guestContact } from '@/utils/contact-visibility.util';
 import { ANY_CASE, contains } from '@/utils/search.util';
-import {
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { TBBooking } from '@/entities/booking.entity';
@@ -36,6 +32,7 @@ import {
   GetOwnerCalendarQueryDto,
   GetOwnerCustomersQueryDto,
 } from '@/dtos/owner/owner-booking.dto';
+import { appError } from '@common/errors/app-error';
 
 interface RawOwnerBookingRow {
   id: number;
@@ -245,13 +242,13 @@ export class OwnerBookingService {
       where: { bookingCode: bookingCode.trim().toUpperCase() },
     });
     if (!booking) {
-      throw new NotFoundException('Khong tim thay don dat phong');
+      throw appError('BOOKING_NOT_FOUND');
     }
     const location = await this.locationRepo.findOne({
       where: { id: booking.locationId },
     });
     if (!location || location.ownerId !== ownerId) {
-      throw new ForbiddenException('Ban khong co quyen xem don dat phong nay');
+      throw appError('BOOKING_VIEW_FORBIDDEN');
     }
 
     const userRepo = this.bookingRepo.manager.getRepository(TBUserDefault);

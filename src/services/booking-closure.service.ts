@@ -1,9 +1,4 @@
-import {
-  ConflictException,
-  Injectable,
-  Logger,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { IsolationLevel, Transactional } from 'typeorm-transactional';
 import { NotificationType } from '@/assets/enum/notification.enum';
@@ -31,6 +26,7 @@ import { BookingProcessService } from './bookingProcess.service';
 import { NotificationWriter } from './notification-writer.service';
 import { PaymentService } from './payment.service';
 import { TransactionEmailService } from './transaction-email.service';
+import { appError } from '@common/errors/app-error';
 
 const PAGE = 200;
 
@@ -58,11 +54,8 @@ export class BookingClosureService {
     const booking = await this.lockByCode(bookingCode);
     const location = booking && (await this.findLocation(booking));
     if (!booking || location?.ownerId !== ownerId)
-      throw new NotFoundException('Không tìm thấy đơn đặt phòng');
-    if (!canReportNoShow(booking))
-      throw new ConflictException(
-        'Chỉ báo được khách không đến trong 24 giờ sau giờ trả phòng, khi khách chưa nhận phòng',
-      );
+      throw appError('BOOKING_NOT_FOUND');
+    if (!canReportNoShow(booking)) throw appError('BOOKING_NO_SHOW_WINDOW');
     await this.markNoShow(booking, location.name, ownerId);
     return {
       bookingCode: booking.bookingCode,
@@ -77,13 +70,12 @@ export class BookingClosureService {
   public async claimArrival(userId: number, bookingCode: string, note: string) {
     const booking = await this.lockByCode(bookingCode);
     if (!booking || booking.userId !== userId)
-      throw new NotFoundException('Không tìm thấy đơn đặt phòng');
+      throw appError('BOOKING_NOT_FOUND');
     if (booking.noShowState !== NoShowState.WAITING_GUEST) {
       const zalo = getSupportZalo();
-      throw new ConflictException(
-        'Đơn này không còn chờ bạn phản hồi' +
-          (zalo ? `. Vui lòng liên hệ hỗ trợ qua Zalo: ${zalo}` : ''),
-      );
+      throw zalo
+        ? appError('BOOKING_NO_SHOW_ANSWERED_CONTACT', { zalo })
+        : appError('BOOKING_NO_SHOW_ANSWERED');
     }
     booking.noShowState = NoShowState.DISPUTED;
     booking.arrivalNote = note;
@@ -114,9 +106,9 @@ export class BookingClosureService {
     { guestStayed, note }: NoShowDecisionDto,
   ) {
     const booking = await this.bookings.lockBooking(id);
-    if (!booking) throw new NotFoundException('Không tìm thấy đơn đặt phòng');
+    if (!booking) throw appError('BOOKING_NOT_FOUND');
     if (booking.noShowState !== NoShowState.DISPUTED)
-      throw new ConflictException('Đơn này không có tranh chấp cần kết luận');
+      throw appError('BOOKING_NO_DISPUTE');
     booking.noShowDecidedBy = adminId;
     booking.noShowDecisionNote = note;
     const location = await this.findLocation(booking);

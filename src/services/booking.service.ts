@@ -3,13 +3,7 @@ import {
   HOLD_SLOT_TTL_MS,
   HoldSlotCacheService,
 } from './hold-slot-cache.service';
-import {
-  Injectable,
-  ConflictException,
-  ForbiddenException,
-  BadRequestException,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { BookingRepository } from '@/repositories/booking.repository';
 import {
   BookingTicketResponseDto,
@@ -75,6 +69,7 @@ import { TBBooking } from '@/entities/booking.entity';
 import { NotificationWriter } from '@/services/notification-writer.service';
 import { NotificationType } from '@/assets/enum/notification.enum';
 import { NotificationResponseDto } from '@/dtos/notification.dto';
+import { appError } from '@common/errors/app-error';
 
 const MAX_UNPAID_HOLDS = 3;
 
@@ -190,13 +185,12 @@ export class BookingService {
         });
 
         if (!location || !location.isActive || location.isLocked) {
-          throw new NotFoundException('Địa điểm không tồn tại');
+          throw appError('LOCATION_NOT_FOUND');
         }
 
         if (await isOwnerInactive(manager, location.ownerId))
-          throw new NotFoundException('Địa điểm không tồn tại');
-        if (location.ownerId === userId)
-          throw new ForbiddenException('Không thể đặt địa điểm của chính mình');
+          throw appError('LOCATION_NOT_FOUND');
+        if (location.ownerId === userId) throw appError('BOOKING_OWN_LOCATION');
         // ponytail: only bookings of the same place wait for each other here, so
         // parallel requests for other places can pass the cap; lock the user if
         // that gets abused.
@@ -208,13 +202,11 @@ export class BookingService {
           },
         });
         if (unpaidHolds >= MAX_UNPAID_HOLDS)
-          throw new ConflictException(
-            `Bạn đang có ${MAX_UNPAID_HOLDS} đơn chờ thanh toán. Vui lòng thanh toán hoặc hủy bớt trước khi đặt thêm.`,
-          );
+          throw appError('BOOKING_TOO_MANY_HOLDS', { max: MAX_UNPAID_HOLDS });
         const { unitPrice, durationUnits } = this.getPrice(window, location);
         const totalAmount = unitPrice * durationUnits * payload.roomNumber;
         if (!Number.isSafeInteger(totalAmount) || totalAmount > 2_147_483_647) {
-          throw new BadRequestException('Tổng tiền đặt phòng không hợp lệ');
+          throw appError('BOOKING_TOTAL_INVALID');
         }
         const maxQuantity = location.quantity ?? 0;
         const buffer = Math.min(
@@ -228,10 +220,7 @@ export class BookingService {
           payload.roomNumber,
           maxQuantity,
         );
-        if (!token)
-          throw new BadRequestException(
-            'Phòng đã hết trong khoảng thời gian này.',
-          );
+        if (!token) throw appError('BOOKING_SOLD_OUT');
         cacheKey = token;
         const touchedDates = getTouchedDateStrings(
           window.startTime,
@@ -254,10 +243,7 @@ export class BookingService {
           location,
           manager,
         );
-        if (available < payload.roomNumber)
-          throw new BadRequestException(
-            'Phòng đã hết trong khoảng thời gian này.',
-          );
+        if (available < payload.roomNumber) throw appError('BOOKING_SOLD_OUT');
         if (window.bookingType === BookingType.NIGHTLY) {
           const stayDates = getDateRange(window.startDate, window.endDate).map(
             formatDateString,
@@ -322,7 +308,7 @@ export class BookingService {
       payload.locationId,
     );
     if (!location || !location.isActive || location.isLocked) {
-      throw new NotFoundException('Location not found');
+      throw appError('LOCATION_NOT_FOUND');
     }
 
     const { unitPrice, durationUnits } = this.getPrice(window, location);
@@ -352,14 +338,9 @@ export class BookingService {
   private assertNotPast(window: ReturnType<typeof resolveRequestedWindow>) {
     const now = new Date();
     if (window.bookingType === BookingType.HOURLY) {
-      if (window.startTime < now)
-        throw new BadRequestException(
-          'Thời gian bắt đầu không được nằm trong quá khứ',
-        );
+      if (window.startTime < now) throw appError('BOOKING_START_TIME_PAST');
     } else if (formatDateString(window.startDate) < toVnDateString(now)) {
-      throw new BadRequestException(
-        'Ngày bắt đầu không được nằm trong quá khứ',
-      );
+      throw appError('BOOKING_START_DATE_PAST');
     }
   }
 
@@ -376,16 +357,12 @@ export class BookingService {
     if (window.bookingType === BookingType.HOURLY) {
       unitPrice = Number(location.hourlyPrice);
       if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
-        throw new BadRequestException(
-          'Địa điểm không hỗ trợ hình thức thuê theo giờ',
-        );
+        throw appError('BOOKING_HOURLY_UNSUPPORTED');
       }
       const rawHours = calculateDurationHours(window.startTime, window.endTime);
       const minHours = Number(location.minHours ?? 1);
       if (rawHours < minHours) {
-        throw new BadRequestException(
-          `Thời lượng thuê theo giờ tối thiểu là ${minHours} giờ`,
-        );
+        throw appError('BOOKING_MIN_HOURS', { minHours });
       }
       durationUnits = Math.ceil(rawHours);
     } else {
@@ -394,9 +371,7 @@ export class BookingService {
         location.nightlyPrice ?? (location.hourlyPrice ? 0 : location.price),
       );
       if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
-        throw new BadRequestException(
-          'Địa điểm không hỗ trợ hình thức thuê theo đêm',
-        );
+        throw appError('BOOKING_NIGHTLY_UNSUPPORTED');
       }
       durationUnits = getDateRange(window.startDate, window.endDate).length;
     }
@@ -494,7 +469,7 @@ export class BookingService {
         BookingStatus.CONFIRMED,
       ].includes(status)
     ) {
-      throw new BadRequestException('Đặt phòng không ở trạng thái có thể hủy');
+      throw appError('BOOKING_NOT_CANCELLABLE');
     }
   }
 
@@ -510,15 +485,11 @@ export class BookingService {
       : payload.bankName?.trim();
     const accountHolder = payload.accountHolder?.trim();
     if (!bankName || !payload.accountNumber || !accountHolder) {
-      throw new BadRequestException(
-        'Vui lòng cung cấp đầy đủ thông tin ngân hàng (bankBin hoặc bankName, accountNumber, accountHolder) để nhận tiền hoàn.',
-      );
+      throw appError('REFUND_BANK_INFO_REQUIRED');
     }
     const accountNumber = cleanAccount(payload.accountNumber);
     if (!ACCOUNT_NUMBER.test(accountNumber))
-      throw new BadRequestException(
-        'Số tài khoản phải gồm 6 đến 19 chữ số hoặc chữ cái',
-      );
+      throw appError('REFUND_ACCOUNT_FORMAT');
     return {
       // Null when the typed name is not recognised: the admin then picks one.
       bankBin:
@@ -542,15 +513,13 @@ export class BookingService {
       where: { bookingCode: code.toUpperCase() },
     });
     if (!booking || booking.userId !== userId) {
-      throw new NotFoundException('Không tìm thấy đơn đặt phòng');
+      throw appError('BOOKING_NOT_FOUND');
     }
     if (
       booking.status !== BookingStatus.CONFIRMED &&
       booking.status !== BookingStatus.CHECKED_IN
     ) {
-      throw new BadRequestException(
-        'Vé QR chỉ khả dụng cho đơn đã xác nhận thanh toán hoặc đang lưu trú',
-      );
+      throw appError('CHECKIN_TICKET_UNAVAILABLE');
     }
 
     let qrTicketToken = booking.qrTicketToken;
@@ -633,19 +602,17 @@ export class BookingService {
     const rawQr = payload.qrToken?.trim() || '';
     const rawCode = payload.bookingCode?.trim().toUpperCase() || '';
     if (!rawQr && !rawCode) {
-      throw new BadRequestException(
-        'Vui lòng cung cấp mã QR hoặc mã đặt phòng để check-in',
-      );
+      throw appError('CHECKIN_CODE_REQUIRED');
     }
 
     let targetCode = rawCode;
     if (rawQr) {
       const verified = verifyQrTicketToken(rawQr);
       if (!verified) {
-        throw new BadRequestException('Mã QR không hợp lệ hoặc đã bị giả mạo');
+        throw appError('CHECKIN_QR_INVALID');
       }
       if (rawCode && rawCode !== verified.bookingCode) {
-        throw new BadRequestException('Mã QR không khớp với mã đặt phòng');
+        throw appError('CHECKIN_QR_CODE_MISMATCH');
       }
       targetCode = verified.bookingCode;
     }
@@ -661,36 +628,31 @@ export class BookingService {
         .getOne();
 
       if (!booking) {
-        throw new NotFoundException('Không tìm thấy đơn đặt phòng');
+        throw appError('BOOKING_NOT_FOUND');
       }
       if (rawQr && booking.qrTicketToken !== rawQr) {
-        throw new BadRequestException('Mã QR không khớp với đơn đặt phòng');
+        throw appError('CHECKIN_QR_BOOKING_MISMATCH');
       }
 
       const location = await manager
         .getRepository(TBLocation)
         .findOne({ where: { id: booking.locationId } });
       if (!location || location.ownerId !== ownerId) {
-        throw new ForbiddenException(
-          'Bạn không có quyền check-in cho cơ sở này',
-        );
+        throw appError('CHECKIN_FORBIDDEN');
       }
 
       this.assertNotProcessed(booking);
       if (booking.status !== BookingStatus.CONFIRMED) {
-        throw new BadRequestException(
-          'Chỉ có thể check-in cho đơn đã xác nhận thanh toán',
-        );
+        throw appError('CHECKIN_NOT_CONFIRMED');
       }
 
       const now = new Date();
       const { opensAt, closesAt } = getCheckInWindow(booking);
       if (now < opensAt || now >= closesAt) {
         const window = `từ ${formatVnTime(opensAt)} đến trước ${formatVnTime(closesAt)}`;
-        throw new BadRequestException(
-          now < opensAt
-            ? `Chưa đến ngày nhận phòng. Đơn này được nhận phòng ${window}`
-            : `Đã hết thời gian nhận phòng. Đơn này được nhận phòng ${window}`,
+        throw appError(
+          now < opensAt ? 'CHECKIN_TOO_EARLY' : 'CHECKIN_TOO_LATE',
+          { window },
         );
       }
 
@@ -724,29 +686,34 @@ export class BookingService {
   }
 
   private assertNotProcessed(booking: TBBooking): void {
-    const processed: Partial<Record<BookingStatus, [string, Date | null]>> = {
-      [BookingStatus.CHECKED_IN]: [
-        'đã được check-in trước đó',
-        booking.checkedInAt,
+    const processed: Partial<
+      Record<
+        BookingStatus,
+        [
+          `CHECKIN_ALREADY_${'DONE' | 'COMPLETED' | 'CANCELLED' | 'NO_SHOW'}`,
+          Date | null,
+        ]
+      >
+    > = {
+      [BookingStatus.CHECKED_IN]: ['CHECKIN_ALREADY_DONE', booking.checkedInAt],
+      [BookingStatus.COMPLETED]: [
+        'CHECKIN_ALREADY_COMPLETED',
+        booking.checkedOutAt,
       ],
-      [BookingStatus.COMPLETED]: ['đã hoàn tất trước đó', booking.checkedOutAt],
-      [BookingStatus.CANCELLED]: ['đã bị hủy', booking.cancelledAt],
-      [BookingStatus.NO_SHOW]: [
-        'đã ghi nhận khách không đến',
-        booking.noShowAt,
+      [BookingStatus.CANCELLED]: [
+        'CHECKIN_ALREADY_CANCELLED',
+        booking.cancelledAt,
       ],
+      [BookingStatus.NO_SHOW]: ['CHECKIN_ALREADY_NO_SHOW', booking.noShowAt],
     };
     const found = processed[booking.status];
     if (!found) return;
-    const [text, processedAt] = found;
-    throw new ConflictException({
-      statusCode: 409,
-      error: 'Conflict',
-      message:
-        `Đơn đặt phòng ${text}` +
-        (processedAt ? ` (${formatVnTime(processedAt)})` : ''),
-      processedAt: processedAt ?? null,
-    });
+    const [code, processedAt] = found;
+    throw appError(
+      code,
+      { at: processedAt ? ` (${formatVnTime(processedAt)})` : '' },
+      { extra: { processedAt: processedAt ?? null } },
+    );
   }
 
   /**
@@ -759,9 +726,7 @@ export class BookingService {
     const rawCode = payload.bookingCode?.trim().toUpperCase() || '';
     const bookingId = payload.bookingId;
     if (!rawCode && !bookingId) {
-      throw new BadRequestException(
-        'Vui lòng cung cấp mã đặt phòng hoặc ID đơn đặt phòng',
-      );
+      throw appError('CHECKOUT_CODE_REQUIRED');
     }
 
     let notifications: NotificationResponseDto[] = [];
@@ -779,23 +744,19 @@ export class BookingService {
       const booking = await qb.getOne();
 
       if (!booking) {
-        throw new NotFoundException('Không tìm thấy đơn đặt phòng');
+        throw appError('BOOKING_NOT_FOUND');
       }
 
       const location = await manager
         .getRepository(TBLocation)
         .findOne({ where: { id: booking.locationId } });
       if (!location || location.ownerId !== ownerId) {
-        throw new ForbiddenException(
-          'Bạn không có quyền xác nhận trả phòng cho cơ sở này',
-        );
+        throw appError('CHECKOUT_FORBIDDEN');
       }
 
       if (booking.status !== BookingStatus.CHECKED_IN) {
         this.assertNotProcessed(booking);
-        throw new BadRequestException(
-          'Chỉ có thể xác nhận trả phòng cho đơn đã check-in',
-        );
+        throw appError('CHECKOUT_NOT_CHECKED_IN');
       }
 
       const now = new Date();

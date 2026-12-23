@@ -5,6 +5,7 @@ jest.mock('typeorm-transactional', () => ({
 import {
   BadRequestException,
   ConflictException,
+  Logger,
   ForbiddenException,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -183,6 +184,27 @@ describe('AuthService', () => {
     expect(authRepo.updateUnverifiedUser).toHaveBeenCalledTimes(3);
   });
 
+  it('logs why a correct sign-in could not be completed', async () => {
+    const log = jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    const failure = new Error('JWT_REFRESH_SECRET is missing');
+    jest.spyOn(jwtService, 'sign').mockImplementation(() => {
+      throw failure;
+    });
+    authRepo.findByEmail.mockResolvedValue({
+      id: 1,
+      email: 'u@test.com',
+      password: await bcrypt.hash('Password1', 4),
+      status: UserStatus.ACTIVE,
+      userRole: UserRole.USER,
+      isEmailVerified: true,
+    } as TBUserDefault);
+    await expect(
+      service.signIn({ email: 'u@test.com', password: 'Password1' }),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(log).toHaveBeenCalledWith(failure);
+    log.mockRestore();
+  });
+
   it('signIn blocks unverified email, blocked user, ADMIN on client, USER on cms, and defaults omitted audience to client', async () => {
     const hash = await bcrypt.hash('Password1', 4);
 
@@ -208,7 +230,7 @@ describe('AuthService', () => {
     } as TBUserDefault);
     await expect(
       service.signIn({ email: 'u@test.com', password: 'Password1' }),
-    ).rejects.toThrow('User account is blocked');
+    ).rejects.toThrow('Tài khoản đã bị khóa');
 
     authRepo.findByEmail.mockResolvedValue({
       id: 2,

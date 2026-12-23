@@ -492,7 +492,7 @@ describe('UC-01 Account Management E2E (HTTP + SSE)', () => {
       .post('/auth/sign-in')
       .send({ email: 'cust1@test.com', password: 'Password1' })
       .expect(401);
-    expect(preOtpLogin.body.message).toMatch(/not verified/i);
+    expect(preOtpLogin.body.message).toMatch(/chưa được xác thực/);
 
     const regOtp = sentMails[0].otp!;
     // Wrong OTP rejected (UC-01.6 Alt 4a)
@@ -591,7 +591,7 @@ describe('UC-01 Account Management E2E (HTTP + SSE)', () => {
       .post('/auth/sign-in')
       .send({ email: 'cust2@test.com', password: 'Password1' })
       .expect(401);
-    expect(blockedRes.body.message).toMatch(/blocked/i);
+    expect(blockedRes.body.message).toMatch(/bị khóa/);
   });
 
   it('UC-01.2: logout revokes REST, refresh, and live SSE streams idempotently and enforces SSE ownership', async () => {

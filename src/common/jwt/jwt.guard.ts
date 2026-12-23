@@ -1,13 +1,10 @@
-import {
-  ExecutionContext,
-  Injectable,
-  UnauthorizedException,
-  Logger,
-} from '@nestjs/common';
+import { ExecutionContext, Injectable, Logger } from '@nestjs/common';
 import type { Request } from 'express';
 import { Reflector } from '@nestjs/core';
 import { AuthGuard } from '@nestjs/passport';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
+import { appError } from '@common/errors/app-error';
+import { logSafe } from '@common/errors/log-safe';
 
 @Injectable()
 export class JwtAuthGuard extends AuthGuard('jwt') {
@@ -41,7 +38,7 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
         );
       } catch (err) {
         this.logger.error('Authentication failed for public route!');
-        this.logger.error('Auth Error: ' + JSON.stringify(err));
+        this.logger.error(logSafe(err));
       }
 
       return true;
@@ -64,10 +61,10 @@ export class JwtAuthGuard extends AuthGuard('jwt') {
       }
 
       if (err) {
-        this.logger.error('Auth Error: ' + JSON.stringify(err));
+        this.logger.error(logSafe(err));
       }
 
-      throw err ?? new UnauthorizedException('Authentication failed');
+      throw err ?? appError('AUTH_REQUIRED');
     }
 
     return user as TUser;

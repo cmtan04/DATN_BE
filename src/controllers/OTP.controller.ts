@@ -1,17 +1,11 @@
-import {
-  BadRequestException,
-  Body,
-  Controller,
-  HttpCode,
-  HttpStatus,
-  Post,
-} from '@nestjs/common';
+import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { OtpService } from '@/services/OTP.service';
 import { Public } from '@/common/decorators/public.decorator';
 import { CredentialThrottle } from '@/common/throttle.config';
 import { OtpRequestDto, VerifyOtpDto } from '@/dtos/OTP.dto';
 import { OtpPurpose } from '@/assets/enum/user.enum';
+import { appError } from '@common/errors/app-error';
 
 @ApiTags('OTP')
 @Controller('otp')
@@ -30,7 +24,7 @@ export class OtpController {
     @Body() payload: OtpRequestDto,
   ): Promise<{ success: boolean; message: string }> {
     if (!payload.email) {
-      throw new BadRequestException('Vui lòng cung cấp email hợp lệ!');
+      throw appError('OTP_EMAIL_REQUIRED');
     }
     return await this.otpService.sendOtp(
       payload.email,
@@ -51,7 +45,7 @@ export class OtpController {
     @Body() payload: VerifyOtpDto,
   ): Promise<{ success: boolean; message: string; resetToken?: string }> {
     if (!payload.email || !payload.otp) {
-      throw new BadRequestException('Vui lòng cung cấp đầy đủ email và OTP!');
+      throw appError('OTP_EMAIL_AND_CODE_REQUIRED');
     }
     return await this.otpService.verifyOtp({
       ...payload,

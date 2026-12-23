@@ -1,9 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  NotFoundException,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import {
   GetLocationsQueryDto,
   GetLocationsResponseDto,
@@ -11,6 +6,7 @@ import {
   GetLocationTypeResponseDto,
 } from '@/dtos/location/getLocations.dto';
 import { LocationRepository } from '@/repositories/location.repository';
+import { appError } from '@common/errors/app-error';
 
 const DEFAULT_SEARCH_RADIUS_KM = 10;
 
@@ -23,9 +19,7 @@ export class LocationService {
     userId?: number,
   ): Promise<GetLocationsResponseDto> {
     if (query.isFavourite === true && userId === undefined) {
-      throw new UnauthorizedException(
-        'Authentication required to view favourite locations',
-      );
+      throw appError('AUTH_FAVOURITES_REQUIRE_LOGIN');
     }
 
     if (
@@ -33,9 +27,7 @@ export class LocationService {
       query.maxPrice !== undefined &&
       query.minPrice > query.maxPrice
     ) {
-      throw new BadRequestException(
-        'minPrice must be less than or equal to maxPrice',
-      );
+      throw appError('LOCATION_PRICE_RANGE');
     }
 
     if (
@@ -43,23 +35,17 @@ export class LocationService {
       query.maxArea !== undefined &&
       query.minArea > query.maxArea
     ) {
-      throw new BadRequestException(
-        'minArea must be less than or equal to maxArea',
-      );
+      throw appError('LOCATION_AREA_RANGE');
     }
 
     const hasLat = query.lat !== undefined;
     const hasLng = query.lng !== undefined;
     if (hasLat !== hasLng) {
-      throw new BadRequestException(
-        'Both lat and lng must be provided together',
-      );
+      throw appError('LOCATION_COORDINATES_INCOMPLETE');
     }
 
     if (query.radiusKm !== undefined && (!hasLat || !hasLng)) {
-      throw new BadRequestException(
-        'lat and lng must be provided when radiusKm is specified',
-      );
+      throw appError('LOCATION_RADIUS_NEEDS_POSITION');
     }
 
     const normalizedFilter: GetLocationsQueryDto =
@@ -75,11 +61,11 @@ export class LocationService {
     userId?: number,
   ): Promise<GetLocationDetailResponseDto> {
     if (id <= 0) {
-      throw new BadRequestException('Invalid location ID');
+      throw appError('LOCATION_INVALID_ID');
     }
     const detail = await this.locationRepository.getLocationDetail(id, userId);
     if (!detail) {
-      throw new NotFoundException('Location not found');
+      throw appError('LOCATION_NOT_FOUND');
     }
     return detail;
   }
@@ -93,14 +79,14 @@ export class LocationService {
     userId?: number,
   ): Promise<GetLocationsResponseDto> {
     if (id <= 0) {
-      throw new BadRequestException('Invalid location ID');
+      throw appError('LOCATION_INVALID_ID');
     }
     const related = await this.locationRepository.findRelatedLocations(
       id,
       userId,
     );
     if (!related) {
-      throw new NotFoundException('Location not found');
+      throw appError('LOCATION_NOT_FOUND');
     }
     return related;
   }
@@ -110,7 +96,7 @@ export class LocationService {
     locationId: number,
   ): Promise<{ isFavourite: boolean }> {
     if (locationId <= 0) {
-      throw new BadRequestException('Invalid location ID');
+      throw appError('LOCATION_INVALID_ID');
     }
 
     const alreadyFavourited =
@@ -119,7 +105,7 @@ export class LocationService {
       const available =
         await this.locationRepository.isPublicLocationAvailable(locationId);
       if (!available) {
-        throw new NotFoundException('Location not found');
+        throw appError('LOCATION_NOT_FOUND');
       }
     }
 

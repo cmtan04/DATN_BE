@@ -1,5 +1,5 @@
-import { BadRequestException } from '@nestjs/common';
 import { BookingType } from '@/assets/enum/payment.enum';
+import { appError } from '@common/errors/app-error';
 
 export const DEFAULT_NIGHTLY_CHECKIN_HOUR = 14;
 export const DEFAULT_NIGHTLY_CHECKOUT_HOUR = 12;
@@ -83,9 +83,7 @@ export function resolveBookingWindow(input: {
 
   if (bookingType === BookingType.HOURLY) {
     if (!input.startTime || !input.endTime) {
-      throw new BadRequestException(
-        'Đặt phòng theo giờ yêu cầu đầy đủ startTime và endTime',
-      );
+      throw appError('BOOKING_HOURS_REQUIRED');
     }
 
     const startTime = new Date(input.startTime);
@@ -96,9 +94,7 @@ export function resolveBookingWindow(input: {
       Number.isNaN(endTime.getTime()) ||
       endTime <= startTime
     ) {
-      throw new BadRequestException(
-        'Khoảng thời gian thuê theo giờ không hợp lệ (endTime phải sau startTime)',
-      );
+      throw appError('BOOKING_HOURS_ORDER');
     }
 
     return {
@@ -114,9 +110,7 @@ export function resolveBookingWindow(input: {
   const rawEnd = input.endDate ?? input.endTime;
 
   if (!rawStart || !rawEnd) {
-    throw new BadRequestException(
-      'Đặt phòng theo đêm yêu cầu đầy đủ startDate và endDate',
-    );
+    throw appError('BOOKING_DATES_REQUIRED');
   }
 
   const startDate = parseDateOnly(rawStart);
@@ -127,7 +121,7 @@ export function resolveBookingWindow(input: {
     Number.isNaN(endDate.getTime()) ||
     endDate <= startDate
   ) {
-    throw new BadRequestException('Ngày kết thúc phải sau ngày bắt đầu');
+    throw appError('BOOKING_DATES_ORDER');
   }
 
   const startTime = combineDateAndHour(startDate, DEFAULT_NIGHTLY_CHECKIN_HOUR);
@@ -153,9 +147,7 @@ export function resolveRequestedWindow(
     calculateDurationHours(window.startTime, window.endTime) >
     MAX_STAY_DAYS * 24
   )
-    throw new BadRequestException(
-      `Mỗi lần chỉ đặt được tối đa ${MAX_STAY_DAYS} ngày`,
-    );
+    throw appError('BOOKING_STAY_TOO_LONG', { max: MAX_STAY_DAYS });
   return window;
 }
 

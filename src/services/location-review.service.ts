@@ -1,10 +1,4 @@
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { IsolationLevel, Transactional } from 'typeorm-transactional';
@@ -30,6 +24,7 @@ import {
 
 import { NotificationWriter } from '@/services/notification-writer.service';
 import { NotificationType } from '@/assets/enum/notification.enum';
+import { appError } from '@common/errors/app-error';
 
 @Injectable()
 export class LocationReviewService {
@@ -57,33 +52,27 @@ export class LocationReviewService {
       lock: { mode: 'pessimistic_write' },
     });
     if (!booking) {
-      throw new NotFoundException('Khong tim thay don dat cho');
+      throw appError('BOOKING_NOT_FOUND');
     }
     if (booking.userId !== userId) {
-      throw new ForbiddenException(
-        'Ban khong co quyen danh gia don dat cho nay',
-      );
+      throw appError('REVIEW_BOOKING_NOT_YOURS');
     }
     if (booking.status !== BookingStatus.COMPLETED) {
-      throw new BadRequestException(
-        'Chi duoc danh gia khi don dat cho da hoan thanh (COMPLETED)',
-      );
+      throw appError('REVIEW_BOOKING_NOT_COMPLETED');
     }
 
     const location = await this.locationRepo.findOne({
       where: { id: booking.locationId },
     });
     if (location && location.ownerId === userId) {
-      throw new ForbiddenException(
-        'Chu co so khong duoc tu danh gia dia diem cua minh',
-      );
+      throw appError('REVIEW_OWN_LOCATION');
     }
 
     const existing = await this.locationReviewRepository.findByBookingId(
       dto.bookingId,
     );
     if (existing) {
-      throw new ConflictException('Don dat cho nay da duoc danh gia');
+      throw appError('REVIEW_ALREADY_EXISTS');
     }
 
     const review = await this.locationReviewRepository.createAndSave({
@@ -125,16 +114,14 @@ export class LocationReviewService {
   ): Promise<TBLocationReview> {
     const review = await this.locationReviewRepository.findById(reviewId, true);
     if (!review) {
-      throw new NotFoundException('Khong tim thay danh gia');
+      throw appError('REVIEW_NOT_FOUND');
     }
 
     const location = await this.locationRepo.findOne({
       where: { id: review.locationId },
     });
     if (!location || location.ownerId !== ownerId) {
-      throw new ForbiddenException(
-        'Ban khong co quyen phan hoi danh gia cua dia diem nay',
-      );
+      throw appError('REVIEW_REPLY_FORBIDDEN');
     }
 
     const firstReply = !review.ownerReply && Boolean(dto.ownerReply.trim());
@@ -165,7 +152,7 @@ export class LocationReviewService {
     // Locked: save() would otherwise undo an owner reply committed meanwhile.
     const review = await this.locationReviewRepository.findById(reviewId, true);
     if (!review) {
-      throw new NotFoundException('Khong tim thay danh gia');
+      throw appError('REVIEW_NOT_FOUND');
     }
 
     review.isHidden = dto.isHidden;
@@ -186,14 +173,14 @@ export class LocationReviewService {
   ): Promise<TBReviewReport> {
     const review = await this.locationReviewRepository.findById(reviewId, true);
     if (!review) {
-      throw new NotFoundException('Khong tim thay danh gia');
+      throw appError('REVIEW_NOT_FOUND');
     }
 
     const existing = await this.reviewReportRepo.findOne({
       where: { reviewId, reporterId },
     });
     if (existing) {
-      throw new ConflictException('Ban da bao cao danh gia nay truoc do');
+      throw appError('REVIEW_ALREADY_REPORTED');
     }
 
     const report = await this.reviewReportRepo.save(
@@ -234,7 +221,7 @@ export class LocationReviewService {
       where: { id: locationId },
     });
     if (!location) {
-      throw new NotFoundException('Khong tim thay dia diem');
+      throw appError('LOCATION_NOT_FOUND');
     }
 
     const page = query.page ?? 1;

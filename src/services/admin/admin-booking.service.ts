@@ -1,9 +1,4 @@
-import {
-  ConflictException,
-  Injectable,
-  Logger,
-  NotFoundException,
-} from '@nestjs/common';
+import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import {
   BookingStatus,
@@ -26,6 +21,7 @@ import {
 import { errorName } from '@/utils/db-error.util';
 import { ANY_CASE, contains } from '@/utils/search.util';
 import { AdminModerationService } from './admin-moderation.service';
+import { appError } from '@common/errors/app-error';
 
 /** One request must not run for minutes; the admin repeats it for the rest. */
 const MAX_CANCELLATIONS = 200;
@@ -197,7 +193,7 @@ export class AdminBookingService {
     const exists = await this.dataSource.manager.existsBy(TBLocation, {
       id: locationId,
     });
-    if (!exists) throw new NotFoundException('Không tìm thấy địa điểm');
+    if (!exists) throw appError('LOCATION_NOT_FOUND');
     const totals = await this.upcoming(locationId)
       .leftJoin(
         'tb_payment',
