@@ -1,7 +1,7 @@
 # Session Handoff Task Checklist — `be-datn`
 
 - **Updated**: `2026-12-22`
-- **Branch**: `fix/backend-review-round-5`
+- **Branch**: `fix/backend-review-round-6`
 - **Audit Doc**: [usecase-audit.md](usecase-audit.md) (`46 PASS / 0 PARTIAL / 0 MISMATCH / 0 MISSING` — **100% Backend Complete!**)
 - **Gap Doc**: [gap-analysis.md](gap-analysis.md)
 - **Constitution**: [constitution.md](../.specify/memory/constitution.md) (`v1.1.0`)
@@ -221,3 +221,31 @@ Nhánh `fix/backend-review-round-5`, không có migration.
 - Tải qua chữ ký Cloudinary (web, CMS và mobile đang dùng) chưa bị ràng buộc định dạng ở phía Cloudinary. Muốn chặn phải ký thêm `allowed_formats` và sửa cả ba ứng dụng cùng lúc.
 - Ảnh giấy tờ của Chủ cơ sở là đường link công khai do người đăng ký tự dán.
 - **CMS**: ô nhập mã loại địa điểm nên giới hạn 15 ký tự.
+
+## Review backend vòng 6 (MySQL local + ngrok) · 2026-12-23
+
+Nhánh `fix/backend-review-round-6`, có 1 migration.
+
+- **Email**. Từ chối email có dấu; chỉ nhận tài khoản có email khớp từng ký tự. MySQL coi `á` bằng `a`, nên trước đây người lạ đổi được mật khẩu của người khác qua "Quên mật khẩu".
+- **Giờ**. Mọi kết nối dùng múi giờ UTC. Trước đây ngày do MySQL tự ghi bị lệch 7 tiếng trên máy chạy giờ Việt Nam.
+- **Luồng SSE**. Gửi sự kiện `ping` mỗi 2 phút, vì ngrok ngắt kết nối im lặng quá 5 phút.
+- **CORS**. Trình duyệt nhớ kết quả hỏi quyền, giảm số request qua ngrok.
+
+### Trước khi chạy bản này
+
+1. Dừng backend và sao lưu cơ sở dữ liệu.
+2. Chạy `npm run migration:run` (migration `StoreTimesInUtc`), rồi mới khởi động backend.
+3. Migration cộng bù giờ cho dữ liệu backend đã ghi vào máy chủ này. Nếu dữ liệu được nhập từ TiDB thì các dòng đó vốn đã đúng, **không** chạy migration khi chưa kiểm tra. Câu dưới chỉ đọc: `phut = 430` là đơn bị lệch giờ, `phut = 10` là đơn đã đúng. Có cả hai loại thì đừng chạy.
+
+   ```sql
+   SELECT TIMESTAMPDIFF(MINUTE, CONVERT_TZ(createdAt, @@session.time_zone, '+00:00'), holdExpiresAt) AS phut,
+          COUNT(*) AS so_don
+   FROM tb_booking WHERE holdExpiresAt IS NOT NULL GROUP BY phut;
+   ```
+
+
+### Còn lại
+
+- **Web và CMS**: `EventSource` không gửi được header `ngrok-skip-browser-warning`, nên thông báo trực tiếp có thể bị trang cảnh báo của ngrok miễn phí chặn.
+- Tài khoản cũ có email chứa dấu (nếu có) sẽ không đăng nhập được: `SELECT id FROM tb_user_default WHERE email <> CONVERT(email USING ascii)`.
+- Chưa thử qua ngrok thật.
