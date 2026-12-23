@@ -282,15 +282,16 @@ Nhánh `fix/backend-review-round-8`, không có migration.
 
 ## Review backend vòng 9 (mật khẩu, ngày, dữ liệu demo) · 2026-12-23
 
-Nhánh `fix/backend-review-round-9`, không có migration.
+Nhánh `fix/backend-review-round-9` và `fix/check-in-code-and-seed-ratings`, không có migration.
 
 - **Mật khẩu**. Đổi và đặt lại mật khẩu giữ nguyên khoảng trắng ở đầu và cuối, giống đăng ký và đăng nhập. Trước đây mật khẩu bị lưu khác với chữ người dùng gõ nên không đăng nhập được.
 - **Ngày**. Danh sách đơn, lịch chủ cơ sở và báo cáo chỉ nhận ngày có thật dạng `YYYY-MM-DD`, sai thì trả 400. Trước đây `2026-02-30` gây lỗi 500, còn ngày kèm giờ làm thiếu đơn.
 - **Hồ sơ cá nhân**. `fullName` và `phoneNumber` là `null` thì trả 400 thay vì 500.
-- **Dữ liệu demo**. Thêm hoặc xóa đơn demo xong thì tính lại điểm sao của cơ sở.
+- **Check-in**. Gửi cả QR và mã đơn thì không phân biệt chữ hoa, chữ thường.
+- **Dữ liệu demo**. Mỗi lần chạy script demo thì tính lại điểm sao của mọi cơ sở. Cơ sở chỉ thuê theo giờ không có đơn demo theo đêm.
+- **Seed gốc**. Không ghi sẵn điểm sao nữa; chạy lại cũng không ghi đè điểm thật.
 
 ### Lưu ý và việc còn lại
 
 - Dữ liệu demo đang có vẫn lệch điểm sao cho tới khi chạy lại `src/seed/demo.ts`.
 - Người đã đổi mật khẩu có khoảng trắng ở đầu hoặc cuối trước bản này thì đăng nhập bằng mật khẩu bỏ khoảng trắng đó.
-- Seed gốc vẫn ghi sẵn 4,3 đến 4,9 sao cho cơ sở chưa có đánh giá nào.
