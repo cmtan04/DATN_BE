@@ -101,5 +101,5 @@ Thông báo cho khách về một đơn mang mã đơn đó. Thông báo câu h�
 |---|---|---|---|---|---|---|
 | C-01 | CONFLICT | 002 quy định câu chung; yêu cầu mới cần nội dung thật | Theo yêu cầu mới; vẫn giữ 002 FR-010 (không lộ dữ liệu thanh toán nhạy cảm) | CONFIRMED | Người dùng duyệt 2026-12-23 | FR-001 |
 | C-02 | GAP | Thông báo hoàn tiền và hủy đơn của khách có số tiền và lý do do quản trị viên nhập | Đẩy nguyên văn; người dùng đã được báo là số tiền và lý do có thể hiện trên màn hình khóa | CONFIRMED | Người dùng duyệt 2026-12-23 | FR-001 |
-| A-01 | GAP | Hai loại thông báo có ngân hàng, số tài khoản đã che, số tiền, mã giao dịch | Chỉ đẩy tiêu đề, chi tiết xem trong ứng dụng | ASSUMED | Chờ duyệt Gate 2 | FR-002 |
-| A-02 | GAP | Nội dung quá dài có thể bị dịch vụ đẩy từ chối | Cắt 500 ký tự khi đẩy | ASSUMED | Chờ duyệt Gate 2 | FR-003 |
+| A-01 | GAP | Hai loại thông báo có ngân hàng, số tài khoản đã che, số tiền, mã giao dịch | Chỉ đẩy tiêu đề, chi tiết xem trong ứng dụng | CONFIRMED | Người dùng duyệt Gate 2, 2026-12-23 | FR-002 |
+| A-02 | GAP | Nội dung quá dài có thể bị dịch vụ đẩy từ chối | Cắt 500 ký tự khi đẩy | CONFIRMED | Người dùng duyệt Gate 2, 2026-12-23 | FR-003 |

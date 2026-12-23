@@ -32,6 +32,6 @@ Phạm vi là hợp đồng backend sau triển khai. Giữ toàn bộ đường
 
 - Đăng ký vào tài khoản của phiên. Đăng ký lại cùng token cập nhật bản ghi hiện hành, kể cả đã vô hiệu hóa. Giữ 201 và các trường phản hồi hiện hành cho legacy. Với provider=fcm, phản hồi an toàn gồm id, userId, platform, provider, createdAt và updatedAt, không echo token.
 - provider=fcm chỉ hợp lệ cho android/ios với phiên client có quyền. Giá trị provider/platform không hỗ trợ trả 400. Phiên không hợp lệ trả 401; scope thiếu quyền trả 403. Đăng ký legacy vẫn tương thích và không nhận push. Backend không phân loại token iOS chỉ bằng platform.
-- Giữ nội dung push chung, dùng notificationId/type để tra dữ liệu với tài khoản hiện hành. Mã hết hiệu lực chỉ bị vô hiệu hóa khi lỗi đúng mã của lần đăng ký đã gửi. Không trả raw credential trong lỗi gửi hay log. Trường token echo legacy giữ đúng hành vi hiện hành cho người đăng ký qua HTTPS, không dùng cho quan sát hệ thống.
+- *(Nội dung push chung đã được thay bằng nội dung thật, xem [016](../../016-push-content-target/contracts/notification-target.md). Phần còn lại vẫn áp dụng.)* Giữ nội dung push chung, dùng notificationId/type để tra dữ liệu với tài khoản hiện hành. Mã hết hiệu lực chỉ bị vô hiệu hóa khi lỗi đúng mã của lần đăng ký đã gửi. Không trả raw credential trong lỗi gửi hay log. Trường token echo legacy giữ đúng hành vi hiện hành cho người đăng ký qua HTTPS, không dùng cho quan sát hệ thống.
 
 Xem [ma trận sự kiện](notification-events.md), [mô hình dữ liệu](../data-model.md) và [hướng dẫn kiểm thử](../quickstart.md).

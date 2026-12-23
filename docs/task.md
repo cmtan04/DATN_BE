@@ -349,3 +349,25 @@ Nhánh `015-host-qa`, migration `1798588800000-location-question`. Spec và API:
 - 456 unit, 42 mocked E2E, 160 live E2E trên MySQL 8 local, đều dùng schema tạm; build, lint, typecheck 0 lỗi. payOS, email, FCM dùng stub.
 - Review độc lập: 1 blocker (bộ lọc bỏ sót số viết như `+84 912.345.678`), 4 góp ý. Đã sửa hết; bản sửa chưa được review lại.
 - Chưa kiểm: TiDB.
+
+## Nội dung thông báo đẩy và đích điều hướng · 2026-12-23
+
+Nhánh `016-push-content-target`, migration `1798675200000-notification-target`. Spec: [specs/016-push-content-target](../specs/016-push-content-target/), hợp đồng ở `contracts/notification-target.md`.
+
+- **Nội dung đẩy**. Tiêu đề và nội dung thật, tối đa 500 ký tự. `OWNER_PAYOUT`, `BANK_ACCOUNT_CHANGED` chỉ đẩy tiêu đề vì nội dung có thông tin tài khoản.
+- **Đích**. Thông báo có thêm `bookingCode`, `locationId` (có thể `null`) ở danh sách, SSE, phản hồi đánh dấu đã đọc và dữ liệu FCM. `bookingCode` chỉ có ở thông báo của khách.
+
+### Trước khi phát hành
+
+Chạy migration trước khi khởi động bản mới. Thiếu hai cột thì đọc thông báo, đặt phòng và thanh toán đều lỗi.
+
+### Việc cho các repo khác
+
+- **NEXT -> `mobile-app`**: mở đúng vé, đơn hoặc địa điểm khi chạm; icon thông báo.
+- **CMS, web**: không cần sửa.
+
+### Kiểm chứng
+
+- 469 unit, 42 mocked E2E, 176 live E2E trên MySQL 8 local với schema tạm; build, lint 0 lỗi. payOS, email, FCM dùng stub.
+- Review độc lập: 0 blocker, 2 góp ý về test, đã sửa.
+- Chưa kiểm: FCM thật trên máy Android (làm cùng `mobile-app`), TiDB.
