@@ -1,4 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { ManagedLocationDetailDto } from '@/dtos/location-unlock.dto';
 import { LocationRepository } from '@/repositories/location.repository';
 import {
   GetLocationsResponseDto,
@@ -25,6 +30,18 @@ export class LocationService {
       undefined,
       ownerId,
     );
+  }
+
+  public async getLocation(
+    ownerId: number,
+    id: number,
+  ): Promise<ManagedLocationDetailDto> {
+    const owner = await this.locationRepository.findOwnerIdByLocationId(id);
+    if (owner !== null && owner !== ownerId)
+      throw new ForbiddenException('Địa điểm này không phải của bạn');
+    const location = await this.locationRepository.getManagedLocationDetail(id);
+    if (!location) throw new NotFoundException('Không tìm thấy địa điểm');
+    return location;
   }
 
   @Transactional()

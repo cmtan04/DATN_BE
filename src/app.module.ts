@@ -6,6 +6,7 @@ import { AuthModule } from './modules/auth.module';
 import { LocationModule } from './modules/location.module';
 import { LocationReviewModule } from './modules/location-review.module';
 import { LocationQuestionModule } from './modules/location-question.module';
+import { LocationUnlockModule } from './modules/location-unlock.module';
 import { UserModule } from './modules/user.module';
 import { AdminModule } from './modules/admin.module';
 import { NotificationModule } from './modules/notification.module';
@@ -52,6 +53,7 @@ import { THROTTLER_OPTIONS } from './common/throttle.config';
     LocationModule,
     LocationReviewModule,
     LocationQuestionModule,
+    LocationUnlockModule,
     UserModule,
     AdminModule,
     OwnerModule,

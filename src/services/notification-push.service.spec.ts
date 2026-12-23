@@ -87,6 +87,7 @@ describe('NotificationPushService', () => {
     NotificationType.BOOKING_NO_SHOW,
     NotificationType.NO_SHOW_DECIDED,
     NotificationType.QUESTION_ANSWERED,
+    NotificationType.LOCATION_UNLOCK_REJECTED,
   ])('pushes the real text of %s', async (type) => {
     await service.dispatch({ ...notification, type });
     expect(gateway.send).toHaveBeenCalledTimes(1);

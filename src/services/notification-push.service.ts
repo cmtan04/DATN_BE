@@ -23,6 +23,7 @@ const pushTypes = new Set([
   NotificationType.BOOKING_NO_SHOW,
   NotificationType.NO_SHOW_DECIDED,
   NotificationType.QUESTION_ANSWERED,
+  NotificationType.LOCATION_UNLOCK_REJECTED,
 ]);
 /** Their text names a bank and an account: not for a lock screen. */
 const privateTypes = new Set([
