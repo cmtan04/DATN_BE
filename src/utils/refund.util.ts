@@ -1,12 +1,26 @@
+import { BookingType } from '@/assets/enum/payment.enum';
 import { formatDateString } from './date.util';
+
+/** Check-in time the refund policy counts from. Nightly stays start at 14:00. */
+export const refundCheckInAt = (booking: {
+  bookingType: BookingType;
+  startDate: Date | string;
+  startTime?: Date | null;
+}): Date =>
+  // Nightly bookings of old versions hold a start time that means nothing.
+  booking.bookingType === BookingType.HOURLY && booking.startTime
+    ? booking.startTime
+    : new Date(formatDateString(booking.startDate) + 'T14:00:00+07:00');
 
 export function calculateRefundPercentage(
   bookingStartDate: Date | string,
   bookingStartTime?: Date | null,
 ): number {
-  const checkIn =
-    bookingStartTime ??
-    new Date(formatDateString(bookingStartDate) + 'T14:00:00+07:00');
+  const checkIn = refundCheckInAt({
+    bookingType: bookingStartTime ? BookingType.HOURLY : BookingType.NIGHTLY,
+    startDate: bookingStartDate,
+    startTime: bookingStartTime,
+  });
   const diffHours = (checkIn.getTime() - Date.now()) / 3_600_000;
   if (diffHours >= 72) return 100;
   if (diffHours >= 24) return 50;
