@@ -34,22 +34,27 @@ describe('ReportService', () => {
     const query = jest.fn().mockResolvedValue([]);
     const count = jest.fn().mockResolvedValue(0);
     const manager = { count: jest.fn().mockResolvedValue(0) };
-    const bookings = {
-      query,
-      manager,
-      createQueryBuilder: () => {
-        // Every step returns the builder; there are no rows.
-        const builder: unknown = new Proxy(
-          {},
-          {
-            get: (_, step) =>
-              step === 'getRawMany' ? () => Promise.resolve([]) : () => builder,
-          },
-        );
-        return builder;
-      },
+    const createQueryBuilder = () => {
+      // Every step returns the builder; there are no rows.
+      const builder: unknown = new Proxy(
+        {},
+        {
+          get: (_, step) =>
+            step === 'getRawMany'
+              ? () => Promise.resolve([])
+              : step === 'getRawOne'
+                ? () => Promise.resolve(undefined)
+                : () => builder,
+        },
+      );
+      return builder;
     };
-    const repo = { count, find: () => Promise.resolve([]) };
+    const bookings = { query, manager, createQueryBuilder };
+    const repo = {
+      count,
+      createQueryBuilder,
+      find: () => Promise.resolve([]),
+    };
     const service = new ReportService(
       bookings as never,
       repo as never,

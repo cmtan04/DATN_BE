@@ -1,7 +1,16 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, Min } from 'class-validator';
-import { IsCalendarDay } from '@/common/validators/validators';
+import {
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
+import { IsCalendarDay, MAX_INT, Trim } from '@/common/validators/validators';
 
 export class ReportQueryDto {
   @ApiPropertyOptional({ example: '2026-01-01' })
@@ -25,4 +34,25 @@ export class ReportQueryDto {
   @IsOptional()
   @IsIn(['csv'])
   format?: string = 'csv';
+}
+
+export class AdminReportQueryDto extends ReportQueryDto {
+  @ApiPropertyOptional({ description: 'Only places of this type' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(MAX_INT)
+  locationTypeId?: number;
+
+  @ApiPropertyOptional({
+    example: 'Hà Nội',
+    description: 'Only places in this province, see /admin/reports/provinces',
+  })
+  @IsOptional()
+  @IsString()
+  @Trim()
+  @IsNotEmpty()
+  @MaxLength(255)
+  province?: string;
 }

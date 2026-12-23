@@ -6,7 +6,7 @@ import {
   GetOwnerBookingsQueryDto,
   GetOwnerCalendarQueryDto,
 } from './owner/owner-booking.dto';
-import { ReportQueryDto } from './report.dto';
+import { AdminReportQueryDto, ReportQueryDto } from './report.dto';
 import { UpdateCurrentUserRequestDto } from './user/user.dto';
 
 const invalidFields = (dto: new () => object, input: object) =>
@@ -27,6 +27,7 @@ describe.each([
   GetOwnerBookingsQueryDto,
   GetOwnerCalendarQueryDto,
   ReportQueryDto,
+  AdminReportQueryDto,
 ])('dates of %p', (dto) => {
   it.each(['2026-02-30', '2026-W05', '2026', '2026-12-01T10:00:00Z'])(
     'refuses %s',
@@ -54,4 +55,19 @@ it('refuses to clear a name or phone number, but not an avatar', () => {
     }),
   ).toEqual(['fullName', 'phoneNumber']);
   expect(invalidFields(UpdateCurrentUserRequestDto, {})).toEqual([]);
+});
+
+it('checks the place filters of an admin report', () => {
+  const check = (input: object) => invalidFields(AdminReportQueryDto, input);
+  expect(check({ locationTypeId: '3', province: ' Hà Nội ' })).toEqual([]);
+  expect(
+    plainToInstance(AdminReportQueryDto, {
+      locationTypeId: '3',
+      province: ' Hà Nội ',
+    }),
+  ).toMatchObject({ locationTypeId: 3, province: 'Hà Nội' });
+  for (const locationTypeId of ['0', 'a', '1.5', '2147483648'])
+    expect(check({ locationTypeId })).toEqual(['locationTypeId']);
+  for (const province of ['', '  ', 'x'.repeat(256), ['Hà Nội', 'Huế']])
+    expect(check({ province })).toEqual(['province']);
 });

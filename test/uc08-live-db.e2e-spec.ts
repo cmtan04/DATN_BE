@@ -612,4 +612,269 @@ describeLive('UC-08 live MySQL reports, dashboards & CSV export', () => {
       expect(body.totalRevenue).toBe(token === ownerToken ? 4250000 : 750000);
     }
   });
+
+  // Last on purpose: new places change the occupancy of the cases above.
+  describe('new accounts and place filters', () => {
+    type Figures = {
+      totalRevenue: number;
+      totalBookings: number;
+      totalLocations: number;
+      newUsers: number;
+      newOwners: number;
+      statusCounts: Record<string, number>;
+      series: { revenue: number; bookings: number; occupancyRate: number }[];
+      recentBookings: { locationName: string }[];
+      recentCustomers: { bookingCount: number }[];
+    };
+    const AUGUST = 'fromDate=2026-08-01&toDate=2026-08-10';
+    const insert = async (sql: string, values: (string | number | null)[]) => {
+      const [row] = (await conn.execute(sql, values)) as [
+        { insertId: number },
+        unknown,
+      ];
+      return row.insertId;
+    };
+    const dashboard = (query: string) =>
+      get<Figures>(adminToken, `/admin/dashboard?${query}`);
+    const report = (query: string) =>
+      get<Figures>(adminToken, `/admin/reports/overview?${query}`);
+    /** What the rows of the file add up to, and how many there are. */
+    const file = async (query: string) => {
+      const res = await request(app.getHttpServer())
+        .get(`/admin/reports/export?${query}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .expect(200);
+      const rows = res.text.split('\r\n').slice(1);
+      return {
+        rows: rows.length,
+        revenue: rows.reduce(
+          (sum, row) => sum + Number(row.split(',')[3].replaceAll('"', '')),
+          0,
+        ),
+      };
+    };
+    let homestay = 0;
+    const place: Record<string, number> = {};
+
+    beforeAll(async () => {
+      // As the server does, so that the moments below are UTC.
+      await conn.query("SET time_zone = '+00:00'");
+      homestay = await insert(
+        "INSERT INTO tb_location_type (name, typeUnit, code) VALUES ('Homestay', 'phòng', 'HOME')",
+        [],
+      );
+      const address = (province: string) =>
+        insert(
+          `INSERT INTO tb_location_address (fullAddress, normalFullAddress, province, district, country, lat, lng)
+           VALUES ('1', '1', ?, 'Q', 'Việt Nam', 1, 1)`,
+          [province],
+        );
+      const daNang = await address('Đà Nẵng');
+      for (const [name, type, addressId, deletedAt] of [
+        ['A', homestay, daNang, null],
+        ['B', 1, daNang, null],
+        ['C', null, await address('HA NOI'), null], // no type
+        ['D', homestay, await address('Huế'), '2026-08-09 00:00:00'],
+      ] as const)
+        place[name] = await insert(
+          `INSERT INTO tb_location (name, price, priceUnit, area, maxGuestCount, quantity, ownerId, locationTypeId, locationAddressId, deletedAt)
+           VALUES (?, 1, 'đêm', 1, 1, 1, 1, ?, ?, ?)`,
+          [`Lọc ${name}`, type, addressId, deletedAt],
+        );
+      // Every deposit has its own digit, so a sum tells which places are in it.
+      for (const [locationId, code, deposit, from, to, status] of [
+        [villaId, 'V', 5000000, '08-01', '08-02', BookingStatus.COMPLETED],
+        [place.A, 'A', 100000, '08-02', '08-04', BookingStatus.COMPLETED],
+        [place.B, 'B', 20000, '08-05', '08-06', BookingStatus.COMPLETED],
+        [place.C, 'C', 3000, '08-06', '08-07', BookingStatus.CANCELLED],
+        [place.D, 'D', 400, '08-07', '08-08', BookingStatus.COMPLETED],
+      ] as const) {
+        const id = await insert(
+          `INSERT INTO tb_booking (userId, locationId, bookingCode, startDate, endDate, roomNumber, status, totalAmount, currency, createdAt)
+           VALUES (1, ?, ?, ?, ?, 1, ?, 9000000, 'vnd', '2026-08-01 05:00:00')`,
+          [locationId, `LOC-${code}`, `2026-${from}`, `2026-${to}`, status],
+        );
+        await insert(
+          `INSERT INTO tb_payment (userId, bookingId, payosOrderCode, amount, status, paidAt)
+           VALUES (1, ?, ?, ?, ?, '2026-08-03 05:00:00')`,
+          [id, 90000 + locationId, deposit, PaymentStatus.PAID],
+        );
+      }
+    });
+
+    it('counts the customers and owners who are new in the period', async () => {
+      const user = async (createdAt: string, role = 2, verified = 1) => {
+        const profile = await insert(
+          "INSERT INTO tb_user_profile (fullName, phoneNumber) VALUES ('Mới', '0912345678')",
+          [],
+        );
+        return insert(
+          'INSERT INTO tb_user_default (email, password, userRole, status, isEmailVerified, userProfileId, createdAt) VALUES (?, ?, ?, 0, ?, ?, ?)',
+          [
+            `e2e-uc08-new-${profile}-${tag}@example.test`,
+            'x',
+            role,
+            verified,
+            profile,
+            createdAt,
+          ],
+        );
+      };
+      const apply = (userId: number, status: string, reviewedAt: string) =>
+        insert(
+          `INSERT INTO tb_owner_application (userId, businessName, businessAddress, status, reviewedAt, createdAt)
+           VALUES (?, 'E2E', 'E2E', ?, ?, '2026-02-10 05:00:00')`,
+          [userId, status, reviewedAt],
+        );
+      // 10 to 20 March in Vietnam: both ends count.
+      await user('2026-03-09 17:00:00');
+      await user('2026-03-20 16:59:59');
+      const before = await user('2026-03-09 16:59:59');
+      await user('2026-03-20 17:00:00');
+      await user('2026-03-15 05:00:00', 2, 0); // email not confirmed
+      await user('2026-03-15 05:00:00', 0); // an administrator
+      const nowOwner = await user('2026-03-15 05:00:00', 1);
+      const refused = await user('2026-03-15 05:00:00');
+      await apply(nowOwner, 'APPROVED', '2026-03-16 05:00:00');
+      await apply(nowOwner, 'APPROVED', '2026-03-17 05:00:00');
+      await apply(refused, 'REJECTED', '2026-03-16 05:00:00');
+      await apply(refused, 'APPROVED', '2026-03-20 16:59:59');
+      await apply(before, 'APPROVED', '2026-03-20 17:00:00');
+
+      const march = 'fromDate=2026-03-10&toDate=2026-03-20';
+      expect(await dashboard(march)).toMatchObject({
+        newUsers: 4,
+        newOwners: 2,
+      });
+      expect(
+        await dashboard('fromDate=2026-03-21&toDate=2026-03-21'),
+      ).toMatchObject({ newUsers: 1, newOwners: 1 });
+      // Applied in February, approved in March.
+      expect(
+        await dashboard('fromDate=2026-02-01&toDate=2026-02-28'),
+      ).toMatchObject({ newUsers: 0, newOwners: 0 });
+      // Accounts belong to no place.
+      expect(
+        await dashboard(`${march}&locationTypeId=${homestay}`),
+      ).toMatchObject({ newUsers: 4, newOwners: 2 });
+    });
+
+    it('filters every figure of a place by type, area and both', async () => {
+      const all = await dashboard(AUGUST);
+      const danang = `province=${encodeURIComponent('đà nẵng')}`;
+      const hanoi = `province=${encodeURIComponent('Hà Nội')}`;
+      const hue = `province=${encodeURIComponent('Huế')}`;
+      const type = `locationTypeId=${homestay}`;
+      for (const [filter, revenue, bookings, locations, recent] of [
+        ['', 5123400, 5, 6, null],
+        [type, 100400, 2, 1, ['Lọc A']],
+        ['locationTypeId=1', 5020000, 2, 4, null],
+        [danang, 120000, 2, 2, ['Lọc B', 'Lọc A']],
+        [hanoi, 5003000, 2, 4, null],
+        [`${type}&${danang}`, 100000, 1, 1, ['Lọc A']],
+        [`${type}&${hanoi}`, 0, 0, 0, []],
+        [`locationId=${place.B}&locationTypeId=1`, 20000, 1, 1, ['Lọc B']],
+        [`locationId=${place.A}&locationTypeId=1`, 0, 0, 0, []],
+        // The money of a deleted place stays, the place does not.
+        [hue, 400, 1, 0, []],
+        ['locationTypeId=999999', 0, 0, 0, []],
+        ['province=Atlantis', 0, 0, 0, []],
+      ] as const) {
+        const query = `${AUGUST}&${filter}`;
+        const [board, overview, csv] = [
+          await dashboard(query),
+          await report(query),
+          await file(query),
+        ];
+        const sum = (rows: Figures['series'], key: 'revenue' | 'bookings') =>
+          rows.reduce((total, row) => total + row[key], 0);
+        expect({
+          filter,
+          revenue: [
+            board.totalRevenue,
+            overview.totalRevenue,
+            csv.revenue,
+            sum(board.series, 'revenue'),
+          ],
+          bookings: [
+            board.totalBookings,
+            overview.totalBookings,
+            csv.rows,
+            sum(board.series, 'bookings'),
+            sum(overview.series, 'bookings'),
+          ],
+          locations: board.totalLocations,
+          days: board.series.length,
+        }).toEqual({
+          filter,
+          revenue: Array(4).fill(revenue),
+          bookings: Array(5).fill(bookings),
+          locations,
+          days: 10,
+        });
+        expect(overview.statusCounts).toEqual(board.statusCounts);
+        if (recent)
+          expect([
+            ...new Set(board.recentBookings.map((b) => b.locationName)),
+          ]).toEqual(recent);
+        // Guests are listed without the bookings of deleted places.
+        const guests = overview.recentCustomers.map((c) => c.bookingCount);
+        const deleted = filter === '' || filter === type || filter === hue;
+        const shown = bookings - (deleted ? 1 : 0);
+        expect(guests).toEqual(shown ? [shown] : []);
+        // The rest does not belong to a place.
+        for (const key of ['totalUsers', 'totalOwners', 'pendingQueues'])
+          expect(board).toHaveProperty(key, all[key as keyof Figures]);
+      }
+      expect(
+        (await dashboard(`${AUGUST}&${hanoi}`)).statusCounts,
+      ).toMatchObject({ completed: 1, cancelled: 1 });
+      // Two nights of the only homestay left.
+      expect(
+        (await report(`${AUGUST}&${type}`)).series.map((p) => p.occupancyRate),
+      ).toEqual([0, 100, 100, 0, 0, 0, 0, 0, 0, 0]);
+      // The types add up to everything but the place without a type.
+      expect(5123400 - 100400 - 5020000).toBe(3000);
+    });
+
+    it('refuses filters it cannot read, and leaves owners alone', async () => {
+      for (const path of ['dashboard', 'reports/overview', 'reports/export'])
+        for (const query of [
+          'locationTypeId=0',
+          'locationTypeId=a',
+          'province=',
+        ])
+          await get(adminToken, `/admin/${path}?${query}`, 400);
+      for (const path of ['dashboard', 'reports/revenue'])
+        expect(
+          await get(
+            ownerToken,
+            `/owner/${path}?${PERIOD}&locationTypeId=${homestay}&province=x`,
+          ),
+        ).toEqual(await get(ownerToken, `/owner/${path}?${PERIOD}`));
+    });
+
+    it('lists the provinces that have places', async () => {
+      const url = '/admin/reports/provinces';
+      const provinces = await get<string[]>(adminToken, url);
+      // "HA NOI" is the same province; Huế only has a deleted place.
+      expect(provinces).toEqual(['Đà Nẵng', 'Hà Nội']);
+      for (const province of provinces)
+        expect(
+          (await dashboard(`province=${encodeURIComponent(province)}`))
+            .totalLocations,
+        ).toBeGreaterThan(0);
+      await get(ownerToken, url, 403);
+    });
+
+    it('filters a year of 5.000 bookings within a second', async () => {
+      const query = `fromDate=2024-01-01&toDate=2024-12-31&locationTypeId=1&province=${encodeURIComponent('Hà Nội')}`;
+      for (const read of [dashboard, report]) {
+        const startedAt = Date.now();
+        const { totalRevenue } = await read(query);
+        expect(Date.now() - startedAt).toBeLessThan(1000);
+        expect(totalRevenue).toBe(750000);
+      }
+    });
+  });
 });
