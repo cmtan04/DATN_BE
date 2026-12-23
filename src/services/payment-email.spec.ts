@@ -4,7 +4,13 @@ it('escapes the place name in the confirmation email', async () => {
   const sendMail = jest.fn();
   const service = Object.assign(Object.create(PaymentService.prototype), {
     findBookingById: () =>
-      Promise.resolve({ id: 1, userId: 2, locationId: 3, totalAmount: 1000 }),
+      Promise.resolve({
+        id: 1,
+        userId: 2,
+        locationId: 3,
+        totalAmount: 1_000_000,
+        quotedDepositAmount: 150_000,
+      }),
     paymentRepository: {
       findUserEmail: () => Promise.resolve('e2e@example.test'),
       findLocationById: () =>
@@ -14,6 +20,10 @@ it('escapes the place name in the confirmation email', async () => {
   }) as PaymentService;
   await service.handlePaymentSucceeded(1);
   const [[, , html]] = sendMail.mock.calls as [[string, string, string]];
+  // Only the deposit was paid; the rest is due at the place.
+  expect(html).toMatch(/Đã thanh toán \(tiền cọc\):<\/b> 150\.000 VND/);
+  expect(html).toMatch(/Còn lại trả tại cơ sở:<\/b> 850\.000 VND/);
+  expect(html).not.toContain('Tổng thanh toán');
   expect(html).not.toContain('<a href');
   expect(html).toContain('&lt;a href=&quot;https://evil.test&quot;&gt;Villa');
 });

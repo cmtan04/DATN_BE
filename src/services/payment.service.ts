@@ -212,6 +212,9 @@ export class PaymentService {
       );
       const locationName = escapeHtml(location?.name ?? 'Unknown Location');
 
+      const deposit = await this.getBookingDeposit(booking);
+      const vnd = (amount: number) => amount.toLocaleString('vi-VN') + ' VND';
+
       const htmlContent = `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #ddd; border-radius: 10px;">
           <h2 style="color: #4caf50; text-align: center;">ĐẶT PHÒNG THÀNH CÔNG</h2>
@@ -223,7 +226,9 @@ export class PaymentService {
             <li style="margin-bottom: 10px;"><b>Số lượng phòng:</b> ${booking.roomNumber}</li>
             <li style="margin-bottom: 10px;"><b>Ngày nhận phòng:</b> ${new Date(booking.startDate).toLocaleDateString('vi-VN')}</li>
             <li style="margin-bottom: 10px;"><b>Ngày trả phòng:</b> ${new Date(booking.endDate).toLocaleDateString('vi-VN')}</li>
-            <li style="margin-bottom: 10px;"><b>Tổng thanh toán:</b> ${booking.totalAmount.toLocaleString('vi-VN')} VND</li>
+            <li style="margin-bottom: 10px;"><b>Tổng tiền phòng:</b> ${vnd(booking.totalAmount)}</li>
+            <li style="margin-bottom: 10px;"><b>Đã thanh toán (tiền cọc):</b> ${vnd(deposit)}</li>
+            <li style="margin-bottom: 10px;"><b>Còn lại trả tại cơ sở:</b> ${vnd(Math.max(0, booking.totalAmount - deposit))}</li>
           </ul>
           <p>Nếu bạn có bất kỳ câu hỏi nào, vui lòng liên hệ với bộ phận hỗ trợ của chúng tôi.</p>
           <p style="color: #5f6368; font-size: 13px; text-align: center; margin-top: 30px;">Cảm ơn bạn đã sử dụng dịch vụ!</p>
