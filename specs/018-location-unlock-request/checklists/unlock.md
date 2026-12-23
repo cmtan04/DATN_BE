@@ -8,31 +8,31 @@
 
 ## Requirement Completeness
 
-- [ ] CHK001 Mọi trạng thái của yêu cầu và cách chuyển giữa chúng đã được nêu hết chưa? [Completeness, Spec §Key Entities, §US-3]
-- [ ] CHK002 Có nêu rõ ai nhận thông báo ở từng sự kiện không? [Completeness, Spec §FR-008, §FR-011, §FR-012]
-- [ ] CHK003 Những gì chủ cơ sở sửa được khi bị khóa, và điều duy nhất không được, có rõ không? [Completeness, Spec §FR-003, §US-1]
+- [x] CHK001 Mọi trạng thái của yêu cầu và cách chuyển giữa chúng đã được nêu hết chưa? [Completeness, Spec §Key Entities, §US-3]
+- [x] CHK002 Có nêu rõ ai nhận thông báo ở từng sự kiện không? [Completeness, Spec §FR-008, §FR-011, §FR-012]
+- [x] CHK003 Những gì chủ cơ sở sửa được khi bị khóa, và điều duy nhất không được, có rõ không? [Completeness, Spec §FR-003, §US-1]
 
 ## Requirement Clarity
 
-- [ ] CHK004 "Lần khóa hiện tại" có được định nghĩa đủ để biết yêu cầu cũ có hiện hay không? [Clarity, Spec §US-2]
-- [ ] CHK005 Giới hạn độ dài và bắt buộc của lời nhắn, lý do từ chối có cụ thể không? [Clarity, Spec §FR-006, §FR-012]
-- [ ] CHK006 Quy tắc ảnh, video và ảnh bìa có đủ rõ để không cần đoán không? [Clarity, Spec §FR-015, §FR-016]
+- [x] CHK004 "Lần khóa hiện tại" có được định nghĩa đủ để biết yêu cầu cũ có hiện hay không? [Clarity, Spec §US-2]
+- [x] CHK005 Giới hạn độ dài và bắt buộc của lời nhắn, lý do từ chối có cụ thể không? [Clarity, Spec §FR-006, §FR-012]
+- [x] CHK006 Quy tắc ảnh, video và ảnh bìa có đủ rõ để không cần đoán không? [Clarity, Spec §FR-015, §FR-016]
 
 ## Requirement Consistency
 
-- [ ] CHK007 Yêu cầu khách không thấy thông tin khóa có thống nhất với phần chi tiết cho chủ cơ sở và Quản trị viên không? [Consistency, Spec §FR-002, §FR-004]
-- [ ] CHK008 Trạng thái ẩn sau khi mở khóa có thống nhất giữa các mục không? [Consistency, Spec §Edge Cases, §Decision log A-02]
+- [x] CHK007 Yêu cầu khách không thấy thông tin khóa có thống nhất với phần chi tiết cho chủ cơ sở và Quản trị viên không? [Consistency, Spec §FR-002, §FR-004]
+- [x] CHK008 Trạng thái ẩn sau khi mở khóa có thống nhất giữa các mục không? [Consistency, Spec §Edge Cases, §Decision log A-02]
 
 ## Scenario & Edge Case Coverage
 
-- [ ] CHK009 Các thao tác đồng thời (gửi, mở khóa, từ chối) có kết quả mong đợi rõ ràng không? [Coverage, Spec §Edge Cases, §FR-007]
-- [ ] CHK010 Địa điểm bị khóa từ trước tính năng có được nêu không? [Edge Case, Spec §Edge Cases]
-- [ ] CHK011 Dữ liệu cũ không theo quy tắc video mới có được nêu không? [Edge Case, Spec §Edge Cases]
+- [x] CHK009 Các thao tác đồng thời (gửi, mở khóa, từ chối) có kết quả mong đợi rõ ràng không? [Coverage, Spec §Edge Cases, §FR-007]
+- [x] CHK010 Địa điểm bị khóa từ trước tính năng có được nêu không? [Edge Case, Spec §Edge Cases]
+- [x] CHK011 Dữ liệu cũ không theo quy tắc video mới có được nêu không? [Edge Case, Spec §Edge Cases]
 
 ## Acceptance Criteria Quality
 
-- [ ] CHK012 Các tiêu chí thành công có đo được bằng số không? [Measurability, Spec §SC-001 đến §SC-005]
+- [x] CHK012 Các tiêu chí thành công có đo được bằng số không? [Measurability, Spec §SC-001 đến §SC-005]
 
 ## Dependencies & Assumptions
 
-- [ ] CHK013 A-05 đến A-08 và C-01 có được người duyệt chấp nhận không? [Assumption, Spec §Decision log]
+- [x] CHK013 A-05 đến A-08 và C-01 có được người duyệt chấp nhận không? [Assumption, Spec §Decision log]
