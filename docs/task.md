@@ -437,3 +437,20 @@ Chạy migration trước khi khởi động bản mới. Thiếu cột thì đ�
 - 478 unit, 43 mocked E2E, mọi bộ live E2E trên MySQL 8 local với schema tạm đều đạt, gồm `uc01-live-db` trên server tạm. Build, lint 0 lỗi. payOS, email, FCM dùng stub.
 - Review độc lập: 0 blocker, 1 góp ý về độ phủ test, đã sửa.
 - Chưa kiểm: TiDB, đẩy FCM thật.
+
+## Đánh dấu tất cả thông báo là đã đọc · 2026-12-24
+
+Nhánh `020-mark-all-read`, không có migration. Spec: [specs/020-mark-all-read](../specs/020-mark-all-read/), hợp đồng ở `contracts/mark-all-read.md`.
+
+- **API mới**. `PATCH /notifications/read-all` trả `{ "updated": n }`. Gồm cả thông báo chưa tải về. Chỉ áp dụng cho phía trong token và thông báo chung, nên đọc hết ở web không làm mất dấu chưa đọc ở CMS.
+
+### Việc cho các repo khác
+
+Phát hành backend trước.
+
+- **NEXT -> `cms-datn`**, rồi `fe-datn`, `mobile-app`: nút "Đánh dấu tất cả là đã đọc", chỉ hiện khi còn thông báo chưa đọc.
+
+### Kiểm chứng
+
+- 480 unit, 44 mocked E2E, live E2E `uc20`, `uc19`, `uc02-notifications-live` trên MySQL 8 local với schema tạm đều đạt. Build, lint 0 lỗi.
+- Chưa kiểm: TiDB.

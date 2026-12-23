@@ -105,6 +105,7 @@ Khớp SRS và chi trả phí hủy ngày 2026-12-22 cho UC-04.3, 05.2, 05.3, 07
 ### `UC-02.2`: Đánh dấu thông báo đã đọc
 - **Status**: `[PASS]`
 - `PATCH /notifications/:id/read` kiểm tra quyền sở hữu, trả 403 hoặc 404 khi phù hợp và an toàn khi gọi lại.
+- `PATCH /notifications/read-all` (`020-mark-all-read`) đánh dấu mọi thông báo chưa đọc của phía đang đăng nhập và thông báo chung, trả `{ updated }`, an toàn khi gọi lại.
 
 ### `UC-02.3`: Nhận thông báo thời gian thực (SSE Web Stream)
 - **Status**: `[PASS]`

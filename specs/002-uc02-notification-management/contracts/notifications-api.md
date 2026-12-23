@@ -16,6 +16,10 @@ Phạm vi là hợp đồng backend sau triển khai. Giữ toàn bộ đường
 - id không hợp lệ trả 400, không tồn tại hoặc đã xóa trả 404, thuộc tài khoản khác trả 403. 401 nếu phiên không hợp lệ. Thuộc phía kia (app/web hay CMS) trả 404, xem [019](../../019-notification-audience/contracts/notification-audience.md).
 - Client lấy bộ đếm mới qua GET phiên bản includeUnreadCount=true. Có thể làm mới cache danh sách hiện hành.
 
+## PATCH /notifications/read-all
+
+- Đánh dấu tất cả là đã đọc, xem [020](../../020-mark-all-read/contracts/mark-all-read.md).
+
 ## GET /notifications/stream/:userId
 
 - Giữ tham số token và định dạng EventSource cũ. Nếu client cung cấp audience=client hoặc cms thì đối chiếu với aud của access token. Không có audience thì áp dụng ma trận role–scope với aud đã ký. Admin chỉ cms, User chỉ client, Owner chấp nhận cả hai. *(Đã thay ở [019](../../019-notification-audience/contracts/notification-audience.md): stream chỉ gửi thông báo của phía trong token và thông báo chung.)*
