@@ -26,6 +26,7 @@ import { CreateNotifications1780300000000 } from '@/migrations/1780300000000-cre
 import { CreateUserDeviceToken1785000000000 } from '@/migrations/1785000000000-create-user-device-token';
 import { Uc02NotificationDelivery1797465600000 } from '@/migrations/1797465600000-uc02-notification-delivery';
 import { NotificationTarget1798675200000 } from '@/migrations/1798675200000-notification-target';
+import { NotificationAudience1798848000000 } from '@/migrations/1798848000000-notification-audience';
 
 const describeLive =
   process.env.UC02_MYSQL_E2E === '1' ? describe : describe.skip;
@@ -280,6 +281,7 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
   });
   it('rolls back history with the transaction and suppresses a committed replay', async () => {
     await migration.up(runner);
+    await new NotificationAudience1798848000000().up(runner);
     if (!dataSource) throw new Error('Missing fixture data source');
     const repo = new NotificationRepository(
       dataSource.getRepository(TBNotification),
@@ -292,6 +294,7 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
         message: 'Fixture',
         type: NotificationType.PAYMENT_SUCCEEDED,
         eventKey: 'payment:44:succeeded',
+        audience: 'client' as const,
       },
     ];
     await expect(
@@ -300,16 +303,16 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
         throw new Error('fixture rollback');
       }),
     ).rejects.toThrow('fixture rollback');
-    expect(await repo.findByUserId(44)).toEqual([]);
+    expect(await repo.findByUserId(44, 'client')).toEqual([]);
     expect(
       await dataSource.transaction((manager) => repo.createMany(manager, rows)),
     ).toHaveLength(1);
     expect(
       await dataSource.transaction((manager) => repo.createMany(manager, rows)),
     ).toEqual([]);
-    const [item] = await repo.findByUserId(44);
+    const [item] = await repo.findByUserId(44, 'client');
     await Promise.all([repo.markRead(item.id, 44), repo.markRead(item.id, 44)]);
-    expect(await repo.findByUserId(44)).toEqual([
+    expect(await repo.findByUserId(44, 'client')).toEqual([
       expect.objectContaining({ isRead: true }),
     ]);
   });
@@ -355,6 +358,7 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
           eventKey: 'booking:' + row.id + ':' + type,
           title: 'Fixture',
           message: 'Fixture',
+          audience: 'client',
         },
       ]);
     jest.spyOn(writer, 'activeAdminIds').mockResolvedValue([]);
@@ -422,7 +426,7 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
       service.handleWebhook(callback),
     ]);
     const final = await booking.findOneByOrFail({ id: 91 });
-    const items = await history.findByUserId(42);
+    const items = await history.findByUserId(42, 'client');
     const captured = await receipt.find();
     expect(captured).toHaveLength(1);
     const closed = final.status === BookingStatus.CANCELLED;
@@ -453,6 +457,6 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
     await expect(service.handleWebhook(callback)).resolves.toEqual({
       message: 'Webhook already processed',
     });
-    expect(await history.findByUserId(42)).toHaveLength(items.length);
+    expect(await history.findByUserId(42, 'client')).toHaveLength(items.length);
   }, 15000);
 });

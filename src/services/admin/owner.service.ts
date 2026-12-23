@@ -117,6 +117,7 @@ export class OwnerService {
           {
             userId,
             type: NotificationType.OWNER_APPLICATION_DECIDED,
+            audience: 'client',
             eventKey:
               'owner-application:' +
               (application?.id ?? 'legacy:' + userId) +

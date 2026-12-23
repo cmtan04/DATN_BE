@@ -106,6 +106,7 @@ export class LocationReviewService {
         {
           userId: location.ownerId,
           type: NotificationType.REVIEW_CREATED,
+          audience: 'cms',
           eventKey: 'review:' + review.id + ':created',
           title: 'Có đánh giá mới',
           message: `Địa điểm "${location.name}" vừa nhận được đánh giá ${dto.rating} sao.`,
@@ -145,6 +146,7 @@ export class LocationReviewService {
         {
           userId: review.userId,
           type: NotificationType.REVIEW_REPLIED,
+          audience: 'client',
           eventKey: 'review:' + review.id + ':first-reply',
           title: 'Đánh giá có phản hồi',
           message: 'Chủ cơ sở đã phản hồi đánh giá của bạn.',
@@ -212,6 +214,7 @@ export class LocationReviewService {
         admins.map((admin) => ({
           userId: admin.id,
           type: NotificationType.REVIEW_REPORTED,
+          audience: 'cms',
           eventKey: `review-report:${report.id}:admin:${admin.id}`,
           title: 'Có báo cáo đánh giá vi phạm mới',
           message: `Đánh giá #${reviewId} vừa bị báo cáo với lý do: ${dto.reason}`,

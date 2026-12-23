@@ -1,4 +1,5 @@
 import { NotificationType } from '@/assets/enum/notification.enum';
+import type { TokenAudience } from '@/common/decorators/audience.decorator';
 import { Column, Entity, Index } from 'typeorm';
 import { BaseEntity } from './base.entity';
 
@@ -36,4 +37,8 @@ export class TBNotification extends BaseEntity {
 
   @Column({ type: 'int', nullable: true })
   locationId: number | null;
+
+  /** Who may see it: the app and web, or the CMS. Both when null. */
+  @Column({ type: 'varchar', length: 8, nullable: true })
+  audience: TokenAudience | null;
 }

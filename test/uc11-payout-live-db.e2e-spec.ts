@@ -251,11 +251,11 @@ describeLive('UC-11 live MySQL owner payouts', () => {
       payouts: [{ id: expect.any(Number) as number, amount: 75000 }],
       refund: 0,
     });
-    const notices = await rows<{ message: string }>(
-      "SELECT message FROM tb_notification WHERE userId = ? AND type = 'OWNER_PAYOUT'",
+    const notices = await rows<{ message: string; audience: string }>(
+      "SELECT message, audience FROM tb_notification WHERE userId = ? AND type = 'OWNER_PAYOUT'",
       [ownerId],
     );
-    expect(notices).toHaveLength(2);
+    expect(notices.map(({ audience }) => audience)).toEqual(['cms', 'cms']);
     expect(notices[0].message).toContain('khai báo tài khoản');
   });
 
@@ -355,10 +355,10 @@ describeLive('UC-11 live MySQL owner payouts', () => {
       409,
     );
     const paid = await rows<{ message: string }>(
-      'SELECT message FROM tb_notification WHERE eventKey = ' +
+      'SELECT audience FROM tb_notification WHERE eventKey = ' +
         `'payout:${id}:paid'`,
     );
-    expect(paid).toHaveLength(1);
+    expect(paid).toEqual([{ audience: 'cms' }]);
 
     // One bank reference cannot settle two payouts.
     const second = await pendingPayout();
@@ -392,9 +392,13 @@ describeLive('UC-11 live MySQL owner payouts', () => {
     }).expect(200);
     expect(change.body).toMatchObject({ processingPayouts: before.length });
     const warned = await rows<object>(
-      `SELECT userId FROM tb_notification WHERE eventKey LIKE 'payout:${id}:v1:bank-changed:%'`,
+      `SELECT userId, audience FROM tb_notification WHERE eventKey LIKE 'payout:${id}:v1:bank-changed:%'`,
     );
-    expect(warned).toEqual([{ userId: admin }]);
+    expect(warned).toEqual([{ userId: admin, audience: 'cms' }]);
+    const told = await rows<{ audience: string }>(
+      "SELECT DISTINCT audience FROM tb_notification WHERE eventKey LIKE 'bank-account:%'",
+    );
+    expect(told).toEqual([{ audience: 'cms' }]);
     const view = await call(admin, 'get', url).expect(200);
     expect(view.body).toMatchObject({
       bank: A,

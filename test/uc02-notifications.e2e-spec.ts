@@ -55,13 +55,18 @@ describe('UC-02 Notifications HTTP', () => {
   let app: INestApplication;
   let read: boolean;
   const blacklist = new Set<string>();
-  const item = (id: number, userId: number) => ({
+  const item = (
+    id: number,
+    userId: number,
+    audience: 'client' | 'cms' | null = null,
+  ) => ({
     id,
     userId,
     title: 'Title',
     message: 'Body',
     isRead: read,
     type: NotificationType.GENERAL,
+    audience,
     createdAt: now,
     updatedAt: now,
   });
@@ -106,10 +111,18 @@ describe('UC-02 Notifications HTTP', () => {
         {
           provide: NotificationRepository,
           useValue: {
-            findByUserId: (userId: number) =>
-              Promise.resolve(userId === 1 ? [item(8, 1)] : []),
+            findByUserId: (userId: number, audience: string) =>
+              Promise.resolve(
+                [item(8, 1), item(31, 3, 'client'), item(32, 3, 'cms')].filter(
+                  (row) =>
+                    row.userId === userId &&
+                    [audience, null].includes(row.audience),
+                ),
+              ),
             findById: (id: number) =>
-              Promise.resolve(id === 8 ? item(id, 1) : null),
+              Promise.resolve(
+                id === 8 ? item(id, 1) : id === 32 ? item(id, 3, 'cms') : null,
+              ),
             markRead: markRead.mockImplementation(() => {
               read = true;
               return Promise.resolve();
@@ -193,6 +206,47 @@ describe('UC-02 Notifications HTTP', () => {
       .auth(token(), { type: 'bearer' })
       .expect(200);
     expect(result.body).toMatchObject({ unreadCount: 0 });
+  });
+
+  it('takes the side from the token, in the list, in mark-read and in the stream', async () => {
+    const legacy = jwt.sign({ sub: 3 }, { jwtid: 'legacy', expiresIn: '10m' });
+    for (const [jwtToken, id] of [
+      [token(3, 'client'), 31],
+      [token(3, 'cms'), 32],
+      [legacy, 31],
+    ] as const) {
+      const { body } = await api()
+        .get('/notifications/me?audience=cms')
+        .auth(jwtToken, { type: 'bearer' })
+        .expect(200);
+      expect((body as { id: number }[]).map((row) => row.id)).toEqual([id]);
+    }
+    const read = (jwtToken: string) =>
+      api().patch('/notifications/32/read').auth(jwtToken, { type: 'bearer' });
+    await read(token(3, 'client')).expect(404);
+    await read(token(3, 'cms')).expect(200);
+
+    const controller = app.get(NotificationController);
+    const seen: Record<string, number[]> = { client: [], cms: [] };
+    const open = await Promise.all(
+      Object.keys(seen).map(async (aud) =>
+        (await controller.streamNotifications(3, token(3, aud))).subscribe(
+          ({ data }) => seen[aud].push((data as { id: number }).id),
+        ),
+      ),
+    );
+    try {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      for (const [id, audience] of [
+        [1, 'client'],
+        [2, 'cms'],
+        [3, null],
+      ] as const)
+        events.emit('notification.3', item(id, 3, audience));
+      expect(seen).toEqual({ client: [1, 3], cms: [2, 3] });
+    } finally {
+      for (const subscription of open) subscription.unsubscribe();
+    }
   });
 
   it('rejects wrong-account, revoked or cross-scope SSE connections', async () => {

@@ -469,12 +469,13 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
     });
     const alerts = () =>
       db.query(
-        "SELECT u.userRole, n.message FROM tb_notification n JOIN tb_user_default u ON u.id = n.userId WHERE n.eventKey LIKE 'payment:%:reconcile:%'",
+        "SELECT u.userRole, n.message, n.audience FROM tb_notification n JOIN tb_user_default u ON u.id = n.userId WHERE n.eventKey LIKE 'payment:%:reconcile:%'",
       );
     expect(await alerts()).toEqual([
       {
         userRole: UserRole.ADMIN,
         message: expect.stringContaining(booking.bookingCode) as string,
+        audience: 'cms',
       },
     ]);
     await webhook(payment).expect(200);

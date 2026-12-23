@@ -901,6 +901,7 @@ export class BankTransferService {
       admins.map((userId) => ({
         userId,
         type: NotificationType.TRANSFER_ALERT,
+        audience: 'cms',
         eventKey: `transfer:${row.id}:${reason}`,
         title,
         message: `Khoản ${source}, mã lệnh ${row.referenceId}. ${detail}`,

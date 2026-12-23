@@ -100,6 +100,7 @@ export const completedNotice = (
 ) => ({
   userId: booking.userId,
   type: NotificationType.BOOKING_COMPLETED,
+  audience: 'client' as const,
   eventKey: `booking:${booking.id}:completed`,
   title: 'Chuyến đi đã hoàn tất',
   message: `Cảm ơn bạn đã lưu trú tại ${locationName} (đơn ${booking.bookingCode}). Hãy chia sẻ đánh giá của bạn về cơ sở này.`,

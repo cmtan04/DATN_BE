@@ -1,4 +1,5 @@
 import { NotificationType } from '@/assets/enum/notification.enum';
+import type { TokenAudience } from '@/common/decorators/audience.decorator';
 import { Trim } from '@/common/validators/validators';
 import {
   DEVICE_PLATFORMS,
@@ -36,6 +37,13 @@ export class NotificationResponseDto {
     description: 'Location to open',
   })
   locationId: number | null;
+
+  @ApiProperty({
+    enum: ['client', 'cms'],
+    nullable: true,
+    description: 'client: app and web. cms: CMS. null: both',
+  })
+  audience: TokenAudience | null;
 
   @ApiProperty() createdAt: Date;
   @ApiProperty() updatedAt: Date;

@@ -167,6 +167,7 @@ export class PayoutService {
         {
           userId: ownerId,
           type: NotificationType.BANK_ACCOUNT_CHANGED,
+          audience: 'cms',
           eventKey: `bank-account:${ownerId}:${changedAt.getTime()}`,
           title: 'Tài khoản nhận tiền đã thay đổi',
           message: `Tài khoản nhận tiền mới: ${account}.${note}`,
@@ -195,6 +196,7 @@ export class PayoutService {
           {
             userId: payout.claimedBy,
             type: NotificationType.BANK_ACCOUNT_CHANGED,
+            audience: 'cms',
             eventKey: `payout:${payout.id}:v${payout.claimVersion}:bank-changed:${changedAt.getTime()}`,
             title: 'Chủ cơ sở vừa đổi tài khoản nhận tiền',
             message:
@@ -348,6 +350,7 @@ export class PayoutService {
         {
           userId: payout.ownerId,
           type: NotificationType.OWNER_PAYOUT,
+          audience: 'cms',
           eventKey: `payout:${payout.id}:paid`,
           title: noShow.size
             ? 'Đã chuyển phần cọc khách không đến của bạn'

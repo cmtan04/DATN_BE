@@ -165,13 +165,15 @@ describe('BankTransferService', () => {
     ...changes,
   });
   const lost = new PayoutUnknownError('socket hang up');
-  const alerts = () => [
-    ...new Set(
-      (notifications.stage.mock.calls as [{ eventKey: string }[]][]).map(
-        ([[{ eventKey }]]) => eventKey.split(':')[2],
-      ),
-    ),
-  ];
+  const alerts = () => {
+    const calls = notifications.stage.mock.calls as [
+      { eventKey: string; audience: string }[],
+    ][];
+    for (const [[{ audience }]] of calls) expect(audience).toBe('cms');
+    return [
+      ...new Set(calls.map(([[{ eventKey }]]) => eventKey.split(':')[2])),
+    ];
+  };
   const advance = () => service.advance(1).catch(() => undefined);
 
   beforeEach(() => {

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, IsNull, QueryFailedError, Repository } from 'typeorm';
 import { NotificationType } from '@/assets/enum/notification.enum';
+import type { TokenAudience } from '@/common/decorators/audience.decorator';
 import {
   DeviceTokenResponseDto,
   NotificationResponseDto,
@@ -22,9 +23,19 @@ export interface CreateNotificationData {
   /** Only for the guest who made the booking: others cannot open it. */
   bookingCode?: string | null;
   locationId?: number;
+  /** null shows it on both sides. */
+  audience: TokenAudience | null;
 }
 
 export const NOTIFICATION_PAGE_SIZE = 100;
+
+const visibleTo = (
+  audience: TokenAudience,
+  where: { userId: number; isRead?: boolean },
+) => [
+  { ...where, audience },
+  { ...where, audience: IsNull() },
+];
 
 export interface UpsertDeviceTokenData {
   userId: number;
@@ -87,10 +98,11 @@ export class NotificationRepository {
 
   public async findByUserId(
     userId: number,
+    audience: TokenAudience,
     page = 1,
   ): Promise<NotificationResponseDto[]> {
     const rows = await this.notification.find({
-      where: { userId },
+      where: visibleTo(audience, { userId }),
       order: { createdAt: 'DESC', id: 'DESC' },
       skip: (page - 1) * NOTIFICATION_PAGE_SIZE,
       take: NOTIFICATION_PAGE_SIZE,
@@ -98,8 +110,13 @@ export class NotificationRepository {
     return rows.map((row) => this.mapResponse(row));
   }
 
-  public async countUnread(userId: number): Promise<number> {
-    return this.notification.count({ where: { userId, isRead: false } });
+  public async countUnread(
+    userId: number,
+    audience: TokenAudience,
+  ): Promise<number> {
+    return this.notification.count({
+      where: visibleTo(audience, { userId, isRead: false }),
+    });
   }
 
   public async findById(id: number): Promise<TBNotification | null> {
@@ -193,6 +210,7 @@ export class NotificationRepository {
       type: row.type ?? NotificationType.GENERAL,
       bookingCode: row.bookingCode ?? null,
       locationId: row.locationId ?? null,
+      audience: row.audience ?? null,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     };

@@ -701,6 +701,7 @@ export class BookingService {
         {
           userId: booking.userId,
           type: NotificationType.BOOKING_CHECKED_IN,
+          audience: 'client',
           eventKey: `booking:${booking.id}:checked-in`,
           title: 'Nhận phòng thành công',
           message: `Bạn đã nhận phòng tại ${location.name} (đơn ${booking.bookingCode}).`,

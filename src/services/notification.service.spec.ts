@@ -11,6 +11,7 @@ describe('NotificationService ownership and counters', () => {
     message: 'Body',
     isRead: false,
     type: NotificationType.GENERAL,
+    audience: 'client' as 'client' | null,
     createdAt: date,
     updatedAt: date,
   };
@@ -34,15 +35,20 @@ describe('NotificationService ownership and counters', () => {
     repo.findByUserId
       .mockResolvedValueOnce([item, { ...item, isRead: true }])
       .mockResolvedValueOnce([]);
-    expect(await service.getCurrentUserNotifications(5, true)).toEqual({
+    expect(
+      await service.getCurrentUserNotifications(5, 'client', true),
+    ).toEqual({
       items: [item, { ...item, isRead: true }],
       unreadCount: 1,
     });
-    expect(await service.getCurrentUserNotifications(5, true)).toEqual({
+    expect(
+      await service.getCurrentUserNotifications(5, 'client', true),
+    ).toEqual({
       items: [],
       unreadCount: 0,
     });
     expect(repo.findByUserId).toHaveBeenCalledTimes(2);
+    expect(repo.findByUserId).toHaveBeenCalledWith(5, 'client', 1);
     expect(repo.countUnread).not.toHaveBeenCalled();
   });
 
@@ -53,29 +59,41 @@ describe('NotificationService ownership and counters', () => {
       .mockResolvedValueOnce([item]);
     for (const page of [1, 2])
       expect(
-        await service.getCurrentUserNotifications(5, true, page),
+        await service.getCurrentUserNotifications(5, 'client', true, page),
       ).toMatchObject({ unreadCount: 250 });
+    expect(repo.countUnread).toHaveBeenCalledWith(5, 'client');
   });
 
   it('rejects missing and cross-account records without writing', async () => {
     repo.findById.mockResolvedValueOnce(null).mockResolvedValueOnce(item);
     await expect(
-      service.markCurrentUserNotificationRead(5, 1),
+      service.markCurrentUserNotificationRead(5, 1, 'client'),
     ).rejects.toMatchObject({ status: 404 });
     await expect(
-      service.markCurrentUserNotificationRead(6, 10),
+      service.markCurrentUserNotificationRead(6, 10, 'client'),
     ).rejects.toMatchObject({ status: 403 });
     expect(repo.markRead).not.toHaveBeenCalled();
+  });
+
+  it('hides the notifications of the other side, but not the shared ones', async () => {
+    repo.findById.mockResolvedValue(item);
+    await expect(
+      service.markCurrentUserNotificationRead(5, 10, 'cms'),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(repo.markRead).not.toHaveBeenCalled();
+    repo.findById.mockResolvedValue({ ...item, audience: null });
+    await service.markCurrentUserNotificationRead(5, 10, 'cms');
+    expect(repo.markRead).toHaveBeenCalledTimes(1);
   });
 
   it('marks once and returns the stored read state', async () => {
     const stored = { ...item, isRead: true };
     repo.findById.mockResolvedValueOnce(item).mockResolvedValue(stored);
     await expect(
-      service.markCurrentUserNotificationRead(5, 10),
+      service.markCurrentUserNotificationRead(5, 10, 'client'),
     ).resolves.toEqual(stored);
     await expect(
-      service.markCurrentUserNotificationRead(5, 10),
+      service.markCurrentUserNotificationRead(5, 10, 'client'),
     ).resolves.toEqual(stored);
     expect(repo.markRead).toHaveBeenCalledTimes(1);
     expect(repo.markRead).toHaveBeenCalledWith(10, 5);
