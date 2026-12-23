@@ -22,7 +22,7 @@ Cả hai luôn có mặt; `null` khi không có.
 
 - Giá trị trong `data` luôn là chuỗi, kể cả `locationId`.
 - `bookingCode`, `locationId` vắng mặt khi trống.
-- `BANK_ACCOUNT_CHANGED`, `OWNER_PAYOUT`: `body` là "Mở ứng dụng để xem chi tiết.".
+- `BANK_ACCOUNT_CHANGED`, `OWNER_PAYOUT` và mọi thông báo phía CMS không còn được đẩy, xem [019](../../019-notification-audience/contracts/notification-audience.md).
 - `body` dài tối đa 500 ký tự.
 
 ## Client

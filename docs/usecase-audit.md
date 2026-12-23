@@ -98,6 +98,7 @@ Khớp SRS và chi trả phí hủy ngày 2026-12-22 cho UC-04.3, 05.2, 05.3, 07
 ## UC-02: Quản lý thông báo
 
 ### `UC-02.1`: Xem danh sách thông báo cá nhân
+- **Cập nhật 2026-12-24** (`019-notification-audience`): thông báo quản lý cơ sở và của Quản trị viên chỉ có trên CMS; app và web chỉ có thông báo của người đặt. Áp dụng cho danh sách, số chưa đọc, đánh dấu đã đọc, SSE và push.
 - **Status**: `[PASS]`
 - `GET /notifications/me` trả 100 thông báo mỗi trang (`page`), giữ phản hồi mảng cho client cũ và trả `{ items, unreadCount }` khi yêu cầu `includeUnreadCount=true`. Lịch sử có `type` và được giới hạn theo tài khoản.
 

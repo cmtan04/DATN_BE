@@ -137,7 +137,7 @@ Chủ cơ sở và Quản trị viên dùng CMS chỉ thấy việc cần quản
 | ID | Type | Content | Decision / Assumption | Status | Source | Impact |
 |---|---|---|---|---|---|---|
 | Q-01 | CONFLICT | App và web nhận cả thông báo quản lý | Ẩn; chấp nhận mất đẩy đơn mới về điện thoại | RESOLVED | Người dùng, 2026-12-24 | FR-003, FR-004, FR-007 |
-| A-01 | GAP | CMS có hiện đơn tự đặt của Chủ cơ sở không | Không, để hai phía tách hẳn | ASSUMED | Đã nêu trước khi người dùng duyệt lộ trình; chờ xác nhận ở Gate 2 | US2 |
-| A-02 | GAP | Cảnh báo đổi tài khoản nhận tiền không còn được đẩy về điện thoại | Chỉ ở CMS; email cảnh báo vẫn gửi như cũ | ASSUMED | Đã nêu trước khi người dùng duyệt lộ trình; chờ xác nhận ở Gate 2 | FR-007 |
+| A-01 | GAP | CMS có hiện đơn tự đặt của Chủ cơ sở không | Không, để hai phía tách hẳn | CONFIRMED | Người dùng duyệt Gate 2, 2026-12-24 | US2 |
+| A-02 | GAP | Cảnh báo đổi tài khoản nhận tiền không còn được đẩy về điện thoại | Chỉ ở CMS; email cảnh báo vẫn gửi như cũ | CONFIRMED | Người dùng duyệt Gate 2, 2026-12-24 | FR-007 |
 | C-01 | CONFLICT | 016 quy định đẩy và cách che nội dung cho chi trả và đổi tài khoản nhận tiền | Không còn đẩy hai loại này, nên quy định che (016 FR-002) hết tác dụng và quy định giữ nguyên danh sách loại được đẩy (016 FR-010) được thay | CONFIRMED | Hệ quả của Q-01 và A-02 | FR-007 |
 | C-02 | CONFLICT | 018 đẩy thông báo từ chối mở khóa địa điểm | Không còn đẩy, vì là thông báo quản lý; cập nhật hợp đồng 018 | CONFIRMED | Hệ quả của Q-01 | FR-007 |
