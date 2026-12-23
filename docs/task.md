@@ -1,7 +1,7 @@
 # Session Handoff Task Checklist — `be-datn`
 
-- **Updated**: `2026-12-22`
-- **Branch**: `fix/backend-review-round-7`
+- **Updated**: `2026-12-23`
+- **Branch**: `fix/backend-review-round-8`
 - **Audit Doc**: [usecase-audit.md](usecase-audit.md) (`46 PASS / 0 PARTIAL / 0 MISMATCH / 0 MISSING` — **100% Backend Complete!**)
 - **Gap Doc**: [gap-analysis.md](gap-analysis.md)
 - **Constitution**: [constitution.md](../.specify/memory/constitution.md) (`v1.1.0`)
@@ -264,3 +264,18 @@ Nhánh `fix/backend-review-round-7`, không có migration.
 - Lần chạy đầu, link đã trả trong 30 ngày qua mà chưa từng có webhook sẽ sinh yêu cầu hoàn tiền. Nếu admin đã chuyển tay cho khách nào trong số đó thì nhận chuyển tay yêu cầu đó và nhập mã giao dịch cũ, đừng duyệt chuyển lần nữa. Các yêu cầu này không từ chối được.
 - Khách trả cọc làm nhiều lần chuyển thì đơn không tự xác nhận, chỉ báo admin.
 - Giao dịch từ link và từ webhook được coi là một nếu cùng mã đơn và cùng thời điểm. Chưa kiểm chứng điều này với payOS thật.
+
+## Review backend vòng 8 (giá đêm, tài khoản chưa xác thực) · 2026-12-23
+
+Nhánh `fix/backend-review-round-8`, không có migration.
+
+- **Cơ sở chỉ thuê theo giờ**. Có giá giờ mà không có giá đêm thì không đặt theo đêm được. Trước đây cả đêm chỉ tính bằng giá một giờ.
+- **Đăng ký chủ cơ sở**. Email mới đăng ký dở, chưa xác thực, dùng tiếp được khi nhập đúng mã OTP; mật khẩu và thông tin cũ bị thay.
+- **Đặt lại mật khẩu**. Nhập đúng mã gửi tới email thì email được coi là đã xác thực, đăng nhập được ngay.
+- **Lịch chủ cơ sở**. Chỉ gửi một ngày thì kỳ xem kéo tới đầu hoặc cuối tháng của ngày đó.
+
+### Lưu ý và việc còn lại
+
+- Cơ sở cũ có giá giờ nhưng thiếu giá đêm sẽ ngừng nhận đặt theo đêm. Xem danh sách: `SELECT id, name, price, priceUnit, hourlyPrice FROM tb_location WHERE hourlyPrice > 0 AND nightlyPrice IS NULL AND deletedAt IS NULL`. Cơ sở nào có cho thuê đêm thì điền giá đêm trong CMS.
+- **CMS**: form sửa cơ sở chỉ theo giờ tự chọn "cả hai" và điền giá giờ vào ô giá đêm; bấm lưu là ghi giá sai. Trang lịch chỉ tải tháng hiện tại.
+- **Web**: cần ẩn hình thức theo đêm với cơ sở chỉ theo giờ.
