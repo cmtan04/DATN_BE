@@ -27,7 +27,7 @@ Quản trị viên sửa tên, đổi biểu tượng, bật/tắt hoặc xóa m
 **Acceptance Scenarios**:
 
 1. **Given** một tiện ích, **When** Quản trị viên đổi tên hoặc biểu tượng, **Then** danh sách trả giá trị mới.
-2. **Given** tên mới trùng tiện ích khác (không phân biệt hoa thường, khoảng trắng hai đầu), **When** lưu, **Then** hệ thống từ chối và không đổi gì.
+2. **Given** tên mới trùng tiện ích khác (không phân biệt hoa thường, khoảng trắng hai đầu), **When** lưu, **Then** hệ thống từ chối và không đổi gì. Tạo mới với tên đã có cũng bị từ chối.
 3. **Given** tiện ích hoặc loại hình đang bật, **When** Quản trị viên tắt rồi tải lại, **Then** mục đó vẫn có trong danh sách và được đánh dấu đã tắt.
 4. **Given** loại hình hoặc tiện ích đã tắt, **When** Chủ cơ sở chọn nó cho địa điểm mới, hoặc thêm vào địa điểm chưa dùng nó, **Then** hệ thống từ chối.
 5. **Given** địa điểm đang dùng tiện ích vừa bị tắt, **When** khách xem chi tiết hoặc lọc theo tiện ích đó, **Then** chi tiết không còn tiện ích này và lọc theo nó không ra địa điểm nào; địa điểm vẫn hiển thị và nhận đặt. Bật lại thì trở về như cũ.
@@ -127,7 +127,7 @@ Quản trị viên và Chủ cơ sở lọc danh sách địa điểm theo đang
 - **FR-014**: Danh sách địa điểm của Quản trị viên MUST có ngày tạo, giá theo giờ, giá theo đêm, số giờ tối thiểu, thời gian đệm, quận và tỉnh.
 - **FR-015**: Danh sách người dùng MUST sắp được theo ngày tham gia, hai chiều; mặc định mới nhất trước.
 - **FR-016**: Danh sách, chi tiết và địa điểm liên quan MUST trả số đánh giá đang hiển thị; đánh giá bị ẩn hoặc đã xóa MUST NOT được tính.
-- **FR-017**: Các trường và tham số hiện có MUST giữ nguyên ý nghĩa, để bản web, mobile và CMS đang chạy không lỗi. Ngoại lệ: lọc địa điểm bằng trạng thái không hợp lệ trước đây bị bỏ qua, nay bị từ chối.
+- **FR-017**: Các trường và tham số hiện có MUST giữ nguyên ý nghĩa, để bản web, mobile và CMS đang chạy không lỗi. Ngoại lệ: lọc địa điểm bằng trạng thái không hợp lệ trước đây bị bỏ qua, nay bị từ chối; tạo tiện ích trùng tên trước đây trả mục cũ, nay bị từ chối.
 
 ### Key Entities
 
@@ -149,6 +149,7 @@ Quản trị viên và Chủ cơ sở lọc danh sách địa điểm theo đang
 
 - Phạm vi chỉ gồm backend. Sửa CMS, web và mobile làm ở repo tương ứng sau khi phần này xong.
 - Chủ cơ sở không tự tạo tiện ích; nút này trên CMS sẽ được bỏ ở repo CMS.
+- Giới hạn đã biết: form địa điểm mở lúc tiện ích đang tắt, lưu sau khi tiện ích được bật lại, sẽ bỏ tiện ích đó khỏi địa điểm. Chủ cơ sở chọn lại được.
 - Xóa tiện ích là xóa hẳn, vì chỉ xóa được khi chưa ai dùng.
 - Nhãn vai trò bị ngược ở màn người dùng là lỗi của CMS, không thuộc phạm vi này.
 
@@ -160,4 +161,5 @@ Quản trị viên và Chủ cơ sở lọc danh sách địa điểm theo đang
 | A-01 | GAP | Danh sách hiện có trả cả mục đã tắt hay cần API riêng cho Admin? | Trả cả mục đã tắt kèm trạng thái. Web và mobile đã tự lọc tiện ích tắt; phần lọc loại hình thêm ở từng repo | ASSUMED | Code 3 client | FR-005 |
 | A-02 | GAP | Bộ lọc ngân hàng của màn hoàn tiền | Dùng chung ô tìm kiếm, vì tên ngân hàng cũ là chữ tự do | ASSUMED | Code CMS | FR-009 |
 | A-03 | GAP | Lựa chọn "Chờ duyệt" của địa điểm | Từ chối; bỏ lựa chọn này ở repo CMS | ASSUMED | Code CMS, dữ liệu | FR-012, FR-017 |
+| A-04 | GAP | Tạo tiện ích trùng tên đang trả thành công với mục cũ, biểu tượng vừa chọn bị bỏ âm thầm | Từ chối với lý do trùng tên, giống khi đổi tên | ASSUMED | Phân tích độc lập | FR-002, FR-017, SC-001 |
 | C-01 | CONFLICT | Lượt trao đổi trước đề xuất ẩn nút sửa tiện ích, SRS FR-10.1 yêu cầu có | Theo SRS | CONFIRMED | SRS Tuần 4 FR-10.1, người dùng chọn làm backend trước | FR-001 |

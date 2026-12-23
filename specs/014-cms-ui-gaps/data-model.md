@@ -7,7 +7,7 @@ Không có bảng mới, vẫn 24 bảng.
 | Trường | Kiểu | Ràng buộc |
 |---|---|---|
 | `tb_service.isActive` | `tinyint` | NOT NULL, mặc định 1 |
-| `tb_service.icon` | `varchar(30)` | NULL; khi gửi: 1–30 ký tự `a-z`, `0-9`, `-` |
+| `tb_service.icon` | `varchar(30)` | NULL khi chưa chọn; không nhận `null`; khi gửi: 1–30 ký tự `a-z`, `0-9`, `-` |
 | `tb_location_type.isActive` | `tinyint` | NOT NULL, mặc định 1 |
 
 `tb_service.name`: giữ cột 255; đầu vào 1–50 ký tự sau khi bỏ khoảng trắng hai đầu, không trùng khi so chữ thường.
@@ -24,7 +24,7 @@ Không có bảng mới, vẫn 24 bảng.
 | Trường | Cách tính |
 |---|---|
 | `reviewCount` | Số `tb_location_review` có `isHidden = 0` và `deletedAt IS NULL` |
-| `refund.checkInAt` | `booking.startTime`, không có thì `booking.startDate` lúc 14:00 giờ Việt Nam |
+| `refund.checkInAt` | Đơn theo giờ: `booking.startTime`. Đơn theo đêm: `booking.startDate` lúc 14:00 giờ Việt Nam |
 | Trạng thái địa điểm | `locked` nếu `isLocked`; không thì `active` nếu `isActive`, còn lại `hidden` |
 
 ## Migration

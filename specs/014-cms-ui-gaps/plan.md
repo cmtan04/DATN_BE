@@ -14,7 +14,7 @@ Thêm sửa, bật/tắt, xóa tiện ích; trạng thái cho loại hình; tìm
 
 **Primary Dependencies**: NestJS 11, TypeORM 0.3, `typeorm-transactional`. Không thêm dependency.
 
-**Storage**: MySQL 8.0 InnoDB; 0 bảng mới, 3 cột mới ([data-model.md](data-model.md))
+**Storage**: MySQL 8.0 InnoDB, giữ tương thích TiDB; 0 bảng mới, 3 cột mới ([data-model.md](data-model.md))
 
 **Testing**: Jest 30, Supertest; live E2E trên MySQL local với schema tạm
 

@@ -8,7 +8,7 @@ Lỗi theo dạng hiện có `{ statusCode, message, error }`.
 `200` → `[{ id, name, icon: string | null, isActive }]`, gồm cả mục đã tắt.
 
 ### `POST /services` (`ADMIN`, `cms`)
-Body `{ name, icon? }`. `201` → như một dòng ở trên. Tên đã có: trả mục đang có, không đổi nó.
+Body `{ name, icon? }`. `201` → như một dòng ở trên. `409` tên đã có, kể cả mục đã tắt.
 
 ### `PATCH /services/:id` (`ADMIN`, `cms`)
 Body `{ name?, icon?, isActive? }`, cần ít nhất một trường. `200` → mục sau khi sửa.
@@ -34,7 +34,7 @@ Body `{ name?, icon?, isActive? }`, cần ít nhất một trường. `200` → 
 ## Hoàn tiền
 
 ### `GET /admin/refunds`
-Tham số thêm `search`, `sortBy=date|amount` (mặc định `date`), `sortOrder=ASC|DESC` (mặc định `DESC`).
+Tham số thêm `search`, `sortBy=date|amount` (mặc định `date`; `amount` là số tiền hoàn), `sortOrder=ASC|DESC` (mặc định `DESC`).
 `search` tìm trong mã đơn, tên và email khách, tên địa điểm, tên ngân hàng, số tài khoản.
 Mỗi dòng thêm `locationName: string | null`, `cancelledAt: string | null`, `checkInAt: string | null`.
 
