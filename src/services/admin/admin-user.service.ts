@@ -1,4 +1,4 @@
-import { ANY_CASE } from '@/utils/search.util';
+import { ANY_CASE, contains } from '@/utils/search.util';
 import {
   BadRequestException,
   Injectable,
@@ -7,7 +7,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Repository } from 'typeorm';
-import { Transactional } from 'typeorm-transactional';
+import { runOnTransactionCommit, Transactional } from 'typeorm-transactional';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
 import { TBUserProfile } from '@/entities/user/user_profile.entity';
 import { UserStatus } from '@/assets/enum/user.enum';
@@ -61,7 +61,7 @@ export class AdminUserService {
       qb.andWhere('u.status = :status', { status: query.status });
     }
     if (query.search?.trim()) {
-      const kw = `%${query.search.trim()}%`;
+      const kw = contains(query.search.trim());
       qb.andWhere(
         `(u.email LIKE :kw ${ANY_CASE} OR up.fullName LIKE :kw ${ANY_CASE} OR up.phoneNumber LIKE :kw)`,
         { kw },
@@ -86,6 +86,7 @@ export class AdminUserService {
         'up.avatarUrl AS avatarUrl',
       ])
       .orderBy('u.createdAt', 'DESC')
+      .addOrderBy('u.id', 'DESC')
       .offset((page - 1) * limit)
       .limit(limit)
       .getRawMany<RawAdminUserRow>();
@@ -127,18 +128,24 @@ export class AdminUserService {
       );
     }
 
-    const user = await this.userRepo.findOne({ where: { id: targetUserId } });
+    const user = await this.userRepo.findOne({
+      where: { id: targetUserId },
+      lock: { mode: 'pessimistic_write' },
+    });
     if (!user) {
       throw new NotFoundException('User not found');
     }
 
     user.status = payload.status;
+    // Otherwise every old session, maybe a thief's, works again on unblock.
+    if (payload.status !== UserStatus.ACTIVE)
+      user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     const saved = await this.userRepo.save(user);
 
-    const isBlocked = payload.status === UserStatus.BLOCKED;
-    if (isBlocked) {
-      this.eventEmitter.emit('session.revoked', { userId: targetUserId });
-    }
+    if (payload.status !== UserStatus.ACTIVE)
+      runOnTransactionCommit(() => {
+        this.eventEmitter.emit('session.revoked', { userId: targetUserId });
+      });
 
     await this.notifications.stage(
       [
@@ -146,14 +153,20 @@ export class AdminUserService {
           userId: targetUserId,
           type: NotificationType.GENERAL,
           eventKey: `user-status:${targetUserId}:${payload.status}:${Date.now()}`,
-          title: isBlocked
-            ? 'Tài khoản đã bị khóa'
-            : 'Tài khoản đã được kích hoạt lại',
+          title: {
+            [UserStatus.ACTIVE]: 'Tài khoản đã được kích hoạt lại',
+            [UserStatus.INACTIVE]: 'Tài khoản đã bị ngừng hoạt động',
+            [UserStatus.BLOCKED]: 'Tài khoản đã bị khóa',
+          }[payload.status],
           message: payload.reason?.trim()
             ? payload.reason.trim()
-            : isBlocked
-              ? 'Tài khoản của bạn đã bị quản trị viên khóa.'
-              : 'Tài khoản của bạn đã được mở khóa.',
+            : {
+                [UserStatus.ACTIVE]: 'Tài khoản của bạn đã được mở khóa.',
+                [UserStatus.INACTIVE]:
+                  'Tài khoản của bạn đã bị quản trị viên ngừng hoạt động.',
+                [UserStatus.BLOCKED]:
+                  'Tài khoản của bạn đã bị quản trị viên khóa.',
+              }[payload.status],
         },
       ],
       targetUserId,
