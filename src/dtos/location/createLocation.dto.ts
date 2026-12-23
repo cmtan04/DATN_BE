@@ -106,7 +106,7 @@ export class CreateLocationServiceRequestDto {
   )
   @IsString()
   @Trim()
-  @IsNotEmpty({ message: 'Price is required when the product is not free' })
+  @IsNotEmpty({ message: 'Vui lòng nhập đơn vị giá khi tiện ích có tính phí' })
   @MaxLength(50)
   priceUnit?: string;
 
