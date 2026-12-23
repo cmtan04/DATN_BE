@@ -371,3 +371,22 @@ Chạy migration trước khi khởi động bản mới. Thiếu hai cột thì
 - 469 unit, 42 mocked E2E, 176 live E2E trên MySQL 8 local với schema tạm; build, lint 0 lỗi. payOS, email, FCM dùng stub.
 - Review độc lập: 0 blocker, 2 góp ý về test. Đã sửa, trừ một phần: đích của thông báo check-in và câu hỏi được trả lời chỉ có test live kiểm tra, `npm test` không bắt được.
 - Chưa kiểm: FCM thật trên máy Android (làm cùng `mobile-app`), TiDB.
+
+## Tài khoản mới và lọc theo loại hình, khu vực cho Admin · 2026-12-23
+
+Nhánh `017-admin-report-filters`, không có migration. Spec: [specs/017-admin-report-filters](../specs/017-admin-report-filters/), hợp đồng ở `contracts/admin-report-filters-api.md`.
+
+- **Bộ lọc**. Tổng quan, báo cáo và CSV của Admin nhận thêm `locationTypeId`, `province`. Tổng quan nay áp dụng cả `locationId`. Địa điểm đã xóa vẫn tính vào tiền và số đơn.
+- **Tài khoản mới**. Tổng quan có thêm `newUsers`, `newOwners` theo kỳ, không theo bộ lọc. Một người có thể nằm ở cả hai số.
+- **Danh sách tỉnh**. `GET /admin/reports/provinces`. "ha noi" và "Hà Nội" là một, "Đà Nẵng" và "Da Nang" vẫn là hai.
+
+### Việc cho các repo khác
+
+- **NEXT -> `cms-datn`**: thêm bộ lọc loại hình, tỉnh và hai số tài khoản mới vào màn thống kê Admin (UC-08.2).
+- **Web, mobile**: không cần sửa.
+
+### Kiểm chứng
+
+- 475 unit, 42 mocked E2E, live E2E `uc08`, `uc13`, `uc15` 56/56 trên MySQL 8 local với schema tạm; build, lint 0 lỗi. Các suite live khác không chạy lại.
+- Review độc lập: 0 blocker, 1 góp ý (tên tỉnh hiện ra có thể là bản gõ thiếu dấu) và vài lỗ hổng test. Đã sửa hết; bản sửa chưa được review lại.
+- Chưa kiểm: TiDB.
