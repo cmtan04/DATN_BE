@@ -1,4 +1,5 @@
 import * as dotenv from 'dotenv';
+import * as mysql from 'mysql2';
 import { DataSource, DataSourceOptions } from 'typeorm';
 import { TBLocationAddress } from './entities/location/location-address.entity';
 import { TBLocationMedia } from './entities/location/location_media.entity';
@@ -29,8 +30,24 @@ dotenv.config();
 
 const dbCa = process.env.DB_CA?.trim();
 
+// The server may run on Vietnam time: CURRENT_TIMESTAMP would then come back 7
+// hours ahead, because `timezone: 'Z'` below only tells the client to read UTC.
+const createPool = (options: mysql.PoolOptions): mysql.Pool => {
+  const pool = mysql.createPool(options);
+  pool.on('connection', (connection) => {
+    connection.query("SET time_zone = '+00:00'");
+  });
+  return pool;
+};
+
+export const utcDriver = {
+  connectorPackage: 'mysql2',
+  driver: { ...mysql, createPool },
+} as const;
+
 const baseDataSourceOptions: DataSourceOptions = {
   type: 'mysql',
+  ...utcDriver,
   host: process.env.DB_HOST,
   port: Number(process.env.DB_PORT) || 3306,
   username: process.env.DB_USERNAME,

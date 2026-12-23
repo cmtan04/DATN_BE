@@ -44,6 +44,7 @@ import { RolesGuard } from '@/common/guards/role.guard';
 import { JwtAuthGuard } from '@/common/jwt/jwt.guard';
 import { BookingProcessModule } from '@/modules/bookingProcess.module';
 import { BookingExpirationScheduler } from '@/services/booking-expiration.scheduler';
+import { utcDriver } from '@/data-source';
 import { MailService } from '@/services/mail.service';
 import { PayOSService } from '@/services/payos.service';
 import { HoldSlotCacheService } from '@/services/hold-slot-cache.service';
@@ -170,6 +171,7 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
     schemaCreated = true;
     const orm = {
       type: 'mysql' as const,
+      ...utcDriver,
       host: options.host,
       port: options.port,
       username: options.user,

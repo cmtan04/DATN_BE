@@ -984,6 +984,7 @@ describeLive('UC-13 live MySQL closing bookings', () => {
 
   it('reverts the migration only when no booking is a no-show', async () => {
     const { id } = await newBooking(NO_SHOW, -1);
+    await ds.undoLastMigration(); // store-times-in-utc
     await expect(ds.undoLastMigration()).rejects.toThrow('NO_SHOW');
     await conn.query('UPDATE tb_booking SET status = 4 WHERE id = ?', [id]);
     await ds.undoLastMigration();
