@@ -22,6 +22,7 @@ const pushTypes = new Set([
   NotificationType.REFUND_BANK_INFO_REQUIRED,
   NotificationType.BOOKING_NO_SHOW,
   NotificationType.NO_SHOW_DECIDED,
+  NotificationType.QUESTION_ANSWERED,
 ]);
 
 @Injectable()

@@ -5,6 +5,7 @@ import { dataSourceOptions } from './data-source';
 import { AuthModule } from './modules/auth.module';
 import { LocationModule } from './modules/location.module';
 import { LocationReviewModule } from './modules/location-review.module';
+import { LocationQuestionModule } from './modules/location-question.module';
 import { UserModule } from './modules/user.module';
 import { AdminModule } from './modules/admin.module';
 import { NotificationModule } from './modules/notification.module';
@@ -50,6 +51,7 @@ import { THROTTLER_OPTIONS } from './common/throttle.config';
     AuthModule,
     LocationModule,
     LocationReviewModule,
+    LocationQuestionModule,
     UserModule,
     AdminModule,
     OwnerModule,
