@@ -13,9 +13,11 @@ import request from 'supertest';
 import { DataSource } from 'typeorm';
 import { StoreTimesInUtc1798416000000 } from '@/migrations/1798416000000-store-times-in-utc';
 import { AuthRepository } from '@/repositories/auth.repository';
+import { AuthService } from '@/services/auth.service';
 import { MailService } from '@/services/mail.service';
 import { initializeTransactionalContext } from 'typeorm-transactional';
 import { BookingStatus } from '@/assets/enum/payment.enum';
+import { OwnerRequestStatus, UserRole } from '@/assets/enum/user.enum';
 
 const describeLive = process.env.LIVE_E2E === '1' ? describe : describe.skip;
 
@@ -887,6 +889,133 @@ describeLive('Backend review round 2 live MySQL regressions', () => {
     } finally {
       await runner.release();
     }
+  });
+
+  it('never sells a night at the price of one hour', async () => {
+    const res = await createLocation([image('hourly')], {
+      price: 150000,
+      priceUnit: 'VND/giờ',
+      hourlyPrice: 150000,
+      nightlyPrice: undefined,
+    }).expect(201);
+    const stay = {
+      locationId: (res.body as { id: number }).id,
+      bookingType: 'NIGHTLY',
+      startDate: '2034-01-10',
+      endDate: '2034-01-11',
+    };
+    await http().get('/booking/available-rooms').query(stay).expect(400);
+    await http()
+      .post('/booking')
+      .set(bearer(customerToken))
+      .send({ ...stay, roomNumber: 1 })
+      .expect(400);
+    await http()
+      .get('/booking/available-rooms')
+      .query({
+        locationId: stay.locationId,
+        bookingType: 'HOURLY',
+        startTime: '2034-01-10T07:00:00Z',
+        endTime: '2034-01-10T09:00:00Z',
+      })
+      .expect(200);
+  });
+
+  describe('an account whose email was never confirmed', () => {
+    const profile = { fullName: 'E2E Half', phoneNumber: '0912345678' };
+    const signUp = async (label: string) => {
+      const email = `e2e-review8-${label}-${tag}@example.test`;
+      await http()
+        .post('/auth/sign-up')
+        .send({ ...profile, email, password: 'Stranger1' })
+        .expect(201);
+      return email;
+    };
+    const mailedCode = async (email: string, purpose: string) => {
+      await http().post('/otp/send').send({ email, purpose }).expect(200);
+      const [{ otp }] = await rows<{ otp: string }>(
+        'SELECT otp FROM otp WHERE email = ? AND purpose = ? ORDER BY id DESC LIMIT 1',
+        [email, purpose],
+      );
+      return otp;
+    };
+    const passwordIs = async (email: string, secret: string) => {
+      const [user] = await rows<{ password: string }>(
+        'SELECT password FROM tb_user_default WHERE email = ?',
+        [email],
+      );
+      return bcrypt.compare(secret, user.password);
+    };
+    // Not over HTTP: this whole file shares one sign-in limit.
+    const signIn = (email: string, secret: string) =>
+      app.get(AuthService).signIn({ email, password: secret });
+
+    it('can become an owner application with a mailed code only', async () => {
+      const email = await signUp('owner');
+      const apply = (otp: string) =>
+        http().post('/auth/owner-register').send({
+          fullName: 'E2E Owner',
+          phoneNumber: '0987654321',
+          email,
+          password: 'Realowner1',
+          businessName: 'E2E',
+          businessAddress: '1 Test',
+          otp,
+        });
+      const code = await mailedCode(email, 'OWN');
+      await apply(code === '111111' ? '222222' : '111111').expect(400);
+      expect(await passwordIs(email, 'Stranger1')).toBe(true);
+      await apply(code).expect(201);
+      await signIn(email, 'Realowner1');
+      expect(
+        await rows(
+          `SELECT u.userRole, u.ownerRequestStatus, p.fullName, p.phoneNumber,
+             (SELECT COUNT(*) FROM tb_owner_application a WHERE a.userId = u.id) AS applications
+           FROM tb_user_default u JOIN tb_user_profile p ON p.id = u.userProfileId
+           WHERE u.email = ?`,
+          [email],
+        ),
+      ).toEqual([
+        {
+          userRole: UserRole.USER,
+          ownerRequestStatus: OwnerRequestStatus.PENDING,
+          fullName: 'E2E Owner',
+          phoneNumber: '0987654321',
+          applications: 1,
+        },
+      ]);
+    });
+
+    it('can sign in after a password reset', async () => {
+      const email = await signUp('reset');
+      const otp = await mailedCode(email, 'RESET');
+      const { body } = await http()
+        .post('/otp/verify')
+        .send({ email, otp, purpose: 'RESET' })
+        .expect(200);
+      await http()
+        .post('/auth/reset-password')
+        .send({
+          resetToken: (body as { resetToken: string }).resetToken,
+          password: 'Mailbox12',
+        })
+        .expect(200);
+      await signIn(email, 'Mailbox12');
+    });
+  });
+
+  it('shows the calendar of the month it is asked for', async () => {
+    const id = await seedCompletedBooking(locationId);
+    await conn.query(
+      "UPDATE tb_booking SET startDate = '2035-03-20', endDate = '2035-03-21' WHERE id = ?",
+      [id],
+    );
+    const { body } = await http()
+      .get('/owner/calendar')
+      .query({ fromDate: '2035-03-01' })
+      .set(bearer(ownerToken))
+      .expect(200);
+    expect(body).toMatchObject({ toDate: '2035-03-31', bookings: [{ id }] });
   });
 
   // TiDB creates text columns as utf8mb4_bin, which tells "A" from "a".
