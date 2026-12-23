@@ -20,6 +20,7 @@ describe('NotificationService ownership and counters', () => {
     countUnread: jest.fn(),
     findById: jest.fn(),
     markRead: jest.fn(),
+    markAllRead: jest.fn(),
     mapResponse: jest.fn((value: typeof item) => value),
   };
   let service: NotificationService;
@@ -84,6 +85,15 @@ describe('NotificationService ownership and counters', () => {
     repo.findById.mockResolvedValue({ ...item, audience: null });
     await service.markCurrentUserNotificationRead(5, 10, 'cms');
     expect(repo.markRead).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports how many it marked, also when nothing was unread', async () => {
+    repo.markAllRead.mockResolvedValueOnce(12).mockResolvedValueOnce(0);
+    for (const updated of [12, 0])
+      expect(
+        await service.markAllCurrentUserNotificationsRead(5, 'client'),
+      ).toEqual({ updated });
+    expect(repo.markAllRead).toHaveBeenCalledWith(5, 'client');
   });
 
   it('marks once and returns the stored read state', async () => {

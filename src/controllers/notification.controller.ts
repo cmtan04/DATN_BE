@@ -45,6 +45,7 @@ import {
   type DeviceTokenResponseDto,
   FcmDeviceRegistrationDto,
   LegacyDeviceRegistrationDto,
+  MarkAllReadResponseDto,
   NotificationListResponseDto,
   NotificationResponseDto,
   RegisterDeviceTokenDto,
@@ -174,6 +175,21 @@ export class NotificationController {
       map((data): MessageEvent => ({ data })),
       mergeWith(keepAlive()),
       takeUntil(merge(revoked, timer(new Date(session.expiresAt)))),
+    );
+  }
+
+  @Patch('read-all')
+  @ApiOperation({
+    summary: 'Mark every notification of the signed-in side as read',
+  })
+  @ApiOkResponse({ type: MarkAllReadResponseDto })
+  public async markAllCurrentUserNotificationsRead(
+    @User('id') userId: number,
+    @User('aud') audience: TokenAudience,
+  ): Promise<MarkAllReadResponseDto> {
+    return this.notificationService.markAllCurrentUserNotificationsRead(
+      userId,
+      audience,
     );
   }
 

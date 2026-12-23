@@ -8,6 +8,7 @@ import { UserRole } from '@/assets/enum/user.enum';
 import { TokenAudience } from '@/common/decorators/audience.decorator';
 import {
   DeviceTokenResponseDto,
+  MarkAllReadResponseDto,
   NotificationListResponseDto,
   NotificationResponseDto,
   RegisterDeviceTokenDto,
@@ -62,6 +63,15 @@ export class NotificationService {
     const updated = await this.notificationRepository.findById(notificationId);
     this.assertOwnNotification(updated, userId);
     return this.notificationRepository.mapResponse(updated);
+  }
+
+  public async markAllCurrentUserNotificationsRead(
+    userId: number,
+    audience: TokenAudience,
+  ): Promise<MarkAllReadResponseDto> {
+    return {
+      updated: await this.notificationRepository.markAllRead(userId, audience),
+    };
   }
 
   private assertOwnNotification(
