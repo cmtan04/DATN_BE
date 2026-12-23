@@ -8,6 +8,7 @@ import request from 'supertest';
 import { THROTTLER_OPTIONS } from '@/common/throttle.config';
 import { AuthController } from '@/controllers/auth.controller';
 import { BookingProcessController } from '@/controllers/bookingProcess.controller';
+import { CloudinaryController } from '@/controllers/cloudinary.controller';
 import { OtpController } from '@/controllers/OTP.controller';
 import { UserController } from '@/controllers/user.controller';
 
@@ -22,6 +23,7 @@ describe('Rate limit per IP (HTTP)', () => {
         OtpController,
         UserController,
         BookingProcessController,
+        CloudinaryController,
       ],
       providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
     })
@@ -65,6 +67,27 @@ describe('Rate limit per IP (HTTP)', () => {
     const blocked = await post(path).expect(429);
     expect(blocked.headers['retry-after']).toBeDefined();
     expect((await post(path, '203.0.113.2')).status).toBeLessThan(300);
+  });
+
+  it.each(['/upload/image', '/upload/video'])(
+    '%s takes 10 files a minute',
+    async (path) => {
+      for (let i = 0; i < 10; i++)
+        expect((await post(path)).status).toBeLessThan(300);
+      await post(path).expect(429);
+    },
+  );
+
+  it.each([
+    ['image', 'image/png', 201],
+    ['image', 'image/svg+xml', 400],
+    ['video', 'video/mp4', 201],
+    ['video', 'video/x-msvideo', 400],
+  ])('/upload/%s with %s answers %i', async (kind, contentType, status) => {
+    await request(app.getHttpServer())
+      .post('/upload/' + kind)
+      .attach(kind, Buffer.from('x'), { filename: 'x', contentType })
+      .expect(status);
   });
 
   it('never throttles PayOS webhooks and keeps a wide default elsewhere', async () => {
