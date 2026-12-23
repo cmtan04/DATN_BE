@@ -12,7 +12,15 @@ import {
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { SkipThrottle } from '@nestjs/throttler';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { fromEvent, map, Observable, takeUntil } from 'rxjs';
+import {
+  fromEvent,
+  map,
+  merge,
+  NEVER,
+  Observable,
+  takeUntil,
+  timer,
+} from 'rxjs';
 import {
   CheckoutPaymentRequestDto,
   CheckoutPaymentResponseDto,
@@ -154,8 +162,12 @@ export class BookingProcessController {
       session.jti,
     );
 
+    const expired$ = session.expiresAt
+      ? timer(new Date(session.expiresAt))
+      : NEVER;
+
     return fromEvent(this.eventEmitter, `payment.${paymentId}`).pipe(
-      takeUntil(revocation$),
+      takeUntil(merge(revocation$, expired$)),
       map(
         (data) =>
           ({
