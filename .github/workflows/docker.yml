@@ -68,6 +68,12 @@ jobs:
             get "http://localhost:$port/" | grep -q '<div id="root"'
             get "http://localhost:$port/any/deep/link" | grep -q '<div id="root"'
           done
+          # A broken bundle still serves index.html, so let a browser render it.
+          for page in 5173/home 5174/login; do
+            google-chrome --headless --no-sandbox --virtual-time-budget=15000 --dump-dom "http://localhost:$page" > page.html
+            echo "$page: $(wc -c < page.html) bytes"
+            ! grep -q '<div id="root"></div>' page.html
+          done
 
       - name: Show state and logs
         if: always()
