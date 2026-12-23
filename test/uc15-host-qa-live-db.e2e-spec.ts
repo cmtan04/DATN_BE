@@ -519,6 +519,60 @@ describeLive('015 host questions and gated contacts (live MySQL)', () => {
       ).toBe(72 * 3_600_000);
     });
 
+    it.each([
+      ['the last night check-in within 72 hours', 0, true],
+      ['the night after that', 1, false],
+    ])('nightly stay on %s', async (_, extra, open) => {
+      const DAY = 86_400_000;
+      const twoPm = (day: number) => {
+        const date = new Date(Date.now() + 7 * 3_600_000 + day * DAY)
+          .toISOString()
+          .slice(0, 10);
+        return { date, at: new Date(`${date}T14:00:00+07:00`) };
+      };
+      const last = [2, 3].findLast(
+        (day) => twoPm(day).at.getTime() - Date.now() < 72 * 3_600_000,
+      )!;
+      const start = twoPm(last + extra);
+      const place = await seedPlace('UC15 Nightly');
+      const { id, code } = await seedBooking(
+        place,
+        customerId,
+        BookingStatus.CONFIRMED,
+        0,
+      );
+      // Old nightly rows hold a start time that means nothing.
+      await conn.query('UPDATE tb_booking SET ? WHERE id = ?', [
+        {
+          bookingType: 'NIGHTLY',
+          startDate: start.date,
+          endDate: twoPm(last + extra + 1).date,
+          startTime: twoPm(open ? 9 : 0).at,
+          endTime: null,
+        },
+        id,
+      ]);
+      const opensAt = new Date(start.at.getTime() - 3 * DAY).toISOString();
+      const phone = open ? GUEST_PHONE : null;
+      type Row = { guest: Guest; contactOpensAt: string };
+      const { data } = await get<Page<Row>>(
+        `/owner/bookings?search=${code}`,
+        ownerToken,
+      );
+      const detail = await get<Row>(`/owner/bookings/${code}`, ownerToken);
+      for (const row of [data[0], detail])
+        expect(row).toMatchObject({
+          guest: { phoneNumber: phone },
+          contactOpensAt: opensAt,
+        });
+      expect(await get(`/booking/${code}/ticket`, customerToken)).toMatchObject(
+        {
+          owner: { phoneNumber: open ? OWNER_PHONE : null },
+          contactOpensAt: opensAt,
+        },
+      );
+    });
+
     it('never puts the phone of the owner on the public page', async () => {
       const place = await seedPlace('UC15 Page');
       for (const token of [undefined, customerToken, ownerToken]) {

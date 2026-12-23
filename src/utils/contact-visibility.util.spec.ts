@@ -34,8 +34,11 @@ describe('contact visibility', () => {
     expect(isContactOpen(booking, at(to))).toBe(false);
   });
 
-  it('never opens while cancelling is still free', () => {
-    const booking = { ...hourly, status: BookingStatus.CONFIRMED };
+  it.each([
+    ['hourly', hourly],
+    ['nightly', nightly],
+  ])('never opens while a %s stay cancels for free', (_, stay) => {
+    const booking = { ...stay, status: BookingStatus.CONFIRMED };
     const opensAt = contactOpensAt(booking).getTime();
     const refundAt = (now: number) => {
       jest.useFakeTimers({ now });
