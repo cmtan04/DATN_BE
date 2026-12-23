@@ -1,7 +1,7 @@
-import { ForbiddenException } from '@nestjs/common';
 import { EntityManager, Not } from 'typeorm';
 import { UserRole, UserStatus } from '@/assets/enum/user.enum';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
+import { appError } from '@common/errors/app-error';
 
 /**
  * Whoever is blocked or no longer an owner cannot check guests in, so their
@@ -33,7 +33,7 @@ export const assertIsOwner = async (
     ...(lock ? { lock: { mode: 'pessimistic_write' as const } } : {}),
   });
   if (Number(user?.userRole) !== Number(UserRole.OWNER))
-    throw new ForbiddenException('Tài khoản không còn là Chủ cơ sở');
+    throw appError('OWNER_ROLE_REVOKED');
 };
 
 /** The same rule for queries that alias the place as `location`. */

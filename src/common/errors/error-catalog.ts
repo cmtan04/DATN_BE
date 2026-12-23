@@ -133,6 +133,9 @@ export const ERRORS = {
     'Chỉ xử lý được hồ sơ Chủ cơ sở đang chờ duyệt',
   ],
   OWNER_APPLICATION_DECIDED: [409, 'Hồ sơ Chủ cơ sở này đã được xử lý'],
+  OWNER_ROLE_REQUIRED: [400, 'Tài khoản này không phải Chủ cơ sở'],
+  OWNER_ROLE_REVOKED: [403, 'Tài khoản không còn là Chủ cơ sở'],
+  OWNER_REVOKE_BLOCKED: [409, 'Chưa thể gỡ vai trò: còn {left}.'],
   // Địa điểm, loại hình và tiện ích
   LOCATION_NOT_FOUND: [404, 'Không tìm thấy địa điểm'],
   LOCATION_INVALID_ID: [400, 'Mã địa điểm không hợp lệ'],
