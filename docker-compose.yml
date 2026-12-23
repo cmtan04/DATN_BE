@@ -16,6 +16,9 @@ x-backend: &backend
     DB_DATABASE: stayhub
     DB_SSL: 'false'
     TYPEORM_SYNC: 'false'
+    # Checkout refuses to run in production without these two.
+    PAYOS_RETURN_URL: ${PAYOS_RETURN_URL:-http://localhost:5173/}
+    PAYOS_CANCEL_URL: ${PAYOS_CANCEL_URL:-http://localhost:5173/}
     # The Firebase key file is not copied into the image.
     UC02_FCM_ENABLED: 'false'
 
