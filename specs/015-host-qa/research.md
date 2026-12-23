@@ -8,7 +8,7 @@ Khảo sát trên `develop` @ `d1cfe83`.
 - **Alternatives**: Dùng lại `tb_location_review`: bảng đó bắt buộc có đơn và điểm sao. Bảng trả lời riêng: chỉ cần khi có nhiều lượt.
 
 ## R2. Một quy tắc mở thông tin liên hệ
-- **Decision**: `src/utils/contact-visibility.util.ts`: `contactOpensAt(booking)` = `refundCheckInAt` trừ 72 giờ, và `isContactOpen(booking, now)`. Đúng khi `CHECKED_IN`, hoặc `CONFIRMED` và `now > contactOpensAt`.
+- **Decision**: `src/utils/contact-visibility.util.ts`: `contactOpensAt(booking)` = `refundCheckInAt` trừ 72 giờ, và `isContactOpen(booking, now)`. Đúng khi `CHECKED_IN`, hoặc `CONFIRMED` và `contactOpensAt < now < stayEndOf(booking)`.
 - **Rationale**: Dùng đúng mốc của `calculateRefundPercentage` (`>= 72` giờ hoàn 100%), nên lúc số mở thì khách không còn hủy miễn phí. `CONFIRMED` nghĩa là cọc đã trả.
 - **Phụ thuộc**: `refundCheckInAt` do 014 tách ra, nên code 015 bắt đầu sau khi 014 vào `develop`.
 
@@ -34,20 +34,25 @@ Email và thông báo gửi đi không chứa thông tin liên hệ của bên k
 
 ## R6. Lọc nội dung
 - **Decision**: Hàm thuần `findContactInfo(text)` trong `src/utils/contact-filter.util.ts`, chuẩn hóa NFKC, trả loại đầu tiên gặp: điện thoại, email, liên kết. Dùng ở service, trả `400` với thông báo tiếng Việt.
-- Điện thoại: `0` hoặc `84`/`+84`, rồi đầu số di động `3|5|7|8|9` với 8 số nữa, hoặc đầu `2` với 9 số nữa; giữa các số có thể có dấu cách, chấm, gạch ngang; không dính liền chữ số khác.
-- Liên kết: `http(s)://`, `www.`, hoặc tên miền có đuôi phổ biến (`com`, `vn`, `net`, `org`, `me`, `io`, `info`).
-- **Giới hạn đã biết**: ngày viết `05.12.2026 10` có thể bị nhầm là số; số viết bằng chữ không bị bắt. Quản trị viên ẩn thủ công.
+- Trước khi so: đổi mọi loại gạch Unicode (`\p{Pd}`) thành `-`; bỏ ngày hợp lệ `dd[-./]mm[-./]20yy` khi tìm số điện thoại.
+- Điện thoại: `0`, hoặc `84` có thể kèm `+`/`00` ở trước và `0` ở sau; rồi `3|5|7|8|9` với 8 số nữa, hoặc `2` với 9 số nữa; hoặc `1800`/`1900` với 4–6 số nữa. Giữa các số có thể có dấu cách, chấm, ngoặc, gạch; không dính chữ số khác.
+- Liên kết: `http(s)://`, `www.`, tên miền đuôi `com`, `vn`, `net`, `org`, `me`, `io`, `info`, hoặc tên miền bất kỳ có đường dẫn theo sau (`bit.ly/abc`).
+- **Bộ mẫu SC-003**, đã thử trên bản nháp của mẫu so:
+  - Chặn: `0912345678`, `091 234 5678`, `0912.345.678`, `+84 912 345 678`, `+840912345678`, `0084912345678`, `+84(0)912345678`, `(091) 234 5678`, `0912–345–678`, `028 3822 1234`, `1900 1234`, `a@b.com`, `https://x.y`, `zalo.me/091`, `bit.ly/abc`, `fb.gg/x`, `stayhub.vn`
+  - Cho qua: `1.500.000đ`, `2.000.000/đêm`, `từ 1.900.000 đến 2.500.000`, `25/12/2026`, `05-12-2026 14:00`, `05-12-2026 - 07-12-2026`, `05.12.2026 10 người`, `10 người 2 phòng 45m2`, `phòng tốt.Có bếp không?`, `12h/14h`
+- **Giới hạn đã biết**: giá đúng dạng `84.500.000.000` và cặp số `1900 2500` bị chặn nhầm; số viết bằng chữ và tên miền lạ không có đường dẫn không bị bắt. Quản trị viên ẩn thủ công.
 - **Alternatives**: Dịch vụ kiểm duyệt ngoài: thêm phụ thuộc và gửi dữ liệu ra ngoài.
 
 ## R7. Giới hạn 3 câu
 - **Decision**: Trong giao dịch `READ_COMMITTED`, khóa dòng người hỏi rồi đếm câu chưa trả lời, chưa ẩn. Giới hạn chung theo IP đã có `ThrottlerGuard`.
 
 ## R8. Trả lời
-- **Decision**: Khóa dòng câu hỏi, giống `replyReview`. Lần đầu mới gửi thông báo, `eventKey` cố định theo câu hỏi.
-- Đọc địa điểm theo điều kiện công khai có sẵn `isPublicLocationAvailable`.
+- **Decision**: Trả lời và ẩn/hiện đều chạy trong giao dịch `READ_COMMITTED` và khóa dòng câu hỏi, vì `save()` có thể ghi đè thay đổi của bên kia. Lần trả lời đầu mới gửi thông báo, `eventKey` cố định theo câu hỏi.
+- Hỏi và xem công khai: kiểm tra bằng `isPublicLocationAvailable`; đọc thêm `ownerId`, `name` để từ chối chủ địa điểm và gửi thông báo.
+- Trả lời: chỉ kiểm tra sở hữu, không cần địa điểm đang mở.
 
 ## R9. Thông báo
-- **Decision**: Thêm `QUESTION_CREATED`, `QUESTION_ANSWERED`; loại sau vào danh sách đẩy. Cột loại là `varchar(50)`, không cần migration. Nội dung thông báo không chứa câu hỏi hoặc trả lời.
+- **Decision**: Thêm `QUESTION_CREATED`, `QUESTION_ANSWERED`; loại sau vào `pushTypes`. Phải gọi `stage([...], question.userId)`: thiếu tham số thứ hai thì không đẩy. Cột loại là `varchar(50)`, không cần migration. Nội dung thông báo không chứa câu hỏi hoặc trả lời.
 
 ## R10. Hiến pháp
 - **Decision**: Mục IV từ 24 lên 25 bảng, phiên bản 1.3.0. Chỉ sửa sau khi người dùng duyệt.

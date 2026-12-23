@@ -12,7 +12,7 @@ Chỉ gồm câu đã trả lời và không ẩn; có token thì thêm câu ch�
 Body `{ locationId, content }`. `201` → dòng như trên.
 `400` dữ liệu sai hoặc có thông tin liên hệ · `401` · `403` chủ của địa điểm · `404` · `409` đang có 3 câu chờ trả lời
 
-### `GET /bookings/:bookingCode/ticket` (đã có)
+### `GET /booking/:bookingCode/ticket` (đã có)
 Thêm `owner: { fullName: string | null, phoneNumber: string | null } | null` và `contactOpensAt: string`.
 `phoneNumber` là `null` khi chưa tới `contactOpensAt` hoặc hồ sơ không có số.
 

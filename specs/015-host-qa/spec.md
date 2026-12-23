@@ -79,10 +79,12 @@ Không ai thấy số của chủ phòng trên trang địa điểm. Khách đã
 - Đúng 72 giờ: chưa mở số, vì hủy lúc này vẫn được hoàn 100%.
 - Đặt theo giờ: tính từ giờ bắt đầu. Đặt theo đêm: tính từ 14:00 ngày nhận phòng.
 - Hồ sơ không có số điện thoại: vé báo số đã mở nhưng trống.
-- Giá tiền, ngày dạng 25/12/2026, số người, diện tích trong câu hỏi: không bị coi là số điện thoại.
+- Giá tiền, ngày dạng 25/12/2026, 05-12-2026 hoặc 05.12.2026, số người, diện tích trong câu hỏi: không bị coi là số điện thoại.
 - Địa điểm bị khóa, tạm ngưng hoặc xóa: không hỏi được và không xem được hỏi đáp ở trang công khai.
 - Hai lần trả lời đầu tiên cùng lúc: người hỏi chỉ nhận một thông báo.
 - Khách gửi nhiều câu cùng lúc để vượt giới hạn 3 câu: vẫn bị chặn.
+- Chủ cơ sở trả lời đúng lúc Quản trị viên ẩn: không thao tác nào làm mất kết quả của thao tác kia.
+- Địa điểm đang tạm ngưng hoặc bị khóa: Chủ cơ sở vẫn trả lời được câu đã nhận.
 - Tài khoản người hỏi bị khóa hoặc xóa: câu đã trả lời vẫn hiện.
 
 ## Requirements *(mandatory)*
@@ -92,14 +94,14 @@ Không ai thấy số của chủ phòng trên trang địa điểm. Khách đã
 - **FR-001**: Người dùng đã đăng nhập, trừ chủ của địa điểm, MUST gửi được câu hỏi dài 1–500 ký tự cho địa điểm đang mở công khai.
 - **FR-002**: Hệ thống MUST chặn khi người hỏi đang có 3 câu chưa trả lời và chưa bị ẩn ở cùng địa điểm, kể cả khi gửi đồng thời.
 - **FR-003**: Chỉ Chủ cơ sở của địa điểm, trên Web CMS, MUST trả lời và sửa được câu trả lời dài 1–1000 ký tự.
-- **FR-004**: Hệ thống MUST từ chối câu hỏi và câu trả lời có số điện thoại Việt Nam viết bằng chữ số (kể cả có dấu cách, chấm, gạch), email hoặc liên kết, và nêu rõ lý do.
+- **FR-004**: Hệ thống MUST từ chối câu hỏi và câu trả lời có số điện thoại Việt Nam viết bằng chữ số (di động, cố định, 1800/1900, kể cả có mã quốc gia, ngoặc, dấu cách, chấm, gạch), email hoặc liên kết, và nêu rõ lý do.
 - **FR-005**: Trang địa điểm MUST chỉ hiện câu đã trả lời và không bị ẩn; người hỏi thấy thêm câu chưa trả lời của mình.
 - **FR-006**: Hỏi đáp công khai MUST chỉ có tên và ảnh đại diện của người hỏi, MUST NOT có email hoặc số điện thoại.
 - **FR-007**: Chủ cơ sở MUST nhận thông báo khi có câu hỏi; người hỏi MUST nhận thông báo, gồm thông báo đẩy, đúng một lần khi có câu trả lời đầu tiên.
 - **FR-008**: Chủ cơ sở MUST xem được danh sách câu hỏi của mình, lọc theo địa điểm và đã/chưa trả lời, kèm số câu chưa trả lời.
 - **FR-009**: Quản trị viên trên Web CMS MUST xem, tìm, ẩn và hiện lại hỏi đáp.
 - **FR-010**: Trang địa điểm MUST NOT trả số điện thoại của Chủ cơ sở cho bất kỳ ai.
-- **FR-011**: Thông tin liên hệ MUST chỉ mở khi đơn đã xác nhận cọc và còn dưới 72 giờ tới giờ nhận phòng, hoặc khi đang lưu trú. Giờ nhận phòng MUST trùng mốc tính mức hoàn.
+- **FR-011**: Thông tin liên hệ MUST chỉ mở khi đơn đã xác nhận cọc, còn dưới 72 giờ tới giờ nhận phòng và chưa qua giờ trả phòng, hoặc khi đang lưu trú. Giờ nhận phòng MUST trùng mốc tính mức hoàn.
 - **FR-012**: Vé của khách MUST có tên Chủ cơ sở, số điện thoại khi được mở, và thời điểm mở.
 - **FR-013**: Danh sách đơn, chi tiết đơn, danh sách khách hàng và khách gần đây trong báo cáo của Chủ cơ sở MUST chỉ có số và email của khách theo FR-011.
 - **FR-014**: Tìm kiếm của Chủ cơ sở MUST NOT khớp theo email hoặc số điện thoại của khách.
@@ -115,9 +117,9 @@ Không ai thấy số của chủ phòng trên trang địa điểm. Khách đã
 
 ### Measurable Outcomes
 
-- **SC-001**: Không có phản hồi nào của máy chủ cho khách hoặc Chủ cơ sở chứa thông tin liên hệ của bên kia ngoài điều kiện FR-011.
-- **SC-002**: Khách gửi được câu hỏi từ trang địa điểm trong một bước; Chủ cơ sở nhận thông báo trong 5 giây.
-- **SC-003**: 100% mẫu số điện thoại Việt Nam, email và liên kết trong bộ mẫu kiểm thử bị chặn; 100% mẫu giá, ngày dạng 25/12/2026 và số người không bị chặn nhầm.
+- **SC-001**: Không có trường số điện thoại hoặc email nào của bên kia được trả cho khách hoặc Chủ cơ sở ngoài điều kiện FR-011. Chữ tự do theo A-04.
+- **SC-002**: Khách gửi được câu hỏi từ trang địa điểm trong một bước; thông báo được ghi cùng lúc với câu hỏi.
+- **SC-003**: 100% mẫu số điện thoại Việt Nam, email và liên kết trong bộ mẫu kiểm thử bị chặn; 100% mẫu giá dưới 10 tỷ, ngày, giờ và số người không bị chặn nhầm.
 - **SC-004**: Toàn bộ kiểm thử tự động có từ trước vẫn đạt, trừ ca kiểm tra đúng hành vi mà spec này đổi.
 
 ## Assumptions
@@ -137,5 +139,5 @@ Không ai thấy số của chủ phòng trên trang địa điểm. Khách đã
 | A-01 | GAP | Câu chưa trả lời có công khai không? | Chỉ người hỏi, Chủ cơ sở và Quản trị viên thấy, để câu rác không lên trang | ASSUMED | — | FR-005 |
 | A-02 | GAP | Giới hạn số câu chờ trả lời | 3 câu mỗi khách mỗi địa điểm | ASSUMED | — | FR-002 |
 | A-03 | GAP | Đơn bị báo khách không đến có còn mở số không? | Ẩn; tranh chấp đi qua Quản trị viên | ASSUMED | Spec 013 | US2-5 |
-| A-04 | GAP | Ghi chú đơn, mô tả địa điểm và đánh giá có thể chứa số điện thoại | Chưa lọc ở đây; ghi là giới hạn đã biết | ASSUMED | Khảo sát code | FR-004, SC-001 |
+| A-04 | GAP | Ghi chú đơn, tên hiển thị, tên và mô tả địa điểm, đánh giá có thể chứa số điện thoại | Chưa lọc ở đây; ghi là giới hạn đã biết | ASSUMED | Khảo sát code | FR-004, SC-001 |
 | C-01 | CONFLICT | Hiến pháp mục IV cố định 24 bảng, tính năng cần thêm 1 bảng | Sửa hiến pháp thành 25 bảng khi được duyệt | OPEN | Hiến pháp 1.2.0 | T002 |

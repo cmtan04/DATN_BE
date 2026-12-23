@@ -19,5 +19,5 @@ $env:LIVE_E2E = '1'; npm run test:e2e -- --runInBand uc15; Remove-Item Env:LIVE_
 | 5 | Vé khi còn 73 giờ, đúng 72 giờ, 71 giờ, đang lưu trú | Ẩn, ẩn, mở, mở |
 | 6 | Đơn, khách hàng, báo cáo của Chủ cơ sở ở mọi trạng thái đơn | Chỉ mở theo [data-model](data-model.md) |
 | 7 | Chủ cơ sở tìm bằng email và số của khách | Không có kết quả |
-| 8 | Quản trị viên ẩn, hiện; Chủ cơ sở sửa câu bị ẩn | Mất, hiện lại; 409 |
+| 8 | Quản trị viên ẩn, hiện; Chủ cơ sở sửa câu bị ẩn; trả lời và ẩn cùng lúc | Mất, hiện lại; 409; không mất thay đổi nào |
 | 9 | Migration `up`, `down`, `up` trên schema tạm | Không lỗi |

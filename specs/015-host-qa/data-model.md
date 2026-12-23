@@ -27,7 +27,7 @@ Chỉ mục: `(locationId, isHidden, answeredAt)` cho trang công khai và danh 
 
 | Trạng thái đơn | Mở khi |
 |---|---|
-| `CONFIRMED` | Còn dưới 72 giờ tới giờ nhận phòng |
+| `CONFIRMED` | Còn dưới 72 giờ tới giờ nhận phòng và chưa qua giờ trả phòng |
 | `CHECKED_IN` | Luôn mở |
 | Còn lại | Không bao giờ |
 

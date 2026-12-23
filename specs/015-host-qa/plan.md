@@ -56,6 +56,7 @@ specs/015-host-qa/
 ```text
 src/
 ├── entities/location/location_question.entity.ts           # mới
+├── data-source.ts                                          # đăng ký entity
 ├── migrations/1798588800000-location-question.ts           # mới
 ├── utils/{contact-visibility,contact-filter}.util.ts       # mới
 ├── utils/customer-stats.util.ts                            # ẩn liên hệ theo khách
