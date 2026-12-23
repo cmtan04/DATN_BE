@@ -267,9 +267,6 @@ export class GetLocationOwnerResponseDto {
   fullName: string | null;
 
   @ApiProperty({ type: String, nullable: true })
-  phoneNumber: string | null;
-
-  @ApiProperty({ type: String, nullable: true })
   avatarUrl: string | null;
 }
 

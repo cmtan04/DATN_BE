@@ -341,7 +341,6 @@ export class LocationRepository {
       .leftJoin('tb_user_profile', 'profile', 'profile.id = user.userProfileId')
       .select([
         'user.id as id',
-        'profile.phoneNumber as phoneNumber',
         'profile.fullName as fullName',
         'profile.avatarUrl as avatarUrl',
       ])
@@ -352,7 +351,6 @@ export class LocationRepository {
     return {
       id: Number(owner.id),
       fullName: owner.fullName ?? null,
-      phoneNumber: owner.phoneNumber ?? null,
       avatarUrl: owner.avatarUrl ?? null,
     };
   }

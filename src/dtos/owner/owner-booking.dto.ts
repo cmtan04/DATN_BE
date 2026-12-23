@@ -83,7 +83,7 @@ export class GetOwnerCustomersQueryDto {
   @Max(100)
   limit?: number = 10;
 
-  @ApiPropertyOptional({ description: 'Name, email or phone number' })
+  @ApiPropertyOptional({ description: 'Guest name' })
   @IsOptional()
   @IsString()
   search?: string;

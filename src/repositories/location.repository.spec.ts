@@ -282,7 +282,6 @@ describe('LocationRepository', () => {
           owner: {
             id: 20,
             fullName: 'Chu Nha',
-            phoneNumber: '0901234567',
             avatarUrl: 'https://img/owner.jpg',
           },
         }),

@@ -4,7 +4,9 @@ import {
   CustomerRow,
   groupByCustomer,
   toCustomer,
+  hideClosedContacts,
 } from '@/utils/customer-stats.util';
+import { guestContact } from '@/utils/contact-visibility.util';
 import { ANY_CASE, contains } from '@/utils/search.util';
 import {
   ForbiddenException,
@@ -151,7 +153,7 @@ export class OwnerBookingService {
     if (query.search?.trim()) {
       const kw = contains(query.search.trim());
       qb.andWhere(
-        `(b.bookingCode LIKE :kw ${ANY_CASE} OR l.name LIKE :kw ${ANY_CASE} OR up.fullName LIKE :kw ${ANY_CASE} OR u.email LIKE :kw ${ANY_CASE})`,
+        `(b.bookingCode LIKE :kw ${ANY_CASE} OR l.name LIKE :kw ${ANY_CASE} OR up.fullName LIKE :kw ${ANY_CASE})`,
         { kw },
       );
     }
@@ -198,33 +200,36 @@ export class OwnerBookingService {
       .getRawMany<RawOwnerBookingRow>();
 
     return {
-      data: rows.map((r) => ({
-        id: Number(r.id),
-        bookingCode: r.bookingCode,
-        bookingType: r.bookingType,
-        locationId: Number(r.locationId),
-        locationName: r.locationName,
-        guest: {
-          id: Number(r.userId),
-          fullName: r.guestName ?? null,
-          email: r.guestEmail ?? null,
-          phoneNumber: r.guestPhone ?? null,
-        },
-        startDate: r.startDate,
-        endDate: r.endDate,
-        startTime: r.startTime,
-        endTime: r.endTime,
-        roomNumber: Number(r.roomNumber),
-        note: r.note,
-        status: Number(r.status),
-        totalAmount: Number(r.totalAmount),
-        depositAmount: Number(r.quotedDepositAmount ?? 0),
-        currency: r.currency,
-        checkedInAt: r.checkedInAt,
-        checkedOutAt: r.checkedOutAt,
-        createdAt: r.createdAt,
-        ...this.closureView(r),
-      })),
+      data: rows.map((r) => {
+        const contact = guestContact(r, r.guestEmail, r.guestPhone);
+        return {
+          id: Number(r.id),
+          bookingCode: r.bookingCode,
+          bookingType: r.bookingType,
+          locationId: Number(r.locationId),
+          locationName: r.locationName,
+          guest: {
+            id: Number(r.userId),
+            fullName: r.guestName ?? null,
+            ...contact.guest,
+          },
+          contactOpensAt: contact.contactOpensAt,
+          startDate: r.startDate,
+          endDate: r.endDate,
+          startTime: r.startTime,
+          endTime: r.endTime,
+          roomNumber: Number(r.roomNumber),
+          note: r.note,
+          status: Number(r.status),
+          totalAmount: Number(r.totalAmount),
+          depositAmount: Number(r.quotedDepositAmount ?? 0),
+          currency: r.currency,
+          checkedInAt: r.checkedInAt,
+          checkedOutAt: r.checkedOutAt,
+          createdAt: r.createdAt,
+          ...this.closureView(r),
+        };
+      }),
       meta: {
         page,
         limit,
@@ -265,6 +270,8 @@ export class OwnerBookingService {
       order: { createdAt: 'DESC' },
     });
 
+    const contact = guestContact(booking, guest?.email, profile?.phoneNumber);
+
     return {
       id: booking.id,
       bookingCode: booking.bookingCode,
@@ -290,9 +297,9 @@ export class OwnerBookingService {
       guest: {
         id: guest?.id ?? booking.userId,
         fullName: profile?.fullName ?? null,
-        email: guest?.email ?? null,
-        phoneNumber: profile?.phoneNumber ?? null,
+        ...contact.guest,
       },
+      contactOpensAt: contact.contactOpensAt,
       payment: latestPayment
         ? {
             id: latestPayment.id,
@@ -327,7 +334,8 @@ export class OwnerBookingService {
       qb.andWhere('u.status = :status', { status: query.status });
     if (query.search?.trim())
       qb.andWhere(
-        `(up.fullName LIKE :kw ${ANY_CASE} OR u.email LIKE :kw ${ANY_CASE} OR up.phoneNumber LIKE :kw)`,
+        // Not by email or phone: a match would reveal a hidden contact.
+        `up.fullName LIKE :kw ${ANY_CASE}`,
         { kw: contains(query.search.trim()) },
       );
     const counted = await qb
@@ -345,7 +353,11 @@ export class OwnerBookingService {
       .limit(limit)
       .getRawMany<CustomerRow>();
     return {
-      data: rows.map(toCustomer),
+      data: await hideClosedContacts(
+        this.bookingRepo,
+        ownerId,
+        rows.map(toCustomer),
+      ),
       meta: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 },
     };
   }

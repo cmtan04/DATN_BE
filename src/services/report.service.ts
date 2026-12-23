@@ -27,6 +27,7 @@ import {
   bookingsWithGuest,
   CustomerRow,
   groupByCustomer,
+  hideClosedContacts,
   toCustomer,
 } from '@/utils/customer-stats.util';
 
@@ -428,7 +429,11 @@ export class ReportService {
       ...stats.totals,
       statusCounts: stats.statusCounts,
       series: stats.series,
-      recentCustomers,
+      recentCustomers: await hideClosedContacts(
+        this.bookingRepo,
+        ownerId,
+        recentCustomers,
+      ),
     };
   }
 

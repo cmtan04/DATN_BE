@@ -462,7 +462,9 @@ describeLive('UC-08 live MySQL reports, dashboards & CSV export', () => {
     expect(all.meta).toEqual({ page: 1, limit: 10, total: 1, totalPages: 1 });
     expect(all.data[0]).toMatchObject({
       fullName: 'E2E customer',
-      phoneNumber: '0912345678',
+      // No booking with this guest is close to check-in.
+      email: null,
+      phoneNumber: null,
       status: 0,
       bookingCount: 6,
       totalAmount: 1600000,
