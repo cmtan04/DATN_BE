@@ -7,6 +7,7 @@ import {
   registerDecorator,
   ValidationOptions,
   ValidationArguments,
+  ValidateBy,
   ValidateIf,
 } from 'class-validator';
 
@@ -85,3 +86,19 @@ export function IsAfter(
     });
   };
 }
+
+/** The cover is an image, and one video is enough. */
+export const IsLocationMedia = () =>
+  ValidateBy({
+    name: 'isLocationMedia',
+    validator: {
+      validate: (value: unknown) => {
+        if (!Array.isArray(value)) return false;
+        const count = (type: string) =>
+          value.filter((item: { type?: unknown } | null) => item?.type === type)
+            .length;
+        return count('image') >= 1 && count('video') <= 1;
+      },
+      defaultMessage: () => 'Cần ít nhất 1 ảnh và tối đa 1 video',
+    },
+  });

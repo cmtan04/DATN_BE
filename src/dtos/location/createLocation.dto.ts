@@ -23,6 +23,7 @@ import {
 } from 'class-validator';
 import { GetLocationDetailResponseDto } from './getLocations.dto';
 import {
+  IsLocationMedia,
   MAX_BUFFER_MINUTES,
   MAX_INT,
   Trim,
@@ -242,6 +243,7 @@ export class CreateLocationRequestDto {
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(8)
+  @IsLocationMedia()
   @ValidateNested({ each: true })
   @Type(() => CreateLocationMediaRequestDto)
   media: CreateLocationMediaRequestDto[];
