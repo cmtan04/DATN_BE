@@ -47,6 +47,8 @@ interface RawAdminBooking extends Pick<
   | 'startTime'
   | 'endTime'
   | 'totalAmount'
+  | 'bookingType'
+  | 'createdAt'
 > {
   depositAmount: number | null;
   locationId: number;
@@ -85,7 +87,8 @@ export class AdminBookingService {
         qb.andWhere(`b.${key} = :${key}`, { [key]: query[key] });
     if (query.search)
       qb.andWhere(
-        `(b.bookingCode LIKE :kw ${ANY_CASE} OR u.email LIKE :kw ${ANY_CASE})`,
+        `(b.bookingCode LIKE :kw ${ANY_CASE} OR u.email LIKE :kw ${ANY_CASE}
+          OR up.fullName LIKE :kw ${ANY_CASE} OR op.fullName LIKE :kw ${ANY_CASE})`,
         { kw: contains(query.search) },
       );
     const total = await qb.getCount();
@@ -107,6 +110,8 @@ export class AdminBookingService {
           'startTime',
           'endTime',
           'totalAmount',
+          'bookingType',
+          'createdAt',
           'locationId',
         ].map((column) => `b.${column} AS ${column}`),
       )
@@ -121,7 +126,11 @@ export class AdminBookingService {
           WHERE p.bookingId = b.id AND p.status IN (${SETTLED}) AND p.deletedAt IS NULL
           ORDER BY p.id DESC LIMIT 1) AS depositAmount`,
       ])
-      .orderBy('b.id', 'DESC')
+      .orderBy(
+        query.sortBy === 'amount' ? 'b.totalAmount' : 'b.createdAt',
+        query.sortOrder ?? 'DESC',
+      )
+      .addOrderBy('b.id', query.sortOrder ?? 'DESC')
       .offset((page - 1) * limit)
       .limit(limit)
       .getRawMany<RawAdminBooking>();
@@ -133,6 +142,8 @@ export class AdminBookingService {
       data: rows.map((row) => ({
         id: row.id,
         bookingCode: row.bookingCode,
+        bookingType: row.bookingType,
+        createdAt: row.createdAt,
         status: row.status,
         noShowState: row.noShowState,
         noShowAt: row.noShowAt,

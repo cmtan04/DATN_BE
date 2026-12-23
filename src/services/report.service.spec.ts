@@ -37,11 +37,19 @@ describe('ReportService', () => {
     const bookings = {
       query,
       manager,
-      createQueryBuilder: () => ({
-        where: () => ({ getCount: () => Promise.resolve(0) }),
-      }),
+      createQueryBuilder: () => {
+        // Every step returns the builder; there are no rows.
+        const builder: unknown = new Proxy(
+          {},
+          {
+            get: (_, step) =>
+              step === 'getRawMany' ? () => Promise.resolve([]) : () => builder,
+          },
+        );
+        return builder;
+      },
     };
-    const repo = { count };
+    const repo = { count, find: () => Promise.resolve([]) };
     const service = new ReportService(
       bookings as never,
       repo as never,

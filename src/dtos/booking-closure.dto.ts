@@ -3,6 +3,7 @@ import { Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEnum,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
@@ -30,7 +31,9 @@ export class AdminBookingsQueryDto {
   @Max(100)
   limit?: number = 10;
 
-  @ApiPropertyOptional({ description: 'Booking code or guest email' })
+  @ApiPropertyOptional({
+    description: 'Booking code, guest email, guest name or owner name',
+  })
   @IsOptional()
   @Trim()
   @IsString()
@@ -54,6 +57,16 @@ export class AdminBookingsQueryDto {
   @IsInt()
   @Min(1)
   locationId?: number;
+
+  @ApiPropertyOptional({ enum: ['date', 'amount'], default: 'date' })
+  @IsOptional()
+  @IsIn(['date', 'amount'])
+  sortBy?: 'date' | 'amount';
+
+  @ApiPropertyOptional({ enum: ['ASC', 'DESC'], default: 'DESC' })
+  @IsOptional()
+  @IsIn(['ASC', 'DESC'])
+  sortOrder?: 'ASC' | 'DESC';
 }
 
 export class AdminCancelBookingDto {

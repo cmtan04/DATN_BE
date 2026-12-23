@@ -9,6 +9,7 @@ import { OwnerBookingService } from '@/services/owner/owner-booking.service';
 import {
   GetOwnerBookingsQueryDto,
   GetOwnerCalendarQueryDto,
+  GetOwnerCustomersQueryDto,
 } from '@/dtos/owner/owner-booking.dto';
 
 @ApiTags('Owner Bookings & Calendar')
@@ -51,6 +52,15 @@ export class OwnerBookingController {
     @Param('bookingCode') bookingCode: string,
   ) {
     return await this.closure.reportNoShow(ownerId, bookingCode);
+  }
+
+  @Get('customers')
+  @ApiOperation({ summary: 'Guests who booked, with their booking totals' })
+  public async getOwnerCustomers(
+    @User('id') ownerId: number,
+    @Query() query: GetOwnerCustomersQueryDto,
+  ) {
+    return await this.ownerBookingService.getOwnerCustomers(ownerId, query);
   }
 
   @Get('calendar')

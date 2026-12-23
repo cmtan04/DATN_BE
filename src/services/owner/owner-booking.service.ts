@@ -1,4 +1,10 @@
 import { resolveReportPeriod } from '@/utils/report-period.util';
+import {
+  bookingsWithGuest,
+  CustomerRow,
+  groupByCustomer,
+  toCustomer,
+} from '@/utils/customer-stats.util';
 import { ANY_CASE, contains } from '@/utils/search.util';
 import {
   ForbiddenException,
@@ -26,6 +32,7 @@ import { guestRefundStatus } from '@/utils/bank-transfer.util';
 import {
   GetOwnerBookingsQueryDto,
   GetOwnerCalendarQueryDto,
+  GetOwnerCustomersQueryDto,
 } from '@/dtos/owner/owner-booking.dto';
 
 interface RawOwnerBookingRow {
@@ -298,6 +305,45 @@ export class OwnerBookingService {
             amount: Number(latestRefund.refundAmount),
           }
         : null,
+    };
+  }
+
+  /** Everyone who ever booked one of the owner's places. */
+  public async getOwnerCustomers(
+    ownerId: number,
+    query: GetOwnerCustomersQueryDto,
+  ) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 10;
+    const order = query.sortOrder ?? 'DESC';
+    const qb = bookingsWithGuest(this.bookingRepo).where(
+      'l.ownerId = :ownerId AND l.deletedAt IS NULL',
+      { ownerId },
+    );
+    if (query.status !== undefined)
+      qb.andWhere('u.status = :status', { status: query.status });
+    if (query.search?.trim())
+      qb.andWhere(
+        `(up.fullName LIKE :kw ${ANY_CASE} OR u.email LIKE :kw ${ANY_CASE} OR up.phoneNumber LIKE :kw)`,
+        { kw: contains(query.search.trim()) },
+      );
+    const counted = await qb
+      .clone()
+      .select('COUNT(DISTINCT b.userId)', 'total')
+      .getRawOne<{ total: string }>();
+    const total = Number(counted?.total ?? 0);
+    const rows = await groupByCustomer(qb)
+      .orderBy(
+        query.sortBy === 'amount' ? 'totalAmount' : 'lastBookingAt',
+        order,
+      )
+      .addOrderBy('b.userId', order)
+      .offset((page - 1) * limit)
+      .limit(limit)
+      .getRawMany<CustomerRow>();
+    return {
+      data: rows.map(toCustomer),
+      meta: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 },
     };
   }
 
