@@ -259,7 +259,7 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 
 ### `UC-07.7`: Quản lý danh sách đơn đặt phòng
 - **Status**: `[PASS]`
-- **Main Flow**: `GET /owner/bookings` (paginated, filtered, with `statusCounts`) and `GET /owner/bookings/:bookingCode` (`403` wrong owner, `404` missing) with guest, location, payment, and refund summaries.
+- **Main Flow**: `GET /owner/bookings` (paginated, filtered, sorted by `sortBy=date|amount`, with `statusCounts`) and `GET /owner/bookings/:bookingCode` (`403` wrong owner, `404` missing) with guest, location, payment, and refund summaries.
 - **Customers (`2026-12-23`)**: `GET /owner/customers` lists the guests of the owner with booking count, value of valid bookings and last booking; search, `status`, `sortBy=date|amount`.
 
 ---
