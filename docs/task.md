@@ -448,7 +448,7 @@ Nhánh `020-mark-all-read`, không có migration. Spec: [specs/020-mark-all-read
 
 Phát hành backend trước.
 
-- **NEXT -> `cms-datn`**, rồi `fe-datn`, `mobile-app`: nút "Đánh dấu tất cả là đã đọc", chỉ hiện khi còn thông báo chưa đọc.
+- Nút "Đánh dấu tất cả là đã đọc" đã xong: `cms-datn` spec 010, `fe-datn` spec 008, `mobile-app` spec 009.
 
 ### Kiểm chứng
 
