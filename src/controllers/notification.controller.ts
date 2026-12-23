@@ -29,6 +29,7 @@ import {
   fromEvent,
   map,
   merge,
+  mergeWith,
   Observable,
   switchMap,
   takeUntil,
@@ -36,6 +37,7 @@ import {
 } from 'rxjs';
 import { Public } from '@/common/decorators/public.decorator';
 import { User } from '@/common/decorators/user.decorator';
+import { keepAlive } from '@/utils/sse.util';
 import { StreamAuthService } from '@/common/jwt/stream-auth.service';
 import {
   type DeviceTokenResponseDto,
@@ -164,8 +166,9 @@ export class NotificationController {
           'notification.' + userId,
         ),
       ),
+      map((data): MessageEvent => ({ data })),
+      mergeWith(keepAlive()),
       takeUntil(merge(revoked, timer(new Date(session.expiresAt)))),
-      map((data) => ({ data })),
     );
   }
 
