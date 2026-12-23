@@ -673,7 +673,7 @@ describeLive('UC-08 live MySQL reports, dashboards & CSV export', () => {
       for (const [name, type, addressId, deletedAt] of [
         ['A', homestay, daNang, null],
         ['B', 1, daNang, null],
-        ['C', null, await address('HA NOI'), null], // no type
+        ['C', null, await address('ha noi'), null], // no type
         ['D', homestay, await address('Huế'), '2026-08-09 00:00:00'],
       ] as const)
         place[name] = await insert(
@@ -754,9 +754,15 @@ describeLive('UC-08 live MySQL reports, dashboards & CSV export', () => {
         await dashboard('fromDate=2026-02-01&toDate=2026-02-28'),
       ).toMatchObject({ newUsers: 0, newOwners: 0 });
       // Accounts belong to no place.
-      expect(
-        await dashboard(`${march}&locationTypeId=${homestay}`),
-      ).toMatchObject({ newUsers: 4, newOwners: 2 });
+      for (const filter of [
+        `locationTypeId=${homestay}`,
+        'province=Atlantis',
+        `locationId=${place.A}`,
+      ])
+        expect(await dashboard(`${march}&${filter}`)).toMatchObject({
+          newUsers: 4,
+          newOwners: 2,
+        });
     });
 
     it('filters every figure of a place by type, area and both', async () => {
@@ -813,6 +819,7 @@ describeLive('UC-08 live MySQL reports, dashboards & CSV export', () => {
           days: 10,
         });
         expect(overview.statusCounts).toEqual(board.statusCounts);
+        expect(overview.series).toEqual(board.series);
         if (recent)
           expect([
             ...new Set(board.recentBookings.map((b) => b.locationName)),
@@ -833,8 +840,20 @@ describeLive('UC-08 live MySQL reports, dashboards & CSV export', () => {
       expect(
         (await report(`${AUGUST}&${type}`)).series.map((p) => p.occupancyRate),
       ).toEqual([0, 100, 100, 0, 0, 0, 0, 0, 0, 0]);
-      // The types add up to everything but the place without a type.
-      expect(5123400 - 100400 - 5020000).toBe(3000);
+      // One night in A or B, which have a room each.
+      expect(
+        (await dashboard(`${AUGUST}&${danang}`)).series.map(
+          (p) => p.occupancyRate,
+        ),
+      ).toEqual([0, 50, 50, 0, 50, 0, 0, 0, 0, 0]);
+      // The types and the place without one add up to everything.
+      const revenue = async (filter: string) =>
+        (await dashboard(`${AUGUST}&${filter}`)).totalRevenue;
+      expect(
+        (await revenue(type)) +
+          (await revenue('locationTypeId=1')) +
+          (await revenue(`locationId=${place.C}`)),
+      ).toBe(all.totalRevenue);
     });
 
     it('refuses filters it cannot read, and leaves owners alone', async () => {
@@ -857,7 +876,7 @@ describeLive('UC-08 live MySQL reports, dashboards & CSV export', () => {
     it('lists the provinces that have places', async () => {
       const url = '/admin/reports/provinces';
       const provinces = await get<string[]>(adminToken, url);
-      // "HA NOI" is the same province; Huế only has a deleted place.
+      // "ha noi" is the same province, and most places say "Hà Nội"; Huế only has a deleted place.
       expect(provinces).toEqual(['Đà Nẵng', 'Hà Nội']);
       for (const province of provinces)
         expect(

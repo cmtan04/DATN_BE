@@ -270,12 +270,24 @@ export class ReportService {
 
   /** Provinces with places. Spellings that findLocationIds matches are one. */
   public async getProvinces(): Promise<string[]> {
-    const rows = await this.locationRepo
-      .createQueryBuilder('l')
-      .innerJoin(TBLocationAddress, 'a', 'a.id = l.locationAddressId')
-      // In binary order the largest is the spelling with accents.
-      .select('MAX(a.province COLLATE utf8mb4_bin)', 'province')
-      .groupBy(`a.province ${ANY_CASE}`)
+    const rows = await this.locationRepo.manager
+      .createQueryBuilder()
+      // The spelling most places use: the count comes first, then is cut off.
+      .select(
+        "SUBSTRING(MAX(CONCAT(LPAD(p.places, 10, '0'), p.province) COLLATE utf8mb4_bin), 11)",
+        'province',
+      )
+      .from(
+        (spellings) =>
+          spellings
+            .select('a.province COLLATE utf8mb4_bin', 'province')
+            .addSelect('COUNT(*)', 'places')
+            .from(TBLocation, 'l')
+            .innerJoin(TBLocationAddress, 'a', 'a.id = l.locationAddressId')
+            .groupBy('a.province COLLATE utf8mb4_bin'),
+        'p',
+      )
+      .groupBy(`p.province ${ANY_CASE}`)
       .getRawMany<{ province: string }>();
     return rows
       .map(({ province }) => province)
