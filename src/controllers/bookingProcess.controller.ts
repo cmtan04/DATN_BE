@@ -3,6 +3,7 @@ import {
   Controller,
   ForbiddenException,
   HttpCode,
+  MessageEvent,
   ParseIntPipe,
   Post,
   Put,
@@ -16,6 +17,7 @@ import {
   fromEvent,
   map,
   merge,
+  mergeWith,
   NEVER,
   Observable,
   takeUntil,
@@ -29,6 +31,7 @@ import {
   UpdateRefundAccountDto,
 } from '@/dtos/booking-process.dto';
 import { BookingProcessService } from '@/services/bookingProcess.service';
+import { keepAlive } from '@/utils/sse.util';
 import { CredentialThrottle } from '@/common/throttle.config';
 import { User } from '@/common/decorators/user.decorator';
 import { Audience } from '@/common/decorators/audience.decorator';
@@ -167,13 +170,9 @@ export class BookingProcessController {
       : NEVER;
 
     return fromEvent(this.eventEmitter, `payment.${paymentId}`).pipe(
+      map((data) => ({ data }) as MessageEvent),
+      mergeWith(keepAlive()),
       takeUntil(merge(revocation$, expired$)),
-      map(
-        (data) =>
-          ({
-            data,
-          }) as MessageEvent,
-      ),
     );
   }
 }
