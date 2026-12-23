@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Post,
@@ -6,7 +7,10 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { UploadThrottle } from '@/common/throttle.config';
 import {
+  ALLOWED_IMAGE_MIME_TYPES,
+  ALLOWED_VIDEO_MIME_TYPES,
   CloudinaryService,
   MAX_IMAGE_SIZE,
   MAX_VIDEO_SIZE,
@@ -14,6 +18,24 @@ import {
 import { CreateUploadSignatureRequestDto } from '@/dtos/upload.dto';
 import type { CreateUploadSignatureResponse } from '@/services/cloudinary.service';
 import { ApiTags, ApiOperation, ApiConsumes, ApiBody } from '@nestjs/swagger';
+
+/** Refuses other file types before their content is read. */
+const uploadOptions = (fileSize: number, mimeTypes: string[]) => ({
+  limits: { fileSize },
+  fileFilter: (
+    _: unknown,
+    { mimetype }: { mimetype: string },
+    done: (error: Error | null, accept: boolean) => void,
+  ) =>
+    mimeTypes.includes(mimetype)
+      ? done(null, true)
+      : done(
+          new BadRequestException(
+            'Chỉ nhận tệp định dạng: ' + mimeTypes.join(', '),
+          ),
+          false,
+        ),
+});
 
 @ApiTags('Upload')
 @Controller('upload')
@@ -45,6 +67,7 @@ export class CloudinaryController {
   }
 
   @Post('image')
+  @UploadThrottle()
   @ApiOperation({ summary: 'Upload image to Cloudinary' })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
@@ -59,7 +82,10 @@ export class CloudinaryController {
     },
   })
   @UseInterceptors(
-    FileInterceptor('image', { limits: { fileSize: MAX_IMAGE_SIZE } }),
+    FileInterceptor(
+      'image',
+      uploadOptions(MAX_IMAGE_SIZE, ALLOWED_IMAGE_MIME_TYPES),
+    ),
   )
   async uploadImage(
     @UploadedFile() image: Express.Multer.File, // File đã được Multer phân tích
@@ -69,6 +95,7 @@ export class CloudinaryController {
   }
 
   @Post('video')
+  @UploadThrottle()
   @ApiOperation({ summary: 'Upload video to Cloudinary' })
   @ApiConsumes('multipart/form-data')
   @ApiBody({
@@ -83,7 +110,10 @@ export class CloudinaryController {
     },
   })
   @UseInterceptors(
-    FileInterceptor('video', { limits: { fileSize: MAX_VIDEO_SIZE } }),
+    FileInterceptor(
+      'video',
+      uploadOptions(MAX_VIDEO_SIZE, ALLOWED_VIDEO_MIME_TYPES),
+    ),
   )
   async uploadVideo(
     @UploadedFile() video: Express.Multer.File, // File đã được Multer phân tích
