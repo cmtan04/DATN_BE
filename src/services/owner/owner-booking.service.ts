@@ -329,7 +329,17 @@ export class OwnerBookingService {
     ownerId: number,
     query: GetOwnerCalendarQueryDto,
   ) {
-    const month = resolveReportPeriod({});
+    // With one date only, the calendar runs to the edge of that date's month.
+    const only =
+      query.fromDate && query.toDate
+        ? undefined
+        : (query.fromDate ?? query.toDate);
+    const month = resolveReportPeriod(
+      {},
+      only
+        ? resolveReportPeriod({ fromDate: only, toDate: only }).start
+        : undefined,
+    );
     const fromDate = query.fromDate ?? month.fromDate;
     const toDate = query.toDate ?? month.toDate;
 

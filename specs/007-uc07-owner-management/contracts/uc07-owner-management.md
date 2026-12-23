@@ -23,5 +23,5 @@
 - Returns full booking + guest + location + latest payment/refund; `404` missing, `403` wrong owner.
 
 ### 5. `GET /owner/calendar` (`UC-07.6`)
-- Query: `locationId?`, `fromDate?`, `toDate?` (defaults to current UTC month).
+- Query: `locationId?`, `fromDate?`, `toDate?` (defaults to the current Vietnam month; with one date only, runs to the edge of that date's month).
 - Returns `{ fromDate, toDate, locations, bookings }` (non-`CANCELLED` overlapping bookings).
