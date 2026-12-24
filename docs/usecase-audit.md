@@ -302,6 +302,7 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 ### `UC-09.1`–`UC-09.2`: Tra cứu & khóa / mở khóa tài khoản người dùng
 - **Status**: `[PASS]`
 - **Main Flow**: `GET /admin/users` (paginated, filterable by `role`/`status`/`search`), `PATCH /admin/users/:id/status` (self-lock guard `400`, `session.revoked` emit on `BLOCKED`, user notification).
+- **Yêu cầu mở khóa tài khoản** (spec 023): khóa bắt buộc có lý do; người bị khóa thấy lý do khi đăng nhập đúng mật khẩu, gửi `POST /auth/unlock-requests`; Quản trị viên xử lý ở `GET /admin/account-unlock-requests`, `PATCH .../:id/reject`, mở khóa là chấp nhận; kết quả gửi thêm qua email. [Contract](../specs/023-account-unlock-request/contracts/account-unlock-api.md), test `test/uc23-account-unlock-live-db.e2e-spec.ts` (`22/22`).
 
 ### `UC-09.3`–`UC-09.4`: Danh sách & duyệt / từ chối hồ sơ Chủ cơ sở
 - **Status**: `[PASS]`

@@ -38,6 +38,9 @@
 - **Behavior**: Verifies tokens with `ignoreExpiration: true` (ignoring malformed/forged tokens), idempotently inserts `jti` into `tb_token_blacklist` (`orIgnore()`), emits `session.revoked` (`{ userId, jti }`) via `EventEmitter2` so active SSE streams close immediately, and returns `200` even if already expired or called twice.
 - **Response (`200 OK`)**: `{ message: 'Logged out successfully' }`
 
+### `POST /auth/unlock-requests` (`@Public()`)
+- A blocked user asks the admin to unlock the account; the `401 AUTH_ACCOUNT_BLOCKED` of sign-in also carries `lock`: [account-unlock-api.md](../../023-account-unlock-request/contracts/account-unlock-api.md).
+
 ### `POST /auth/reset-password` (`@Public()`, `UC-01.5`, `@HttpCode(200)`)
 - **Request**: `{ resetToken, password }` (`password`: min 6 chars, >= 1 letter & >= 1 digit)
 - **Behavior**: Resolves `email` from valid unused `RESET` `resetToken`, hashes password, updates `tb_user_default` (also `isEmailVerified = true`: the mailed code proves the email), consumes/removes `RESET` OTP/token records.
@@ -52,7 +55,7 @@
 ---
 
 ### Rate limit (per IP, per route)
-- 10 requests/minute on sign-up, sign-in, verify-email, owner-register, reset-password, `/otp/send`, `/otp/verify` and `/users/me/change-password`; 300/minute elsewhere. Exceeding returns `429` with `Retry-After`.
+- 10 requests/minute on sign-up, sign-in, verify-email, owner-register, reset-password, unlock-requests, `/otp/send`, `/otp/verify` and `/users/me/change-password`; 300/minute elsewhere. Exceeding returns `429` with `Retry-After`.
 
 ## 2. OTP Endpoints (`OtpController`)
 
