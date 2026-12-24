@@ -512,3 +512,11 @@ Nhánh `fix/booking-status-counts`, không có migration.
 
 - **`GET /booking/me`**: `summary` có thêm `createdCount`, `awaitingPaymentCount` và `checkedInCount`. `pendingCount` vẫn là tổng của hai số đầu; các trường cũ không đổi.
 - **Kiểm chứng**: 775 unit, UC-04 E2E 6/6 và live trên MySQL 8 local 14/14 đều đạt. Build, lint 0 lỗi.
+
+## Xem trước phòng trống bằng một yêu cầu · 2026-12-24
+
+Nhánh `fix/availability-preview`, không có migration, API cũ giữ nguyên.
+
+- **`GET /booking/available-rooms/preview`** (công khai): `locationId`, `bookingType`, `from`, `count` (tối đa 60), `hours` (chỉ cho `HOURLY`). Trả `{ availableRooms: number[] }` theo thứ tự từng đêm hoặc từng giờ; khung đã qua là 0. Đọc đơn đặt một lần cho mọi khung.
+- Lịch trên web trước đây gọi 14 lần `available-rooms` mỗi khi mở một địa điểm.
+- **Kiểm chứng**: 779 unit; live E2E trên MySQL 8 so 16 khung giờ và 4 đêm với từng yêu cầu lẻ, khớp hết. Build, lint 0 lỗi.

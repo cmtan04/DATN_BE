@@ -375,17 +375,32 @@ export class BookingRepository {
       location = found;
     }
 
+    const [rooms] = await this.getAvailableRoomsForWindows(
+      locationId,
+      [window],
+      location,
+      manager,
+    );
+    return rooms;
+  }
+
+  /** Rooms free in each window, in order, with one read for all of them. */
+  async getAvailableRoomsForWindows(
+    locationId: number,
+    windows: ResolvedBookingWindow[],
+    location: Pick<TBLocation, 'quantity' | 'bufferMinutes'>,
+    manager?: EntityManager,
+  ): Promise<number[]> {
     const maxQuantity = location.quantity ?? 0;
     const bufferMinutes = Math.min(
       Number(location.bufferMinutes ?? 0),
       MAX_BUFFER_MINUTES,
     );
 
-    const dateStrings = getTouchedDateStrings(
-      window.startTime,
-      window.endTime,
-      bufferMinutes,
-    );
+    // Windows come in order, so the first and the last span them all.
+    const from = windows[0].startTime;
+    const to = windows[windows.length - 1].endTime;
+    const dateStrings = getTouchedDateStrings(from, to, bufferMinutes);
 
     const availRepo = manager
       ? manager.getRepository(TBLocationAvailability)
@@ -395,8 +410,8 @@ export class BookingRepository {
       await Promise.all([
         this.findOverlappingActiveBookings(
           locationId,
-          window.startTime,
-          window.endTime,
+          from,
+          to,
           bufferMinutes,
           manager,
         ),
@@ -412,16 +427,22 @@ export class BookingRepository {
           : Promise.resolve([]),
       ]);
 
-    return this.computeAvailableRoomsFromData({
-      maxQuantity,
-      requestStartTime: window.startTime,
-      requestEndTime: window.endTime,
-      bufferMinutes,
-      dateStrings,
-      overlappingBookings,
-      nightlyBookings,
-      availabilities,
-    });
+    return windows.map((window) =>
+      this.computeAvailableRoomsFromData({
+        maxQuantity,
+        requestStartTime: window.startTime,
+        requestEndTime: window.endTime,
+        bufferMinutes,
+        dateStrings: getTouchedDateStrings(
+          window.startTime,
+          window.endTime,
+          bufferMinutes,
+        ),
+        overlappingBookings,
+        nightlyBookings,
+        availabilities,
+      }),
+    );
   }
 
   async updateBooking(
