@@ -498,3 +498,10 @@ Nhánh `022-error-catalog`, không có migration, không thêm gói. Spec: [spec
 - Chưa kiểm: lỗi thật từ payOS và Cloudinary.
 - 768 unit, 52 mocked E2E, 210 live E2E đạt. Hai ca lùi migration (`backend-review`, `uc13`) có thể vượt giới hạn 5 giây khi máy đang tải; chạy riêng thì đạt.
 - Review độc lập: 2 blocker về nhật ký (tham số SQL, lỗi thanh toán bị nuốt) và 1 điểm ở đăng nhập. Hai blocker đã sửa và được soát lại; điểm đăng nhập sửa sau lần soát cuối, có test.
+
+## Xem RAM trước khi khóa · 2026-12-24
+
+Nhánh `fix/hold-check-before-lock`, không có migration, không đổi API.
+
+- **Tạo đơn** xem bảng giữ chỗ trên RAM trước khi mở giao dịch. Phòng đã bị giữ hết thì trả `BOOKING_SOLD_OUT` ngay, không xếp hàng chờ khóa. Bước này chỉ được từ chối; ai qua được vẫn bị kiểm tra lại dưới khóa MySQL.
+- **Kiểm chứng**: 775 unit, 52 E2E của UC-04, UC-07 và backend-review (gồm live E2E trên MySQL 8 local với schema tạm) đều đạt. Build, lint 0 lỗi. k6 18 vòng không bán vượt phòng; 300 yêu cầu vào phòng cuối cùng trung bình 404 ms, có vòng 506 ms.
