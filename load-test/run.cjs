@@ -1,6 +1,6 @@
 // Load test on a throwaway database and its own server. Needs MySQL, k6 and a build:
-//   node load-test/run.cjs                     300 people, one room, three rounds, explained
-//   node load-test/run.cjs book|browse [dir]   the full runs, saved as JSON in dir
+//   node load-test/run.cjs                     300 people, one room, three rounds, printed as a report
+//   node load-test/run.cjs book|browse [dir]   the full runs, saved in dir
 // Set K6 or ENV_FILE when k6 is not on the PATH or .env is somewhere else.
 const { spawn, spawnSync } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
@@ -121,27 +121,129 @@ const times = (m) => ({
 
 const isRight = (r) => !r.overbooked && !r.unexpected && r.stored === r.booked;
 
-function explainRound(r) {
-  const reached = r.vus - r.dropped;
-  const average = Math.round((r.avg * r.vus) / reached); // k6 counts a dropped one as 0 ms
-  console.log(`
-  VÒNG ${r.round}
-    Bấm đặt cùng lúc    ${r.vus} người, tranh nhau ${r.rooms} phòng
-    Đặt được            ${r.booked} người
-    Bị báo hết phòng    ${r.refused} người
-    Không kết nối được  ${r.dropped} người (không tạo đơn)
-    Đơn lưu trong MySQL ${r.stored} đơn
-    Thời gian chờ       trung bình ${average} ms, lâu nhất ${Math.round(r.max)} ms
-    => ${isRight(r) ? 'ĐÚNG: không bán vượt phòng' : 'SAI: cần xem lại vòng này'}`);
+const TITLES = {
+  'last-room': 'Tranh phòng cuối cùng, thuê theo giờ',
+  'five-rooms-night': 'Tranh 5 phòng, thuê theo đêm',
+  'hour-and-night': 'Tranh 3 phòng, thuê theo giờ xen theo đêm',
+  'last-room-two-servers': 'Tranh phòng cuối cùng, chạy 2 Backend cùng lúc',
+};
+const ms = (n) => `${Math.round(n)} ms`;
+const line = '='.repeat(78);
+const table = (rows) => {
+  const widths = rows[0].map((_, i) =>
+    Math.max(...rows.map((r) => String(r[i]).length)),
+  );
+  const text = rows.map(
+    (r) => '  ' + r.map((c, i) => String(c).padStart(widths[i])).join(' | '),
+  );
+  text.splice(1, 0, '  ' + widths.map((w) => '-'.repeat(w)).join('-+-'));
+  return text.join('\n');
+};
+
+function report({ rounds, machine, mysql: version, at }) {
+  const groups = Map.groupBy(rounds, (r) => `${r.name}-${r.vus}`);
+  const sum = (key) => rounds.reduce((n, r) => n + r[key], 0);
+  const over = rounds.filter((r) => r.overbooked).length;
+  const wrong = rounds.filter((r) => !isRight(r)).length;
+  const fast = rounds.filter((r) => r.avg < 500).length;
+  const slowest = Math.max(...rounds.map((r) => r.avg));
+  const details = [...groups.values()].map((group, i) => {
+    const [{ name, vus, rooms }] = group;
+    return `
+  3.${i + 1}. ${TITLES[name]}: ${vus} người, ${rooms} phòng
+
+${table([
+  [
+    'Vòng',
+    'Đặt được',
+    'Hết phòng',
+    'Mất kết nối',
+    'Đơn MySQL',
+    'Phòng dùng',
+    'Kết quả',
+  ],
+  ...group.map((r) => [
+    r.round,
+    r.booked,
+    r.refused,
+    r.dropped,
+    r.stored,
+    `${r.peak}/${rooms}`,
+    isRight(r) ? 'ĐÚNG' : 'SAI',
+  ]),
+])}
+
+  Thời gian chờ (ms)
+${table([
+  ['Vòng', 'Trung bình', 'Một nửa dưới', '95% dưới', '99% dưới', 'Lâu nhất'],
+  ...group.map((r) => [
+    r.round,
+    ...[r.avg, r.p50, r.p95, r.p99, r.max].map(Math.round),
+  ]),
+])}
+
+  Đơn đã lưu trong MySQL
+${group
+  .map(
+    (r) =>
+      `    Vòng ${r.round}: ` +
+      r.orders.map((o) => `${o.code} (tài khoản ${o.account})`).join(', '),
+  )
+  .join('\n')}`;
+  });
+  return `
+${line}
+  BÁO CÁO THỬ NGHIỆM CHỐNG ĐẶT TRÙNG PHÒNG
+  Thời điểm đo: ${new Date(at).toLocaleString('vi-VN')}
+${line}
+
+1. MỤC ĐÍCH
+  Kiểm tra khi nhiều người đặt cùng một chỗ tại cùng một thời điểm, hệ thống
+  có bán vượt số phòng hay không, và mỗi người phải chờ bao lâu.
+
+2. MÔI TRƯỜNG VÀ CÁCH ĐO
+  Máy đo     ${machine.cpu.trim()}, ${machine.threads} luồng, ${machine.ramGb} GB RAM
+  Phần mềm   Node.js ${machine.node}, MySQL ${version}, k6
+  Dữ liệu    Database tạm, ${USERS} tài khoản khách thử, không dùng dữ liệu thật
+
+  Mỗi vòng gồm bốn bước:
+    a. Tạo một địa điểm mới, chưa có ai đặt.
+    b. k6 cho mọi người gửi yêu cầu đặt vào cùng một thời điểm.
+    c. Đọc thẳng MySQL để đếm số đơn đã lưu.
+    d. Tính số phòng bị chiếm nhiều nhất cùng lúc rồi so với số phòng thật có.
+
+3. KẾT QUẢ TỪNG VÒNG
+${details.join('\n')}
+
+4. TỔNG HỢP
+  Số vòng đo                 ${rounds.length}
+  Tổng số yêu cầu đặt        ${sum('vus')}
+  Đặt thành công             ${sum('booked')}
+  Bị từ chối vì hết phòng    ${sum('refused')}
+  Mất kết nối, không tạo đơn ${sum('dropped')}
+  Lỗi ngoài dự kiến          ${sum('unexpected')}
+  Số vòng bán vượt phòng     ${over}
+
+5. ĐỐI CHIẾU VỚI YÊU CẦU
+  NFR-01  Không đặt trùng khi có từ 100 yêu cầu cùng lúc
+          ${wrong ? `KHÔNG ĐẠT: ${wrong}/${rounds.length} vòng có kết quả sai` : `ĐẠT: ${rounds.length}/${rounds.length} vòng không bán vượt phòng, số đơn khớp với MySQL`}
+  NFR-02  Thời gian phản hồi trung bình dưới 500 ms
+          ${fast === rounds.length ? 'ĐẠT trong lần đo này' : 'CHƯA ĐẠT Ở MỌI VÒNG'}: ${fast}/${rounds.length} vòng dưới 500 ms, vòng chậm nhất ${ms(slowest)}
+
+6. KẾT LUẬN
+  ${
+    wrong
+      ? 'Có vòng cho kết quả sai, cần xem lại các vòng ghi SAI ở mục 3.'
+      : `Trong ${rounds.length} vòng với ${sum('vus')} yêu cầu, hệ thống không bán vượt phòng lần nào.`
+  }
+  Thời gian chờ phụ thuộc vào máy lúc đo nên mỗi lần chạy có thể khác nhau.
+${line}
+`;
 }
 
 async function main() {
-  if (mode === 'demo')
-    console.log(`
-  ĐO CHỐNG ĐẶT TRÙNG
-  300 người cùng bấm đặt 1 phòng, cùng khung giờ. Lặp lại 3 vòng.
-
-  Đang chuẩn bị database tạm và 300 tài khoản thử, chờ vài giây...`);
+  if (mode !== 'browse')
+    console.log(`Đang tạo database tạm và ${USERS} tài khoản thử...`);
   const db = await mysql.createConnection({
     host: '127.0.0.1',
     user: login.DB_USERNAME,
@@ -299,7 +401,7 @@ async function main() {
             bodies: asked.map((b) => ({ ...b, locationId, roomNumber: 1 })),
           });
           const [stored] = await db.query(
-            'SELECT bookingType, startTime, endTime, startDate, endDate, roomNumber FROM tb_booking WHERE locationId = ?',
+            'SELECT b.*, u.email FROM tb_booking b JOIN tb_user_default u ON u.id = b.userId WHERE b.locationId = ? ORDER BY b.id',
             [locationId],
           );
           // Counted here from the stored rows, not with the server's own code.
@@ -330,27 +432,23 @@ async function main() {
             stored: stored.length,
             peak,
             overbooked: peak > rooms,
-            ...times(m.http_req_duration),
+            ...times(m.wait),
+            orders: stored.map((b) => ({
+              code: b.bookingCode,
+              account: b.email.split('-')[2].replace('guest', 'số '),
+            })),
           };
           result.rounds.push(row);
-          if (mode === 'demo') explainRound(row);
-          else console.log(JSON.stringify(row));
+          console.log(
+            `Đo xong ${result.rounds.length}/${cases.length * ROUNDS}: ${TITLES[name]}, ${vus} người, vòng ${r}: ${isRight(row) ? 'ĐÚNG' : 'SAI'}`,
+          );
           // Everyone may hold three unpaid bookings, so end these holds.
           await db.query(
             'UPDATE tb_booking SET status = 3 WHERE locationId = ?',
             [locationId],
           );
         }
-      const right = result.rounds.filter(isRight).length;
-      if (mode === 'demo')
-        console.log(`
-  KẾT LUẬN: ${right}/${ROUNDS} vòng đúng. ${
-    right === ROUNDS
-      ? 'Vòng nào cũng không có phòng bị đặt trùng.'
-      : 'CÓ VÒNG SAI, xem lại ở trên.'
-  }
-`);
-      if (right < result.rounds.length) process.exitCode = 1;
+      if (!result.rounds.every(isRight)) process.exitCode = 1;
     }
     result.machine = {
       cpu: os.cpus()[0].model,
@@ -359,12 +457,15 @@ async function main() {
       node: process.version,
     };
     result.mysql = (await db.query('SELECT VERSION() v'))[0][0].v;
+    const text = mode === 'browse' ? '' : report(result);
+    if (text) console.log(text);
     if (outDir) {
       fs.mkdirSync(outDir, { recursive: true });
       fs.writeFileSync(
         path.join(outDir, `${mode}.json`),
         JSON.stringify(result, null, 2),
       );
+      if (text) fs.writeFileSync(path.join(outDir, `${mode}.txt`), text);
     }
   } finally {
     await Promise.all(
@@ -375,7 +476,7 @@ async function main() {
       ),
     );
     await db.query(`DROP DATABASE IF EXISTS ${schema}`);
-    if (mode === 'demo')
+    if (mode !== 'browse')
       console.log('  Đã xóa database tạm. Dữ liệu thật không bị đụng tới.\n');
     await db.end();
     fs.rmSync(tmp, { recursive: true, force: true });
