@@ -1,5 +1,7 @@
-// Load test on a throwaway database and its own server. Build first, then:
-//   node load-test/run.cjs <k6.exe> <.env with DB_USERNAME/DB_PASSWORD> <out dir> <book|browse>
+// Load test on a throwaway database and its own server. Needs MySQL, k6 and a build:
+//   node load-test/run.cjs                     300 people, one room, three rounds
+//   node load-test/run.cjs book|browse [dir]   the full runs, saved as JSON in dir
+// Set K6 or ENV_FILE when k6 is not on the PATH or .env is somewhere else.
 const { spawn, spawnSync } = require('node:child_process');
 const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
@@ -9,8 +11,20 @@ const bcrypt = require('bcrypt');
 const dotenv = require('dotenv');
 const mysql = require('mysql2/promise');
 
-const [k6, envFile, outDir, mode] = process.argv.slice(2);
+const [mode = 'demo', outDir] = process.argv.slice(2);
 const root = path.resolve(__dirname, '..');
+const k6 = process.env.K6 ?? 'k6';
+const envFile = process.env.ENV_FILE ?? path.join(root, '.env');
+const stop = (reason) => {
+  console.error(reason);
+  process.exit(1);
+};
+if (!['demo', 'book', 'browse'].includes(mode))
+  stop(`Không có kiểu đo "${mode}". Dùng: demo, book, browse`);
+if (spawnSync(k6, ['version']).error)
+  stop('Không tìm thấy k6. Cài: winget install k6 --source winget');
+if (!fs.existsSync(path.join(root, 'dist', 'main.js')))
+  stop('Chưa có bản build. Chạy: npm run build');
 const login = dotenv.parse(fs.readFileSync(envFile));
 const tag = randomUUID().slice(0, 8);
 const schema = `load_test_${tag}`;
@@ -208,7 +222,8 @@ async function main() {
     } else {
       const people = [];
       for (let i = 0; i < USERS; i++) people.push(await user(`guest${i}`, 2));
-      const urls = [await serve(8098), await serve(8099)];
+      const urls = [await serve(8098)];
+      if (mode === 'book') urls.push(await serve(8099));
       const tokens = [];
       for (let i = 0; i < USERS; i += 20)
         tokens.push(
@@ -250,6 +265,7 @@ async function main() {
         ['hour-and-night', 3, 300, [night, at(15, 3), at(20, 2), at(9, 2)], 1],
         ['last-room-two-servers', 1, 300, [at(9, 2)], 2],
       ];
+      if (mode === 'demo') cases.splice(0, cases.length, cases[2]);
       const ROUNDS = 3;
       result.rounds = [];
       for (const [name, rooms, vus, asked, count] of cases)
@@ -295,13 +311,28 @@ async function main() {
             ...times(m.http_req_duration),
           };
           result.rounds.push(row);
-          console.log(JSON.stringify(row));
+          console.log(
+            mode === 'demo' ? `Xong vòng ${r}/${ROUNDS}` : JSON.stringify(row),
+          );
           // Everyone may hold three unpaid bookings, so end these holds.
           await db.query(
             'UPDATE tb_booking SET status = 3 WHERE locationId = ?',
             [locationId],
           );
         }
+      if (mode === 'demo')
+        console.table(
+          result.rounds.map((r) => ({
+            Vòng: r.round,
+            'Người đặt': r.vus,
+            'Số phòng': r.rooms,
+            'Đặt được': r.stored,
+            'Bị từ chối': r.refused,
+            'Lỗi kết nối': r.dropped,
+            'Đặt trùng': r.overbooked ? 'CÓ' : 'KHÔNG',
+            'Trung bình (ms)': r.avg,
+          })),
+        );
       if (
         result.rounds.some(
           (r) => r.overbooked || r.unexpected || r.stored !== r.booked,
@@ -316,11 +347,13 @@ async function main() {
       node: process.version,
     };
     result.mysql = (await db.query('SELECT VERSION() v'))[0][0].v;
-    fs.mkdirSync(outDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(outDir, `${mode}.json`),
-      JSON.stringify(result, null, 2),
-    );
+    if (outDir) {
+      fs.mkdirSync(outDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(outDir, `${mode}.json`),
+        JSON.stringify(result, null, 2),
+      );
+    }
   } finally {
     await Promise.all(
       servers.map(
