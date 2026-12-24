@@ -19,6 +19,11 @@ import {
   OwnerRegisterDto,
   OwnerRegisterResponseDto,
 } from '@/dtos/auth/ownerRegister.dto';
+import {
+  RequestAccountUnlockDto,
+  SignInRefusedDto,
+} from '@/dtos/account-unlock.dto';
+import { UnlockRequestDto } from '@/dtos/location-unlock.dto';
 import { AuthService } from '@/services/auth.service';
 import { Public } from '@/common/decorators/public.decorator';
 import { CredentialThrottle } from '@/common/throttle.config';
@@ -75,12 +80,30 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Sign in with platform audience isolation' })
   @ApiResponse({ status: 200, type: SignInResponseDto })
-  @ApiResponse({ status: 401, description: 'Invalid/unverified/blocked user' })
+  @ApiResponse({
+    status: 401,
+    type: SignInRefusedDto,
+    description: 'Invalid/unverified/blocked user',
+  })
   @ApiResponse({ status: 403, description: 'Role not allowed on audience' })
   public async signIn(
     @Body() payload: SignInRequestDto,
   ): Promise<SignInResponseDto> {
     return await this.authService.signIn(payload);
+  }
+
+  @Public()
+  @Post('unlock-requests')
+  @CredentialThrottle()
+  @ApiOperation({ summary: 'Ask the admin to unlock a blocked account' })
+  @ApiResponse({ status: 201, type: UnlockRequestDto })
+  @ApiResponse({ status: 400, description: 'Missing or too long message' })
+  @ApiResponse({ status: 401, description: 'Invalid or unverified user' })
+  @ApiResponse({ status: 409, description: 'Not blocked, or already asked' })
+  public async requestUnlock(
+    @Body() payload: RequestAccountUnlockDto,
+  ): Promise<UnlockRequestDto> {
+    return await this.authService.requestUnlock(payload);
   }
 
   @Public()

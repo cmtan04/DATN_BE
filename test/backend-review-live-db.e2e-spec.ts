@@ -549,7 +549,7 @@ describeLive('Backend review round 2 live MySQL regressions', () => {
       http()
         .patch(`/admin/users/${ownerId}/status`)
         .set(bearer(adminToken))
-        .send({ status })
+        .send({ status, reason: 'Violation' })
         .expect(200);
     const visible = async () => {
       const stay = `locationId=${id}&bookingType=NIGHTLY&startDate=2030-07-01&endDate=2030-07-02`;

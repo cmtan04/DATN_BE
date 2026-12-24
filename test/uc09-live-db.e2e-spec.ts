@@ -147,8 +147,11 @@ describeLive('UC-09 live MySQL admin users & owner application review', () => {
     await request(app.getHttpServer())
       .patch(`/admin/users/${adminId}/status`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ status: UserStatus.BLOCKED })
-      .expect(400);
+      .send({ status: UserStatus.BLOCKED, reason: 'Violation' })
+      .expect(400)
+      .expect((res) =>
+        expect(res.body).toMatchObject({ code: 'USER_CANNOT_CHANGE_SELF' }),
+      );
 
     // Block target user -> 200
     await request(app.getHttpServer())

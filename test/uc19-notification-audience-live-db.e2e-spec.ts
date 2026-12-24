@@ -419,6 +419,9 @@ describeLive('019 notifications by audience (live MySQL)', () => {
       );
       await until(() => pushed.length > 0);
       // A later one that the owner may see closes the wait for the hidden one.
+      await conn.query('UPDATE tb_user_default SET status = 2 WHERE id = ?', [
+        ownerId,
+      ]);
       await call([adminId, 'cms'], 'patch', `/admin/users/${ownerId}/status`, {
         status: 0,
       }).expect(200);
@@ -547,6 +550,9 @@ describeLive('019 notifications by audience (live MySQL)', () => {
       'cms',
     );
 
+    await conn.query('UPDATE tb_user_default SET status = 2 WHERE id = ?', [
+      applicantId,
+    ]);
     await call(admin, 'patch', `/admin/users/${applicantId}/status`, {
       status: 0,
     }).expect(ok);

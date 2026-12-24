@@ -40,7 +40,9 @@ export class GetUnlockRequestsDto extends GetLocationQuestionsQueryDto {
   @IsEnum(UnlockRequestStatus)
   status?: UnlockRequestStatus;
 
-  @ApiPropertyOptional({ description: 'Location name, owner name or email' })
+  @ApiPropertyOptional({
+    description: 'Name of the location or person, or email',
+  })
   @IsOptional()
   @Trim()
   @IsString()

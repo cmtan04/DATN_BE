@@ -4,11 +4,13 @@ import {
   IsEnum,
   IsIn,
   IsInt,
+  IsNotEmpty,
   IsOptional,
   IsString,
   Max,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
 import { Trim } from '@/common/validators/validators';
 import { UserRole, UserStatus } from '@/assets/enum/user.enum';
@@ -63,10 +65,16 @@ export class UpdateUserStatusRequestDto {
   @IsEnum(UserStatus)
   status: UserStatus;
 
-  @ApiPropertyOptional({ description: 'Lý do khóa / mở khóa tài khoản' })
-  @IsOptional()
+  @ApiPropertyOptional({
+    description: 'Lý do khóa / mở khóa tài khoản; bắt buộc khi khóa',
+  })
+  @ValidateIf(
+    ({ status, reason }: { status: UserStatus; reason?: unknown }) =>
+      status === UserStatus.BLOCKED || (reason != null && reason !== ''),
+  )
   @Trim()
   @IsString()
+  @IsNotEmpty()
   @MaxLength(500)
   reason?: string;
 }

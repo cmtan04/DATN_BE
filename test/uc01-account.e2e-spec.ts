@@ -42,6 +42,7 @@ import { TBUserDefault } from '@/entities/user/user_default.entity';
 import { TBUserProfile } from '@/entities/user/user_profile.entity';
 import { TBUserDeviceToken } from '@/entities/user_device_token.entity';
 import { AuthRepository } from '@/repositories/auth.repository';
+import { AccountUnlockService } from '@/services/account-unlock.service';
 import { NotificationRepository } from '@/repositories/notification.repository';
 import { OtpRepository } from '@/repositories/otp.repository';
 import { OwnerApplicationRepository } from '@/repositories/owner-application.repository';
@@ -387,6 +388,10 @@ describe('UC-01 Account Management E2E (HTTP + SSE)', () => {
         { provide: getRepositoryToken(TBNotification), useValue: {} },
         { provide: getRepositoryToken(TBUserDeviceToken), useValue: {} },
         { provide: NotificationRepository, useValue: notificationRepoFake },
+        {
+          provide: AccountUnlockService,
+          useValue: { describeLock: () => Promise.resolve(null) },
+        },
         {
           provide: NotificationWriter,
           useValue: {
