@@ -1,7 +1,7 @@
 // k6: every virtual user sends one booking for the same place at the same moment.
 import http from 'k6/http';
 import { sleep } from 'k6';
-import { Counter } from 'k6/metrics';
+import { Counter, Trend } from 'k6/metrics';
 
 const data = JSON.parse(open(__ENV.DATA));
 const vus = Number(__ENV.VUS);
@@ -9,6 +9,7 @@ const booked = new Counter('booked');
 const refused = new Counter('refused');
 const dropped = new Counter('dropped'); // never reached the server
 const unexpected = new Counter('unexpected');
+const wait = new Trend('wait'); // k6 counts a dropped request as 0 ms, so leave those out
 
 http.setResponseCallback(http.expectedStatuses(201, 400));
 
@@ -42,6 +43,7 @@ export default function ({ at }) {
       },
     },
   );
+  if (res.status !== 0) wait.add(res.timings.duration);
   if (res.status === 201) booked.add(1);
   else if (res.status === 400 && res.body.includes('Phòng đã hết'))
     refused.add(1);
