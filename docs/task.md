@@ -505,3 +505,10 @@ Nhánh `fix/hold-check-before-lock`, không có migration, không đổi API.
 
 - **Tạo đơn** xem bảng giữ chỗ trên RAM trước khi mở giao dịch. Phòng đã bị giữ hết thì trả `BOOKING_SOLD_OUT` ngay, không xếp hàng chờ khóa. Bước này chỉ được từ chối; ai qua được vẫn bị kiểm tra lại dưới khóa MySQL.
 - **Kiểm chứng**: 775 unit, 52 E2E của UC-04, UC-07 và backend-review (gồm live E2E trên MySQL 8 local với schema tạm) đều đạt. Build, lint 0 lỗi. k6 18 vòng không bán vượt phòng; 300 yêu cầu vào phòng cuối cùng trung bình 404 ms, có vòng 506 ms.
+
+## Số đơn theo từng trạng thái · 2026-12-24
+
+Nhánh `fix/booking-status-counts`, không có migration.
+
+- **`GET /booking/me`**: `summary` có thêm `createdCount`, `awaitingPaymentCount` và `checkedInCount`. `pendingCount` vẫn là tổng của hai số đầu; các trường cũ không đổi.
+- **Kiểm chứng**: 775 unit, UC-04 E2E 6/6 và live trên MySQL 8 local 14/14 đều đạt. Build, lint 0 lỗi.

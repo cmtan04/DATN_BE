@@ -8,6 +8,7 @@ it.each([BookingStatus.CREATED, BookingStatus.PENDING_PAYMENT])(
       { status: 0, count: '2' },
       { status: 1, count: '3' },
       { status: 2, count: '1' },
+      { status: 5, count: '4' },
     ];
     const query = {
       where: jest.fn().mockReturnThis(),
@@ -38,9 +39,12 @@ it.each([BookingStatus.CREATED, BookingStatus.PENDING_PAYMENT])(
       status,
     });
     expect(result.summary).toEqual({
-      allCount: 6,
+      allCount: 10,
       pendingCount: 5,
+      createdCount: 2,
+      awaitingPaymentCount: 3,
       confirmedCount: 1,
+      checkedInCount: 4,
       completedCount: 0,
       cancelledCount: 0,
       noShowCount: 0,
