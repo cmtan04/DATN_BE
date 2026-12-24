@@ -1,10 +1,10 @@
 # Session Handoff Task Checklist — `be-datn`
 
 - **Updated**: `2026-12-24`
-- **Branch**: `022-error-catalog`
+- **Branch**: `023-account-unlock-request`
 - **Audit Doc**: [usecase-audit.md](usecase-audit.md) (`47 PASS / 0 PARTIAL / 0 MISMATCH / 0 MISSING` — **100% Backend Complete!**)
 - **Gap Doc**: [gap-analysis.md](gap-analysis.md)
-- **Constitution**: [constitution.md](../.specify/memory/constitution.md) (`v1.1.0`)
+- **Constitution**: [constitution.md](../.specify/memory/constitution.md) (`v1.5.0`)
 
 ## Project Rules & User Decisions (Carry Forward)
 
@@ -520,3 +520,14 @@ Nhánh `fix/availability-preview`, không có migration, API cũ giữ nguyên.
 - **`GET /booking/available-rooms/preview`** (công khai): `locationId`, `bookingType`, `from`, `count` (tối đa 60), `hours` (chỉ cho `HOURLY`). Trả `{ availableRooms: number[] }` theo thứ tự từng đêm hoặc từng giờ; khung đã qua là 0. Đọc đơn đặt một lần cho mọi khung.
 - Lịch trên web trước đây gọi 14 lần `available-rooms` mỗi khi mở một địa điểm.
 - **Kiểm chứng**: 779 unit; live E2E trên MySQL 8 so 16 khung giờ và 4 đêm với từng yêu cầu lẻ, khớp hết. Build, lint 0 lỗi.
+
+## Yêu cầu mở khóa tài khoản · 2026-12-24
+
+Nhánh `023-account-unlock-request`, spec `specs/023-account-unlock-request/`. **Có migration** `1798934400000-account-unlock-request` (1 bảng, 2 cột), phải chạy trên schema chính trước khi bật server mới.
+
+- **Đăng nhập** của tài khoản bị khóa, đúng mật khẩu, email đã xác thực: `401 AUTH_ACCOUNT_BLOCKED` kèm `lock` (lý do, thời điểm, yêu cầu mới nhất).
+- **`POST /auth/unlock-requests`** (công khai, 10 lần/phút): email, mật khẩu, lời nhắn. Mỗi tài khoản một yêu cầu đang chờ.
+- **Quản trị viên**: `GET /admin/account-unlock-requests`, `PATCH /admin/account-unlock-requests/:id/reject`. Mở khóa tài khoản là chấp nhận yêu cầu. Kết quả gửi qua email.
+- **Thay đổi phá vỡ**: `PATCH /admin/users/:id/status` bắt buộc `reason` khi khóa. CMS hiện tại báo lỗi nếu bỏ trống lý do.
+- **Kiểm chứng**: 784 unit; mọi bộ E2E, gồm live trên MySQL 8 local với schema tạm và `uc01-live-db` trên server tạm, đều đạt. Build, lint 0 lỗi. Email, payOS, FCM dùng stub. Review độc lập: 0 blocker.
+- **NEXT -> `cms-datn`**: bắt buộc lý do khi khóa, danh sách yêu cầu mở khóa tài khoản, màn đăng nhập hiện lý do và gửi yêu cầu cho Chủ cơ sở, thông báo `ACCOUNT_UNLOCK_REQUESTED`; rồi `fe-datn`, `mobile-app`: màn đăng nhập hiện lý do và gửi yêu cầu.
