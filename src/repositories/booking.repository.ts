@@ -599,7 +599,10 @@ export class BookingRepository {
         allCount: [...byStatus.values()].reduce((sum, value) => sum + value, 0),
         pendingCount:
           count(BookingStatus.CREATED) + count(BookingStatus.PENDING_PAYMENT),
+        createdCount: count(BookingStatus.CREATED),
+        awaitingPaymentCount: count(BookingStatus.PENDING_PAYMENT),
         confirmedCount: count(BookingStatus.CONFIRMED),
+        checkedInCount: count(BookingStatus.CHECKED_IN),
         completedCount: count(BookingStatus.COMPLETED),
         cancelledCount: count(BookingStatus.CANCELLED),
         noShowCount: count(BookingStatus.NO_SHOW),

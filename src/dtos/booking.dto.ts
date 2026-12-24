@@ -505,10 +505,16 @@ export class GetUserBookingsMetaDto {
 export class GetUserBookingsSummaryDto {
   @ApiProperty()
   allCount: number;
-  @ApiProperty()
+  @ApiProperty({ description: 'createdCount + awaitingPaymentCount' })
   pendingCount: number;
+  @ApiProperty({ description: 'Bookings with status CREATED' })
+  createdCount: number;
+  @ApiProperty({ description: 'Bookings with status PENDING_PAYMENT' })
+  awaitingPaymentCount: number;
   @ApiProperty()
   confirmedCount: number;
+  @ApiProperty()
+  checkedInCount: number;
   @ApiProperty()
   completedCount: number;
   @ApiProperty()
