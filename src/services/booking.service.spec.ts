@@ -33,6 +33,7 @@ describe('BookingService - getAvailableRooms (UC-03.3)', () => {
     bookingRepository = {
       findLocationForAvailability: jest.fn(),
       getAvailableRooms: jest.fn(),
+      getAvailableRoomsForWindows: jest.fn(),
     } as unknown as jest.Mocked<BookingRepository>;
 
     service = new BookingService(
@@ -41,6 +42,76 @@ describe('BookingService - getAvailableRooms (UC-03.3)', () => {
       {} as NotificationWriter,
       new HoldSlotCacheService(),
     );
+  });
+
+  describe('getAvailableRoomsPreview', () => {
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date('2030-01-10T03:30:00.000Z') });
+      bookingRepository.findLocationForAvailability.mockResolvedValue(
+        activeLocation,
+      );
+      bookingRepository.getAvailableRoomsForWindows.mockImplementation(
+        (_id, windows) => Promise.resolve(windows.map(() => 4)),
+      );
+    });
+    afterEach(() => jest.useRealTimers());
+
+    const windows = () =>
+      bookingRepository.getAvailableRoomsForWindows.mock.calls[0][1];
+
+    it('previews one night per day and none for a past night', async () => {
+      await expect(
+        service.getAvailableRoomsPreview({
+          locationId: 1,
+          bookingType: BookingType.NIGHTLY,
+          from: new Date('2030-01-09'),
+          count: 3,
+        }),
+      ).resolves.toEqual({ availableRooms: [0, 4, 4] });
+      expect(windows().map(({ startTime }) => startTime.toISOString())).toEqual(
+        [
+          '2030-01-09T07:00:00.000Z',
+          '2030-01-10T07:00:00.000Z',
+          '2030-01-11T07:00:00.000Z',
+        ],
+      );
+    });
+
+    it('previews windows of the asked length, one per hour, none once begun', async () => {
+      await expect(
+        service.getAvailableRoomsPreview({
+          locationId: 1,
+          bookingType: BookingType.HOURLY,
+          from: new Date('2030-01-10T03:00:00.000Z'),
+          count: 2,
+          hours: 2,
+        }),
+      ).resolves.toEqual({ availableRooms: [0, 4] });
+      expect(windows()[1]).toMatchObject({
+        startTime: new Date('2030-01-10T04:00:00.000Z'),
+        endTime: new Date('2030-01-10T06:00:00.000Z'),
+      });
+    });
+
+    it('refuses windows below minHours and places that are not open', async () => {
+      const payload = {
+        locationId: 1,
+        bookingType: BookingType.HOURLY,
+        from: new Date('2030-01-11T03:00:00.000Z'),
+        count: 1,
+        hours: 1,
+      };
+      await expect(service.getAvailableRoomsPreview(payload)).rejects.toThrow(
+        BadRequestException,
+      );
+      bookingRepository.findLocationForAvailability.mockResolvedValue({
+        ...activeLocation,
+        isLocked: true,
+      });
+      await expect(service.getAvailableRoomsPreview(payload)).rejects.toThrow(
+        NotFoundException,
+      );
+    });
   });
 
   it('computes HOURLY availability, ceil durationUnits, estimatedTotal for roomCount, and 15% depositAmount', async () => {

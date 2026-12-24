@@ -12,6 +12,8 @@ import {
   CompleteBookingRequestDto,
   CreateBookingRequestDto,
   CreateBookingResponseDto,
+  GetAvailableRoomsPreviewRequestDto,
+  GetAvailableRoomsPreviewResponseDto,
   GetAvailableRoomsRequestDto,
   GetAvailableRoomsResponseDto,
   CancelBookingRequestDto,
@@ -307,12 +309,7 @@ export class BookingService {
     const window = resolveRequestedWindow(payload);
     this.assertNotPast(window);
 
-    const location = await this.bookingRepository.findLocationForAvailability(
-      payload.locationId,
-    );
-    if (!location || !location.isActive || location.isLocked) {
-      throw appError('LOCATION_NOT_FOUND');
-    }
+    const location = await this.findOpenLocation(payload.locationId);
 
     const { unitPrice, durationUnits } = this.getPrice(window, location);
 
@@ -335,6 +332,61 @@ export class BookingService {
       estimatedTotal,
       depositAmount,
     };
+  }
+
+  /** Rooms free on each of the next nights or hours, for the calendar. */
+  public async getAvailableRoomsPreview({
+    locationId,
+    bookingType,
+    from,
+    count,
+    hours = 1,
+  }: GetAvailableRoomsPreviewRequestDto): Promise<GetAvailableRoomsPreviewResponseDto> {
+    const isHourly = bookingType === BookingType.HOURLY;
+    const windows = Array.from({ length: count }, (_, index) => {
+      if (isHourly) {
+        const startTime = addMinutes(from, index * 60);
+        return resolveRequestedWindow({
+          bookingType,
+          startTime,
+          endTime: addMinutes(startTime, hours * 60),
+        });
+      }
+      const day = (offset: number) =>
+        new Date(
+          from.getFullYear(),
+          from.getMonth(),
+          from.getDate() + index + offset,
+        );
+      return resolveRequestedWindow({
+        bookingType,
+        startDate: day(0),
+        endDate: day(1),
+      });
+    });
+
+    const location = await this.findOpenLocation(locationId);
+    this.getPrice(windows[0], location);
+
+    const rooms = await this.bookingRepository.getAvailableRoomsForWindows(
+      locationId,
+      windows,
+      location,
+    );
+    return {
+      availableRooms: rooms.map((free, index) =>
+        this.isPast(windows[index]) ? 0 : free,
+      ),
+    };
+  }
+
+  private async findOpenLocation(locationId: number) {
+    const location =
+      await this.bookingRepository.findLocationForAvailability(locationId);
+    if (!location || !location.isActive || location.isLocked) {
+      throw appError('LOCATION_NOT_FOUND');
+    }
+    return location;
   }
 
   /**
@@ -367,13 +419,20 @@ export class BookingService {
   }
 
   /** Tonight can still be booked after the usual check-in hour. */
-  private assertNotPast(window: ReturnType<typeof resolveRequestedWindow>) {
+  private isPast(window: ReturnType<typeof resolveRequestedWindow>): boolean {
     const now = new Date();
-    if (window.bookingType === BookingType.HOURLY) {
-      if (window.startTime < now) throw appError('BOOKING_START_TIME_PAST');
-    } else if (formatDateString(window.startDate) < toVnDateString(now)) {
-      throw appError('BOOKING_START_DATE_PAST');
-    }
+    return window.bookingType === BookingType.HOURLY
+      ? window.startTime < now
+      : formatDateString(window.startDate) < toVnDateString(now);
+  }
+
+  private assertNotPast(window: ReturnType<typeof resolveRequestedWindow>) {
+    if (this.isPast(window))
+      throw appError(
+        window.bookingType === BookingType.HOURLY
+          ? 'BOOKING_START_TIME_PAST'
+          : 'BOOKING_START_DATE_PAST',
+      );
   }
 
   private getPrice(
