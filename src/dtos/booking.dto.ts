@@ -130,6 +130,59 @@ export class GetAvailableRoomsResponseDto {
   depositAmount: number;
 }
 
+export class GetAvailableRoomsPreviewRequestDto {
+  @ApiProperty({ example: 1 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  locationId: number;
+
+  @ApiProperty({ enum: BookingType, example: BookingType.NIGHTLY })
+  @IsEnum(BookingType)
+  bookingType: BookingType;
+
+  @ApiProperty({
+    description: 'First night (date), or start of the first hour (date time)',
+    example: '2030-01-31',
+  })
+  @Type(() => Date)
+  @IsDate()
+  from: Date;
+
+  @ApiProperty({
+    description: 'Windows to preview, one per night or per hour',
+    minimum: 1,
+    maximum: 60,
+    example: 14,
+  })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(60)
+  count: number;
+
+  @ApiPropertyOptional({
+    description: 'HOURLY only: length of each window, at least minHours',
+    default: 1,
+    maximum: 24,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(24)
+  hours?: number = 1;
+}
+
+export class GetAvailableRoomsPreviewResponseDto {
+  @ApiProperty({
+    description: 'Rooms free in each window, in order; 0 once it is past',
+    type: [Number],
+    example: [3, 3, 0],
+  })
+  availableRooms: number[];
+}
+
 export class CreateBookingRequestDto extends BookingTimeRangeDto {
   @ApiProperty({ description: 'ID dia diem', example: 1 })
   @Type(() => Number)

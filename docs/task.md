@@ -505,3 +505,11 @@ Nhánh `fix/hold-check-before-lock`, không có migration, không đổi API.
 
 - **Tạo đơn** xem bảng giữ chỗ trên RAM trước khi mở giao dịch. Phòng đã bị giữ hết thì trả `BOOKING_SOLD_OUT` ngay, không xếp hàng chờ khóa. Bước này chỉ được từ chối; ai qua được vẫn bị kiểm tra lại dưới khóa MySQL.
 - **Kiểm chứng**: 775 unit, 52 E2E của UC-04, UC-07 và backend-review (gồm live E2E trên MySQL 8 local với schema tạm) đều đạt. Build, lint 0 lỗi. k6 18 vòng không bán vượt phòng; 300 yêu cầu vào phòng cuối cùng trung bình 404 ms, có vòng 506 ms.
+
+## Xem trước phòng trống bằng một yêu cầu · 2026-12-24
+
+Nhánh `fix/availability-preview`, không có migration, API cũ giữ nguyên.
+
+- **`GET /booking/available-rooms/preview`** (công khai): `locationId`, `bookingType`, `from`, `count` (tối đa 60), `hours` (chỉ cho `HOURLY`). Trả `{ availableRooms: number[] }` theo thứ tự từng đêm hoặc từng giờ; khung đã qua là 0. Đọc đơn đặt một lần cho mọi khung.
+- Lịch trên web trước đây gọi 14 lần `available-rooms` mỗi khi mở một địa điểm.
+- **Kiểm chứng**: 779 unit; live E2E trên MySQL 8 so 16 khung giờ và 4 đêm với từng yêu cầu lẻ, khớp hết. Build, lint 0 lỗi.
