@@ -19,6 +19,7 @@ import { TBPayment } from './entities/payment.entity';
 import { TBPayosWebhookEvent } from './entities/payos-webhook-event.entity';
 import { TBUserDefault } from './entities/user/user_default.entity';
 import { TBUserProfile } from './entities/user/user_profile.entity';
+import { TBAccountUnlockRequest } from './entities/user/account_unlock_request.entity';
 import { TBOwnerApplication } from './entities/user/owner_application.entity';
 import { TBOTP } from './entities/otp.entity';
 import { TBLocationFavourite } from './entities/location/location_favourite.entity';
@@ -85,6 +86,7 @@ const baseDataSourceOptions: DataSourceOptions = {
     TBUserDefault,
     TBUserProfile,
     TBOwnerApplication,
+    TBAccountUnlockRequest,
     TBOTP,
     TBLocationFavourite,
     TBRefundRequest,
