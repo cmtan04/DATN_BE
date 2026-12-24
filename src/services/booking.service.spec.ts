@@ -241,6 +241,8 @@ describe('UC-04 booking creation', () => {
     save: jest.fn(),
     count: jest.fn(),
   };
+  const isFull = jest.fn();
+  const transaction = jest.fn();
   const repository = {
     seedLocationAvailabilities: jest.fn(),
     lockLocationAvailabilities: jest.fn(),
@@ -265,17 +267,20 @@ describe('UC-04 booking creation', () => {
     );
     repository.getAvailableRooms.mockResolvedValue(1);
     notifications.record.mockResolvedValue(['notification']);
-    const transaction = async (
-      _level: string,
-      work: (value: typeof manager) => Promise<unknown>,
-    ) => {
-      const result = await work(manager);
-      expect(notifications.publish).not.toHaveBeenCalled();
-      return result;
-    };
+    isFull.mockResolvedValue(false);
+    transaction.mockImplementation(
+      async (
+        _level: string,
+        work: (value: typeof manager) => Promise<unknown>,
+      ) => {
+        const result = await work(manager);
+        expect(notifications.publish).not.toHaveBeenCalled();
+        return result;
+      },
+    );
     service = new BookingService(
       repository as unknown as BookingRepository,
-      { manager: { transaction } } as unknown as DataSource,
+      { manager: { transaction, exists: isFull } } as unknown as DataSource,
       notifications as unknown as NotificationWriter,
       new HoldSlotCacheService(),
     );
@@ -295,6 +300,32 @@ describe('UC-04 booking creation', () => {
       BadRequestException,
     );
     expect(repository.lockLocationAvailabilities).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a room that is held without waiting for the lock', async () => {
+    await service.createBooking(1, request);
+    expect(isFull).not.toHaveBeenCalled(); // nothing held: no extra query
+
+    isFull.mockResolvedValue(true);
+    await expect(service.createBooking(3, request)).rejects.toMatchObject({
+      response: { code: 'BOOKING_SOLD_OUT' },
+    });
+    expect(transaction).toHaveBeenCalledTimes(1);
+
+    notifications.publish.mockClear();
+    // Other hours are free, so they go through the lock as before.
+    await service.createBooking(3, {
+      ...request,
+      startTime: new Date('2030-01-03T04:00:00Z'),
+      endTime: new Date('2030-01-03T06:30:00Z'),
+    });
+    expect(transaction).toHaveBeenCalledTimes(2);
+
+    notifications.publish.mockClear();
+    // The hold is over after ten minutes.
+    jest.setSystemTime(new Date(now.getTime() + 600_000));
+    await service.createBooking(3, request);
+    expect(transaction).toHaveBeenCalledTimes(3);
   });
 
   it('releases the cache reservation if the DB rejects the booking', async () => {

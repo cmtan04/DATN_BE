@@ -58,7 +58,9 @@ import {
   EntityManager,
   FindOptionsWhere,
   In,
+  LessThan,
   MoreThan,
+  Not,
 } from 'typeorm';
 import { TBLocation } from '@/entities/location/location.entity';
 import { TBLocationAddress } from '@/entities/location/location-address.entity';
@@ -164,6 +166,7 @@ export class BookingService {
   ): Promise<CreateBookingResponseDto> {
     const window = resolveRequestedWindow(payload);
     this.assertNotPast(window);
+    await this.assertNotHeld(userId, payload, window);
     let cacheKey: symbol | number | undefined;
     const result = await this.dataSource.manager
       .transaction('READ COMMITTED', async (manager) => {
@@ -332,6 +335,35 @@ export class BookingService {
       estimatedTotal,
       depositAmount,
     };
+  }
+
+  /**
+   * Refuses rooms that others hold before queueing for the lock. It only says
+   * no: whoever passes is checked again under the lock in createBooking.
+   */
+  private async assertNotHeld(
+    userId: number,
+    { locationId, roomNumber }: CreateBookingRequestDto,
+    window: ReturnType<typeof resolveRequestedWindow>,
+  ): Promise<void> {
+    const held = this.holdSlots.getHeldRooms(
+      locationId,
+      window.startTime.getTime(),
+      window.endTime.getTime(),
+    );
+    if (
+      held > 0 &&
+      (await this.dataSource.manager.exists(TBLocation, {
+        where: {
+          id: locationId,
+          isActive: true,
+          isLocked: false,
+          ownerId: Not(userId),
+          quantity: LessThan(held + roomNumber),
+        },
+      }))
+    )
+      throw appError('BOOKING_SOLD_OUT');
   }
 
   /** Tonight can still be booked after the usual check-in hour. */
