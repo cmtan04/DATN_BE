@@ -25,6 +25,7 @@ import { TBPayment } from '@/entities/payment.entity';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
 import { TBRefundRequest } from '@/entities/refund_request.entity';
 import { TBOwnerApplication } from '@/entities/user/owner_application.entity';
+import { AccountUnlockModule } from './account-unlock.module';
 import { BookingProcessModule } from './bookingProcess.module';
 import { NotificationDataModule } from './notification-data.module';
 import { PayOSModule } from './payOS.module';
@@ -38,6 +39,7 @@ import { LocationService } from '@/services/admin/location.service';
 
 @Module({
   imports: [
+    AccountUnlockModule,
     BookingProcessModule,
     UserModule,
     LocationModule,

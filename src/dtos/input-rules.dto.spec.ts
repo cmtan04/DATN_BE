@@ -14,6 +14,8 @@ import {
   GetUnlockRequestsDto,
   RejectUnlockRequestDto,
 } from './location-unlock.dto';
+import { RequestAccountUnlockDto } from './account-unlock.dto';
+import { UpdateUserStatusRequestDto } from './admin/user.dto';
 import { RevokeOwnerRequestDto } from './admin/owner.dto';
 import { UpdateCurrentUserRequestDto } from './user/user.dto';
 
@@ -126,4 +128,31 @@ it('needs a reason to remove the owner role', () => {
     ]);
   for (const reason of ['x', 'x'.repeat(500), ` ${'x'.repeat(500)} `])
     expect(invalidFields(RevokeOwnerRequestDto, { reason })).toEqual([]);
+});
+
+it('needs a reason to block an account, not to unlock it', () => {
+  const check = (status: number, reason?: unknown) =>
+    invalidFields(UpdateUserStatusRequestDto, { status, reason });
+  for (const reason of [undefined, null, '', '   ', 5, 'x'.repeat(501)])
+    expect(check(2, reason)).toEqual(['reason']);
+  expect(check(2, 'x'.repeat(500))).toEqual([]);
+  for (const reason of [undefined, null, '', '  ', 'x'])
+    expect(check(0, reason)).toEqual([]);
+  for (const reason of [0, false, 'x'.repeat(501)])
+    expect(check(0, reason)).toEqual(['reason']);
+});
+
+it('takes an account unlock request with credentials and a message', () => {
+  const good = { email: 'a@test.com', password: ' x ', message: ' Xin mở ' };
+  const check = (extra: object) =>
+    invalidFields(RequestAccountUnlockDto, { ...good, ...extra });
+  expect(plainToInstance(RequestAccountUnlockDto, good)).toEqual({
+    ...good,
+    message: 'Xin mở',
+  });
+  expect(check({})).toEqual([]);
+  for (const message of [undefined, '', '  ', 1, 'x'.repeat(1001)])
+    expect(check({ message })).toEqual(['message']);
+  expect(check({ email: 'a' })).toEqual(['email']);
+  expect(check({ password: '' })).toEqual(['password']);
 });

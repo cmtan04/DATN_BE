@@ -1,4 +1,5 @@
 jest.mock('typeorm-transactional', () => ({
+  IsolationLevel: {},
   Transactional: () => () => undefined,
 }));
 
@@ -15,6 +16,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { Repository } from 'typeorm';
 import { NotificationRepository } from '@/repositories/notification.repository';
+import { AccountUnlockService } from '@/services/account-unlock.service';
 import { NotificationWriter } from '@/services/notification-writer.service';
 import { AuthService } from './auth.service';
 import { AuthRepository } from '@/repositories/auth.repository';
@@ -32,6 +34,8 @@ import {
 
 describe('AuthService', () => {
   let service: AuthService;
+  const describeLock = jest.fn();
+  const ask = jest.fn();
   let authRepo: jest.Mocked<AuthRepository>;
   let ownerAppRepo: jest.Mocked<OwnerApplicationRepository>;
   let notificationRepo: jest.Mocked<NotificationRepository>;
@@ -81,6 +85,8 @@ describe('AuthService', () => {
       deleteOldOtps: jest.fn(),
     } as unknown as jest.Mocked<OtpService>;
 
+    describeLock.mockReset();
+    ask.mockReset();
     eventEmitter = new EventEmitter2();
     jest.spyOn(eventEmitter, 'emit');
 
@@ -104,6 +110,7 @@ describe('AuthService', () => {
       blacklistRepo,
       { stageOwnerApplication: jest.fn() } as unknown as NotificationWriter,
       notificationRepo,
+      { describeLock, ask } as unknown as AccountUnlockService,
     );
   });
 
@@ -231,6 +238,7 @@ describe('AuthService', () => {
     await expect(
       service.signIn({ email: 'u@test.com', password: 'Password1' }),
     ).rejects.toThrow('Tài khoản đã bị khóa');
+    expect(describeLock).toHaveBeenCalledTimes(1);
 
     authRepo.findByEmail.mockResolvedValue({
       id: 2,
@@ -270,6 +278,53 @@ describe('AuthService', () => {
       expect.objectContaining({ aud: 'client' }),
       expect.any(Object),
     );
+  });
+
+  it('explains a block only after the right password on a verified email', async () => {
+    const lock = { reason: 'Spam', lockedAt: null, unlockRequest: null };
+    describeLock.mockResolvedValue(lock);
+    const blocked = {
+      id: 1,
+      email: 'u@test.com',
+      password: await bcrypt.hash('Password1', 4),
+      status: UserStatus.BLOCKED,
+      isEmailVerified: true,
+    } as TBUserDefault;
+    const failure = async (password: string, isEmailVerified = true) => {
+      authRepo.findByEmail.mockResolvedValue({ ...blocked, isEmailVerified });
+      const error = await service
+        .signIn({ email: 'u@test.com', password })
+        .then(
+          () => null,
+          (reason: UnauthorizedException) => reason,
+        );
+      return error?.getResponse();
+    };
+    expect(await failure('Password1')).toMatchObject({
+      code: 'AUTH_ACCOUNT_BLOCKED',
+      lock,
+    });
+    expect(await failure('Password1', false)).not.toHaveProperty('lock');
+    expect(await failure('Wrong1')).toMatchObject({
+      code: 'AUTH_INVALID_CREDENTIALS',
+    });
+    expect(describeLock).toHaveBeenCalledTimes(1);
+
+    const payload = { email: 'u@test.com', message: 'Xin' };
+    await expect(
+      service.requestUnlock({ ...payload, password: 'Wrong1' }),
+    ).rejects.toThrow(UnauthorizedException);
+    authRepo.findByEmail.mockResolvedValue({
+      ...blocked,
+      isEmailVerified: false,
+    });
+    await expect(
+      service.requestUnlock({ ...payload, password: 'Password1' }),
+    ).rejects.toMatchObject({ response: { code: 'AUTH_EMAIL_NOT_VERIFIED' } });
+    expect(ask).not.toHaveBeenCalled();
+    authRepo.findByEmail.mockResolvedValue(blocked);
+    await service.requestUnlock({ ...payload, password: 'Password1' });
+    expect(ask).toHaveBeenCalledWith(1, 'Xin');
   });
 
   it('refreshToken preserves cms audience', async () => {

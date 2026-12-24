@@ -3,11 +3,16 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Repository } from 'typeorm';
-import { runOnTransactionCommit, Transactional } from 'typeorm-transactional';
+import {
+  IsolationLevel,
+  runOnTransactionCommit,
+  Transactional,
+} from 'typeorm-transactional';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
 import { TBUserProfile } from '@/entities/user/user_profile.entity';
 import { UserStatus } from '@/assets/enum/user.enum';
 import { NotificationType } from '@/assets/enum/notification.enum';
+import { AccountUnlockService } from '@/services/account-unlock.service';
 import { NotificationWriter } from '@/services/notification-writer.service';
 import {
   AdminUserListQueryDto,
@@ -36,6 +41,7 @@ export class AdminUserService {
     private readonly userRepo: Repository<TBUserDefault>,
     private readonly notifications: NotificationWriter,
     private readonly eventEmitter: EventEmitter2,
+    private readonly unlocks: AccountUnlockService,
   ) {}
 
   public async getUsers(query: AdminUserListQueryDto) {
@@ -113,7 +119,7 @@ export class AdminUserService {
     };
   }
 
-  @Transactional()
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   public async updateUserStatus(
     adminId: number,
     targetUserId: number,
@@ -131,11 +137,33 @@ export class AdminUserService {
       throw appError('USER_NOT_FOUND');
     }
 
+    const reason = payload.reason?.trim() || null;
+    const previous = Number(user.status);
+    const isBlocked = payload.status === UserStatus.BLOCKED;
+    if (previous === Number(payload.status)) {
+      // The user was told the first reason, so only a missing one is filled.
+      if (isBlocked && !user.lockReason) {
+        user.lockReason = reason;
+        await this.userRepo.save(user);
+      }
+      return this.toStatus(user);
+    }
+
     user.status = payload.status;
+    user.lockReason = isBlocked ? reason : null;
+    user.lockedAt = isBlocked ? new Date() : null;
     // Otherwise every old session, maybe a thief's, works again on unblock.
     if (payload.status !== UserStatus.ACTIVE)
       user.tokenVersion = (user.tokenVersion ?? 0) + 1;
     const saved = await this.userRepo.save(user);
+    if (previous === Number(UserStatus.BLOCKED))
+      await this.unlocks.close(
+        targetUserId,
+        adminId,
+        payload.status === UserStatus.ACTIVE
+          ? null
+          : 'Tài khoản đã bị ngừng hoạt động',
+      );
 
     if (payload.status !== UserStatus.ACTIVE)
       runOnTransactionCommit(() => {
@@ -154,26 +182,24 @@ export class AdminUserService {
             [UserStatus.INACTIVE]: 'Tài khoản đã bị ngừng hoạt động',
             [UserStatus.BLOCKED]: 'Tài khoản đã bị khóa',
           }[payload.status],
-          message: payload.reason?.trim()
-            ? payload.reason.trim()
-            : {
-                [UserStatus.ACTIVE]: 'Tài khoản của bạn đã được mở khóa.',
-                [UserStatus.INACTIVE]:
-                  'Tài khoản của bạn đã bị quản trị viên ngừng hoạt động.',
-                [UserStatus.BLOCKED]:
-                  'Tài khoản của bạn đã bị quản trị viên khóa.',
-              }[payload.status],
+          message:
+            reason ??
+            {
+              [UserStatus.ACTIVE]: 'Tài khoản của bạn đã được mở khóa.',
+              [UserStatus.INACTIVE]:
+                'Tài khoản của bạn đã bị quản trị viên ngừng hoạt động.',
+              [UserStatus.BLOCKED]:
+                'Tài khoản của bạn đã bị quản trị viên khóa.',
+            }[payload.status],
         },
       ],
       targetUserId,
     );
 
-    return {
-      id: saved.id,
-      email: saved.email,
-      userRole: saved.userRole,
-      status: saved.status,
-      updatedAt: saved.updatedAt,
-    };
+    return this.toStatus(saved);
+  }
+
+  private toStatus({ id, email, userRole, status, updatedAt }: TBUserDefault) {
+    return { id, email, userRole, status, updatedAt };
   }
 }

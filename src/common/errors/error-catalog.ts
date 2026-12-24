@@ -183,6 +183,7 @@ export const ERRORS = {
   ],
   UNLOCK_NOT_FOUND: [404, 'Không tìm thấy yêu cầu mở khóa'],
   UNLOCK_LOCATION_NOT_LOCKED: [409, 'Địa điểm này không bị khóa'],
+  UNLOCK_ACCOUNT_NOT_LOCKED: [409, 'Tài khoản này không bị khóa'],
   UNLOCK_ALREADY_REQUESTED: [
     409,
     'Bạn đã gửi yêu cầu mở khóa. Vui lòng đợi Quản trị viên xử lý.',

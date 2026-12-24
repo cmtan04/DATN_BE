@@ -54,6 +54,7 @@ describe('Rate limit per IP (HTTP)', () => {
 
   it.each([
     '/auth/sign-in',
+    '/auth/unlock-requests',
     '/auth/sign-up',
     '/auth/verify-email',
     '/auth/owner-register',

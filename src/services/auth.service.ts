@@ -32,6 +32,9 @@ import { Transactional } from 'typeorm-transactional';
 import { randomUUID } from 'crypto';
 import { TokenAudience } from '@/common/decorators/audience.decorator';
 
+import { RequestAccountUnlockDto } from '@/dtos/account-unlock.dto';
+import { UnlockRequestDto } from '@/dtos/location-unlock.dto';
+import { AccountUnlockService } from '@/services/account-unlock.service';
 import { NotificationWriter } from '@/services/notification-writer.service';
 import { NotificationRepository } from '@/repositories/notification.repository';
 import { appError } from '@common/errors/app-error';
@@ -55,6 +58,7 @@ export class AuthService {
     private readonly blacklistRepository: Repository<TBTokenBlacklist>,
     private readonly notificationWriter: NotificationWriter,
     private readonly notificationRepository: NotificationRepository,
+    private readonly accountUnlocks: AccountUnlockService,
   ) {}
 
   public async signUp(payload: SignUpRequestDto): Promise<SignUpResponseDto> {
@@ -209,17 +213,40 @@ export class AuthService {
     return { user, application };
   }
 
-  public async signIn(payload: SignInRequestDto): Promise<SignInResponseDto> {
-    const user = await this.authRepository.findByEmail(payload.email);
-    if (
-      !user ||
-      !(await this.verifyPassword(payload.password, user.password))
-    ) {
+  private async checkCredentials({
+    email,
+    password,
+  }: Pick<SignInRequestDto, 'email' | 'password'>): Promise<TBUserDefault> {
+    const user = await this.authRepository.findByEmail(email);
+    if (!user || !(await this.verifyPassword(password, user.password))) {
       throw appError('AUTH_INVALID_CREDENTIALS');
     }
+    return user;
+  }
+
+  public async requestUnlock(
+    payload: RequestAccountUnlockDto,
+  ): Promise<UnlockRequestDto> {
+    const user = await this.checkCredentials(payload);
+    // Anyone may sign up again with an unverified email and set its password.
+    if (user.status === Number(UserStatus.BLOCKED) && !user.isEmailVerified) {
+      throw appError('AUTH_EMAIL_NOT_VERIFIED');
+    }
+    return await this.accountUnlocks.ask(user.id, payload.message);
+  }
+
+  public async signIn(payload: SignInRequestDto): Promise<SignInResponseDto> {
+    const user = await this.checkCredentials(payload);
 
     if (user.status === Number(UserStatus.BLOCKED)) {
-      throw appError('AUTH_ACCOUNT_BLOCKED');
+      throw appError(
+        'AUTH_ACCOUNT_BLOCKED',
+        undefined,
+        // An unverified email does not prove whose password this is.
+        user.isEmailVerified
+          ? { extra: { lock: await this.accountUnlocks.describeLock(user) } }
+          : {},
+      );
     }
     if (user.status !== Number(UserStatus.ACTIVE)) {
       throw appError('AUTH_ACCOUNT_INACTIVE');
