@@ -1,5 +1,5 @@
 // Load test on a throwaway database and its own server. Needs MySQL, k6 and a build:
-//   node load-test/run.cjs                     300 people, one room, three rounds
+//   node load-test/run.cjs                     300 people, one room, three rounds, explained
 //   node load-test/run.cjs book|browse [dir]   the full runs, saved as JSON in dir
 // Set K6 or ENV_FILE when k6 is not on the PATH or .env is somewhere else.
 const { spawn, spawnSync } = require('node:child_process');
@@ -119,7 +119,29 @@ const times = (m) => ({
   max: round(m.values.max),
 });
 
+const isRight = (r) => !r.overbooked && !r.unexpected && r.stored === r.booked;
+
+function explainRound(r) {
+  const reached = r.vus - r.dropped;
+  const average = Math.round((r.avg * r.vus) / reached); // k6 counts a dropped one as 0 ms
+  console.log(`
+  VÒNG ${r.round}
+    Bấm đặt cùng lúc    ${r.vus} người, tranh nhau ${r.rooms} phòng
+    Đặt được            ${r.booked} người
+    Bị báo hết phòng    ${r.refused} người
+    Không kết nối được  ${r.dropped} người (không tạo đơn)
+    Đơn lưu trong MySQL ${r.stored} đơn
+    Thời gian chờ       trung bình ${average} ms, lâu nhất ${Math.round(r.max)} ms
+    => ${isRight(r) ? 'ĐÚNG: không bán vượt phòng' : 'SAI: cần xem lại vòng này'}`);
+}
+
 async function main() {
+  if (mode === 'demo')
+    console.log(`
+  ĐO CHỐNG ĐẶT TRÙNG
+  300 người cùng bấm đặt 1 phòng, cùng khung giờ. Lặp lại 3 vòng.
+
+  Đang chuẩn bị database tạm và 300 tài khoản thử, chờ vài giây...`);
   const db = await mysql.createConnection({
     host: '127.0.0.1',
     user: login.DB_USERNAME,
@@ -311,34 +333,24 @@ async function main() {
             ...times(m.http_req_duration),
           };
           result.rounds.push(row);
-          console.log(
-            mode === 'demo' ? `Xong vòng ${r}/${ROUNDS}` : JSON.stringify(row),
-          );
+          if (mode === 'demo') explainRound(row);
+          else console.log(JSON.stringify(row));
           // Everyone may hold three unpaid bookings, so end these holds.
           await db.query(
             'UPDATE tb_booking SET status = 3 WHERE locationId = ?',
             [locationId],
           );
         }
+      const right = result.rounds.filter(isRight).length;
       if (mode === 'demo')
-        console.table(
-          result.rounds.map((r) => ({
-            Vòng: r.round,
-            'Người đặt': r.vus,
-            'Số phòng': r.rooms,
-            'Đặt được': r.stored,
-            'Bị từ chối': r.refused,
-            'Lỗi kết nối': r.dropped,
-            'Đặt trùng': r.overbooked ? 'CÓ' : 'KHÔNG',
-            'Trung bình (ms)': r.avg,
-          })),
-        );
-      if (
-        result.rounds.some(
-          (r) => r.overbooked || r.unexpected || r.stored !== r.booked,
-        )
-      )
-        process.exitCode = 1;
+        console.log(`
+  KẾT LUẬN: ${right}/${ROUNDS} vòng đúng. ${
+    right === ROUNDS
+      ? 'Vòng nào cũng không có phòng bị đặt trùng.'
+      : 'CÓ VÒNG SAI, xem lại ở trên.'
+  }
+`);
+      if (right < result.rounds.length) process.exitCode = 1;
     }
     result.machine = {
       cpu: os.cpus()[0].model,
@@ -363,6 +375,8 @@ async function main() {
       ),
     );
     await db.query(`DROP DATABASE IF EXISTS ${schema}`);
+    if (mode === 'demo')
+      console.log('  Đã xóa database tạm. Dữ liệu thật không bị đụng tới.\n');
     await db.end();
     fs.rmSync(tmp, { recursive: true, force: true });
   }
