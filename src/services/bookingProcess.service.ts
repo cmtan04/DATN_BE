@@ -1,19 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { ConfigService } from '@nestjs/config';
-import type { CreatePayosPaymentLinkResponse } from '@/dtos/payment/payos.dto';
+import type {
+  CreatePayosPaymentLinkResponse,
+  PaymentLink,
+} from '@/dtos/payment/payos.dto';
 import { TBRefundRequest } from '@/entities/refund_request.entity';
 import { signQrTicketToken } from '@/utils/qr-ticket.util';
 import {
   Injectable,
   Inject,
   Logger,
-  BadRequestException,
   BadGatewayException,
-  ConflictException,
   NotFoundException,
-  InternalServerErrorException,
   HttpException,
-  HttpStatus,
 } from '@nestjs/common';
 import {
   HOLD_SLOT_TTL_MS,
@@ -35,10 +34,12 @@ import {
   CheckoutPaymentResponseDto,
   CancelBookingRequestDto,
   CancelBookingResponseDto,
+  UpdateRefundAccountDto,
 } from '@/dtos/booking-process.dto';
 import {
   BookingStatus,
   BookingType,
+  NoShowState,
   PaymentStatus,
   RefundStatus,
 } from '@/assets/enum/payment.enum';
@@ -55,6 +56,11 @@ import {
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { NotificationType } from '@/assets/enum/notification.enum';
 import { NotificationWriter } from '@/services/notification-writer.service';
+import { TransactionEmailService } from '@/services/transaction-email.service';
+import { maskAccount } from '@/utils/bank-transfer.util';
+import { stayEndOf } from '@/utils/booking-closure.util';
+import { addMinutes } from '@/utils/date.util';
+import { errorName } from '@/utils/db-error.util';
 import {
   calculateRefundPercentage,
   splitCancellationFee,
@@ -62,6 +68,42 @@ import {
 import { TBLocation } from '@/entities/location/location.entity';
 import { TBOwnerBankAccount } from '@/entities/owner_bank_account.entity';
 import { TBOwnerPayout } from '@/entities/owner_payout.entity';
+import { appError } from '@common/errors/app-error';
+type CancelActor = 'guest' | 'admin' | 'admin-upcoming';
+
+/** A refund the guest has to complete with a bank account first. */
+const WAITING_FOR_ACCOUNT = {
+  bankBin: null,
+  bankName: '',
+  accountNumber: '',
+  accountHolder: '',
+  status: RefundStatus.NEEDS_BANK_INFO,
+  // Keeps it out of approve-all until the guest has entered an account.
+  needsReview: true,
+};
+
+/**
+ * 'unrecorded': payOS has the money but we could not store it yet.
+ * 'open': anything else that needs another look, such as a payment in progress.
+ */
+type LinkCheck = 'closed' | 'open' | 'unrecorded' | 'unreachable';
+
+/**
+ * Names one bank transfer. A webhook writes Vietnam time without a zone, the
+ * payment link may add one: both must give the same key, or money counts twice.
+ */
+function paymentEventKey(orderCode: number, time: string): string {
+  const hasZone = /(Z|[+-]\d{2}:?\d{2})$/.test(time);
+  const instant = new Date(hasZone ? time : time.replace(' ', 'T') + '+07:00');
+  const vnTime = Number.isNaN(instant.getTime())
+    ? time
+    : addMinutes(instant, 7 * 60)
+        .toISOString()
+        .slice(0, 19)
+        .replace('T', ' ');
+  return orderCode + '_' + vnTime;
+}
+
 @Injectable()
 export class BookingProcessService {
   private readonly logger = new Logger(BookingProcessService.name);
@@ -80,6 +122,7 @@ export class BookingProcessService {
     private readonly events: EventEmitter2,
     private readonly holdSlots: HoldSlotCacheService,
     private readonly config: ConfigService,
+    private readonly emails: TransactionEmailService,
   ) {}
 
   // ─── Checkout Flow ──────────────────────────────
@@ -133,9 +176,7 @@ export class BookingProcessService {
     if (latest?.checkoutDetails && latest.status === PaymentStatus.UNPAID)
       return latest.checkoutDetails;
     if (!latest || latest.checkoutClaimId !== payment.checkoutClaimId)
-      throw new ConflictException(
-        'Liên kết thanh toán đang được tạo. Vui lòng thử lại.',
-      );
+      throw appError('PAYMENT_LINK_CREATING');
     const buyer: User = await this.userService.getCurrentUser(booking.userId);
     const returnUrl = this.paymentRedirectUrl('PAYOS_RETURN_URL');
     const cancelUrl = this.paymentRedirectUrl('PAYOS_CANCEL_URL');
@@ -176,23 +217,20 @@ export class BookingProcessService {
       )
         return null;
       if (error instanceof HttpException) throw error;
-      throw new BadGatewayException(
-        'Không thể kết nối với cổng thanh toán PayOS',
-      );
+      throw appError('PAYMENT_GATEWAY_UNREACHABLE', undefined, {
+        cause: error,
+      });
     }
     const result = await this.finalizeCheckout(booking.id, payment, details);
-    if (result === 'stale')
-      throw new ConflictException(
-        'Liên kết thanh toán đang được tạo. Vui lòng thử lại.',
-      );
+    if (result === 'stale') throw appError('PAYMENT_LINK_CREATING');
     if (result === 'closed') {
       await this.paymentService.markLinkOpen(payment.id);
       await this.closePaymentLink(
-        payment.id,
+        payment,
         orderCode,
         'Đơn đặt phòng không còn giữ chỗ',
       );
-      throw new BadRequestException('Đơn đặt phòng không còn giữ chỗ');
+      throw appError('BOOKING_HOLD_LOST');
     }
     return details;
   }
@@ -213,9 +251,9 @@ export class BookingProcessService {
       url.username ||
       url.password
     ) {
-      throw new InternalServerErrorException(
-        'Invalid PayOS URL configuration: ' + key,
-      );
+      throw appError('COMMON_NOT_CONFIGURED', undefined, {
+        cause: new Error('Invalid PayOS URL configuration: ' + key),
+      });
     }
     return url.href;
   }
@@ -231,11 +269,9 @@ export class BookingProcessService {
     });
     const booking = await this.bookingService.lockBooking(reference.id);
     if (!booking || booking.userId !== userId)
-      throw new NotFoundException('Booking not found');
+      throw appError('BOOKING_NOT_FOUND');
     if (!this.isAwaitingPayment(booking.status))
-      throw new BadRequestException(
-        'Booking không ở trạng thái có thể thanh toán',
-      );
+      throw appError('BOOKING_NOT_AWAITING_PAYMENT');
     this.assertActiveHold(booking);
     const existing = await this.paymentService.findExistingUnpaidPayment(
       booking.id,
@@ -247,9 +283,7 @@ export class BookingProcessService {
           existing.updatedAt &&
           existing.updatedAt.getTime() > Date.now() - leaseMs
         ) {
-          throw new ConflictException(
-            'Liên kết thanh toán đang được tạo. Vui lòng thử lại.',
-          );
+          throw appError('PAYMENT_LINK_CREATING');
         }
         existing.updatedAt = new Date();
         existing.checkoutClaimId = randomUUID();
@@ -260,17 +294,13 @@ export class BookingProcessService {
     const [pendingClosure] = await this.paymentService.findPendingLinkClosures(
       booking.id,
     );
-    if (pendingClosure)
-      throw new ConflictException(
-        'Liên kết thanh toán cũ đang được đóng. Vui lòng thử lại.',
-      );
+    if (pendingClosure) throw appError('PAYMENT_LINK_CLOSING');
     const depositAmount = await this.paymentService.getBookingDeposit(booking);
-    if (depositAmount <= 0)
-      throw new BadRequestException('Số tiền đặt cọc không hợp lệ');
+    if (depositAmount <= 0) throw appError('PAYMENT_DEPOSIT_INVALID');
     await this.bookingService.updateBookingStatus(
       booking.id,
       BookingStatus.PENDING_PAYMENT,
-      payload.note,
+      payload.note || undefined,
     );
     const payment = await this.paymentService.createPayment(
       userId,
@@ -303,7 +333,7 @@ export class BookingProcessService {
     if (!(await this.retireUnpaidAttempt(bookingId, payment))) return false;
     if (status === 'PENDING') {
       return this.closePaymentLink(
-        payment.id,
+        payment,
         orderCode,
         'Tạo lại liên kết thanh toán',
       );
@@ -312,7 +342,7 @@ export class BookingProcessService {
     return true;
   }
 
-  @Transactional()
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   private async retireUnpaidAttempt(
     bookingId: number,
     claim: TBPayment,
@@ -337,7 +367,7 @@ export class BookingProcessService {
     return true;
   }
 
-  @Transactional()
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   private async finalizeCheckout(
     bookingId: number,
     claim: TBPayment,
@@ -379,25 +409,28 @@ export class BookingProcessService {
         return { message: 'Webhook test received successfully' };
       }
 
-      const eventKey = data.orderCode + '_' + data.transactionDateTime;
       const payment = await this.paymentService.findPaymentByOrderCode(
         data.orderCode,
       );
       if (!payment) return { message: 'Payment not found, skipping' };
 
-      const result = await this.processWebhookTransaction(
-        eventKey,
+      const isNew = await this.applyTransaction(
+        paymentEventKey(data.orderCode, data.transactionDateTime),
         webhookBody.desc || 'payment_webhook',
         data.code === '00',
         data.amount,
         payment,
       );
-      if (result === 'duplicate')
-        return { message: 'Webhook already processed' };
-      if (result) this.paymentService.emitPaymentEvent(payment.id, result);
-      return { message: 'Webhook processed successfully' };
+      return {
+        message: isNew
+          ? 'Webhook processed successfully'
+          : 'Webhook already processed',
+      };
     } catch (error) {
-      const code = (error as { code?: unknown } | null)?.code;
+      // A failed payment update carries the database error as its cause.
+      const { code } = ((error as Error | null)?.cause ?? error ?? {}) as {
+        code?: unknown;
+      };
       const reason =
         typeof code === 'string' && /^ER_[A-Z_]+$/.test(code)
           ? code
@@ -405,15 +438,21 @@ export class BookingProcessService {
             ? error.name
             : 'unknown';
       this.logger.error('Could not process PayOS webhook: ' + reason);
-      throw new HttpException(
-        'Không thể xử lý webhook thanh toán',
-        HttpStatus.BAD_REQUEST,
-        { cause: error },
-      );
+      throw appError('PAYMENT_WEBHOOK_FAILED', undefined, { cause: error });
     }
   }
 
-  @Transactional()
+  /** Returns false when this transfer was handled before. */
+  private async applyTransaction(
+    ...args: Parameters<BookingProcessService['processWebhookTransaction']>
+  ): Promise<boolean> {
+    const result = await this.processWebhookTransaction(...args);
+    if (result === 'duplicate') return false;
+    if (result) this.paymentService.emitPaymentEvent(result.paymentId, result);
+    return true;
+  }
+
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   private async processWebhookTransaction(
     eventKey: string,
     description: string,
@@ -434,22 +473,25 @@ export class BookingProcessService {
     const booking = await this.bookingService.lockBooking(
       paymentReference.bookingId,
     );
-    if (!booking) throw new NotFoundException('Booking not found');
+    if (!booking) throw appError('BOOKING_NOT_FOUND');
 
     const [payment] = await this.paymentService.findPayments({
       id: paymentReference.id,
       bookingId: booking.id,
     });
-    if (!payment) throw new NotFoundException('Payment not found');
-    const isPending =
-      this.isAwaitingPayment(booking.status) &&
-      this.holdDeadline(booking).getTime() > Date.now() &&
-      payment.status === PaymentStatus.UNPAID;
+    if (!payment) throw appError('PAYMENT_NOT_FOUND');
     const wasSettled = [
       PaymentStatus.PAID,
       PaymentStatus.REFUND_PENDING,
       PaymentStatus.REFUNDED,
     ].includes(payment.status);
+    // Rooms stay reserved until the booking is closed, so money that beats the
+    // expiry job still confirms it, even through an attempt we gave up on.
+    const isPending =
+      this.isAwaitingPayment(booking.status) &&
+      (isSuccess
+        ? !wasSettled && stayEndOf(booking).getTime() > Date.now()
+        : payment.status === PaymentStatus.UNPAID);
     const lateSuccess = isSuccess && !isPending && !wasSettled;
     const duplicateSuccess = isSuccess && wasSettled;
     const amountMismatch = isSuccess && amount !== Number(payment.amount);
@@ -472,22 +514,29 @@ export class BookingProcessService {
           'Late PayOS success recorded for booking ' + booking.id,
         );
       if (isSuccess) {
+        const refunded =
+          lateSuccess &&
+          !amountMismatch &&
+          (await this.refundLatePayment(booking, payment));
         // The money is already in our account, so somebody has to act on it.
         const admins = await this.notificationWriter.activeAdminIds();
         await this.notificationWriter.stage(
           admins.map((userId) => ({
             userId,
             type: NotificationType.GENERAL,
+            audience: 'cms',
             eventKey: 'payment:' + payment.id + ':reconcile:' + eventKey,
             title: 'Thanh toán cần đối soát',
             message:
               `Đơn ${booking.bookingCode}: PayOS báo đã nhận ${amount} VND, ` +
               `tiền cọc là ${Number(payment.amount)} VND. ` +
-              (lateSuccess
-                ? 'Tiền đến khi đơn không còn chờ thanh toán.'
-                : duplicateSuccess
-                  ? 'Đơn đã được thanh toán trước đó.'
-                  : 'Số tiền không khớp nên đơn chưa được xác nhận.'),
+              (refunded
+                ? 'Đơn đã đóng nên hệ thống đã tạo yêu cầu hoàn 100%, đang chờ khách nhập tài khoản. Không cần chuyển tay.'
+                : lateSuccess
+                  ? 'Tiền đến khi đơn không còn chờ thanh toán.'
+                  : duplicateSuccess
+                    ? 'Đơn đã được thanh toán trước đó.'
+                    : 'Số tiền không khớp nên đơn chưa được xác nhận.'),
           })),
         );
       }
@@ -502,11 +551,7 @@ export class BookingProcessService {
       { id: payment.id },
       paymentStatus,
     );
-    await this.bookingService.updateBookingStatus(
-      booking.id,
-      bookingStatus,
-      isSuccess ? undefined : 'Thanh toán thất bại',
-    );
+    await this.bookingService.updateBookingStatus(booking.id, bookingStatus);
 
     if (isSuccess && !booking.qrTicketToken) {
       const qrToken = signQrTicketToken({
@@ -533,13 +578,33 @@ export class BookingProcessService {
           {
             userId: booking.userId,
             type: NotificationType.PAYMENT_SUCCEEDED,
+            audience: 'client',
             eventKey: 'payment:' + payment.id + ':succeeded',
             title: 'Thanh toán thành công',
             message: 'Đặt phòng của bạn đã được xác nhận.',
+            bookingCode: booking.bookingCode,
           },
         ],
         booking.userId,
       );
+      const location = await this.dataSource.manager.findOne(TBLocation, {
+        select: { ownerId: true },
+        where: { id: booking.locationId },
+      });
+      if (location?.ownerId)
+        await this.notificationWriter.stage(
+          [
+            {
+              userId: location.ownerId,
+              type: NotificationType.PAYMENT_SUCCEEDED,
+              audience: 'cms',
+              eventKey: 'payment:' + payment.id + ':succeeded:owner',
+              title: 'Có đơn đặt phòng mới đã trả cọc',
+              message: `Đơn ${booking.bookingCode} đã trả cọc và được xác nhận.`,
+            },
+          ],
+          location.ownerId,
+        );
       if (inserted) {
         runOnTransactionCommit(() => {
           void Promise.resolve()
@@ -567,6 +632,61 @@ export class BookingProcessService {
     };
   }
 
+  /**
+   * The deposit reached us but the booking is closed: all of it goes back, once
+   * the guest has entered an account. False when an admin has to look at it.
+   */
+  private async refundLatePayment(
+    booking: TBBooking,
+    payment: TBPayment,
+  ): Promise<boolean> {
+    // The whole stay passed while we were offline: nothing left to confirm.
+    if (this.isAwaitingPayment(booking.status))
+      await this.closeUnpaidBooking(booking);
+    else if (booking.status !== BookingStatus.CANCELLED) return false;
+
+    // PAID first: it records when the money arrived.
+    for (const status of [PaymentStatus.PAID, PaymentStatus.REFUND_PENDING])
+      await this.paymentService.updatePaymentStatus({ id: payment.id }, status);
+    const amount = Number(payment.amount);
+    await this.paymentService.createAndSaveRefundRequest({
+      userId: booking.userId,
+      bookingId: booking.id,
+      paymentId: payment.id,
+      totalAmount: amount,
+      refundAmount: amount,
+      cancellationFee: 0,
+      refundPercentage: 100,
+      ...WAITING_FOR_ACCOUNT,
+      reason: 'Tiền cọc đến sau khi đơn đã đóng',
+      adminNote: 'Tiền cọc đến sau khi đơn đã đóng nên được hoàn toàn bộ',
+    });
+    const title = 'Bạn được hoàn lại tiền cọc';
+    const message =
+      `Tiền cọc ${amount} VND của đơn ${booking.bookingCode} đến sau khi đơn đã đóng nên được hoàn toàn bộ. ` +
+      'Vui lòng mở lịch sử đặt phòng và nhập tài khoản nhận tiền.';
+    await this.notificationWriter.stage(
+      [
+        {
+          userId: booking.userId,
+          type: NotificationType.REFUND_BANK_INFO_REQUIRED,
+          audience: 'client',
+          eventKey: 'payment:' + payment.id + ':late-refund',
+          title,
+          message,
+          bookingCode: booking.bookingCode,
+        },
+      ],
+      booking.userId,
+    );
+    this.emails.stage({
+      userId: booking.userId,
+      subject: `[StayHub] ${title}`,
+      lines: [message],
+    });
+    return true;
+  }
+
   public async cancelBooking(
     payload: CancelBookingRequestDto,
     userId: number,
@@ -584,50 +704,116 @@ export class BookingProcessService {
     for (const attempt of unpaid) {
       if (attempt.payosOrderCode) {
         const closed = await this.closePaymentLink(
-          attempt.id,
+          attempt,
           attempt.payosOrderCode,
           payload.reason || 'Khách hàng hủy đặt phòng',
         );
         allClosed = allClosed && closed;
       }
     }
-    if (!allClosed)
-      throw new BadGatewayException(
-        'Đơn đã hủy. Hệ thống sẽ thử đóng lại liên kết thanh toán.',
-      );
+    if (!allClosed) throw appError('PAYMENT_LINK_NOT_CLOSED');
     return response;
   }
 
-  @Transactional()
+  /**
+   * Not the guest's fault: the whole deposit goes back and the owner gets no
+   * share. The guest enters the bank account afterwards (updateRefundAccount).
+   */
+  public async cancelByAdmin(
+    id: number,
+    adminId: number,
+    reason: string,
+    /** Locking a place: only stays that did not begin; payOS links later. */
+    onlyUpcoming = false,
+  ): Promise<CancelBookingResponseDto> {
+    const { response, unpaid } = await this.cancelLocked(
+      id,
+      adminId,
+      { reason },
+      onlyUpcoming ? 'admin-upcoming' : 'admin',
+    );
+    // The scheduler retries links that stay open, so a failure is not an error.
+    if (!onlyUpcoming)
+      for (const payment of unpaid)
+        if (payment.payosOrderCode)
+          await this.closePaymentLink(payment, payment.payosOrderCode, reason);
+    return response;
+  }
+
+  private assertMayCancel(
+    booking: TBBooking | null,
+    actorId: number,
+    actor: CancelActor,
+  ): asserts booking is TBBooking {
+    const byAdmin = actor !== 'guest';
+    if (!booking || (!byAdmin && booking.userId !== actorId))
+      throw appError('BOOKING_NOT_FOUND');
+    if (actor === 'admin') {
+      const allowed =
+        [
+          BookingStatus.CREATED,
+          BookingStatus.PENDING_PAYMENT,
+          BookingStatus.CONFIRMED,
+          BookingStatus.CHECKED_IN,
+        ].includes(booking.status) ||
+        (booking.status === BookingStatus.NO_SHOW &&
+          booking.noShowState !== NoShowState.CLOSED);
+      if (!allowed) throw appError('BOOKING_CLOSED');
+      return;
+    }
+    if (actor === 'guest')
+      this.bookingService.validateBookingCanBeCancelled(booking.status);
+    else if (
+      !this.isAwaitingPayment(booking.status) &&
+      booking.status !== BookingStatus.CONFIRMED
+    )
+      throw appError('BOOKING_NOT_UPCOMING');
+    if (stayEndOf(booking).getTime() <= Date.now())
+      throw appError('BOOKING_PAST_CHECKOUT');
+  }
+
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   private async cancelLocked(
     id: number,
-    userId: number,
-    payload: CancelBookingRequestDto,
+    actorId: number,
+    payload: Partial<CancelBookingRequestDto>,
+    actor: CancelActor = 'guest',
   ): Promise<{
     response: CancelBookingResponseDto;
     unpaid: TBPayment[];
   }> {
     const booking = await this.bookingService.lockBooking(id);
-    if (!booking || booking.userId !== userId)
-      throw new NotFoundException('Booking not found');
-    this.bookingService.validateBookingCanBeCancelled(booking.status);
+    this.assertMayCancel(booking, actorId, actor);
+    const byAdmin = actor !== 'guest';
     const attempts = await this.paymentService.findPayments({ bookingId: id });
     const paidPayment = attempts.find(
       ({ status }) => status === PaymentStatus.PAID,
     );
-    if (booking.status === BookingStatus.CONFIRMED && !paidPayment) {
-      throw new BadRequestException('Không tìm thấy khoản cọc đã thanh toán');
+    if (!this.isAwaitingPayment(booking.status) && !paidPayment) {
+      throw appError('REFUND_DEPOSIT_NOT_FOUND');
     }
-    const refundPercentage = paidPayment
-      ? calculateRefundPercentage(
-          booking.startDate,
-          booking.bookingType === BookingType.HOURLY ? booking.startTime : null,
-        )
-      : 0;
+    const refundPercentage = !paidPayment
+      ? 0
+      : byAdmin
+        ? 100
+        : calculateRefundPercentage(
+            booking.startDate,
+            booking.bookingType === BookingType.HOURLY
+              ? booking.startTime
+              : null,
+          );
     const totalAmount = Number(paidPayment?.amount ?? 0);
     const refundAmount = Math.round((totalAmount * refundPercentage) / 100);
     const cancellationFee = totalAmount - refundAmount;
-    if (refundPercentage > 0) this.bookingService.validateBankDetails(payload);
+    const refundAccount =
+      refundPercentage === 0
+        ? null
+        : byAdmin
+          ? WAITING_FOR_ACCOUNT
+          : {
+              ...this.bookingService.validateBankDetails(payload),
+              status: RefundStatus.PENDING,
+            };
     const unpaid = attempts.filter(
       ({ status }) => status === PaymentStatus.UNPAID,
     );
@@ -639,6 +825,15 @@ export class BookingProcessService {
     await this.bookingService.updateBookingStatus(
       booking.id,
       BookingStatus.CANCELLED,
+    );
+    await this.dataSource.manager.update(
+      TBBooking,
+      { id: booking.id },
+      {
+        cancelledBy: actorId,
+        cancelReason: payload.reason?.slice(0, 500) || null,
+        noShowState: null,
+      },
     );
     if (unpaid.length) {
       await this.paymentService.updatePaymentStatus(
@@ -652,7 +847,7 @@ export class BookingProcessService {
     );
     runOnTransactionCommit(() => this.holdSlots.release(booking.id));
     let refundRequest: TBRefundRequest | null = null;
-    if (paidPayment && refundPercentage > 0) {
+    if (paidPayment && refundAccount) {
       await this.paymentService.updatePaymentStatus(
         { id: paidPayment.id },
         PaymentStatus.REFUND_PENDING,
@@ -665,34 +860,42 @@ export class BookingProcessService {
         refundAmount,
         cancellationFee,
         refundPercentage,
-        bankName: payload.bankName,
-        accountNumber: payload.accountNumber,
-        accountHolder: payload.accountHolder,
+        ...refundAccount,
         reason: payload.reason,
-        status: RefundStatus.PENDING,
+        ...(byAdmin ? { adminNote: payload.reason } : {}),
       });
     }
     const hasRefund = refundRequest !== null;
-    const items = await this.notificationWriter.bookingNotifications(
-      NotificationType.BOOKING_CANCELLED,
-      booking,
-      this.dataSource.manager,
-      hasRefund,
-    );
-    if (refundRequest) {
+    if (byAdmin)
+      await this.announceAdminCancellation(
+        booking,
+        payload.reason ?? '',
+        refundAmount,
+      );
+    const items = byAdmin
+      ? []
+      : await this.notificationWriter.bookingNotifications(
+          NotificationType.BOOKING_CANCELLED,
+          booking,
+          this.dataSource.manager,
+          hasRefund,
+        );
+    if (refundRequest && !byAdmin) {
       const refundId = refundRequest.id;
       const admins = await this.notificationWriter.activeAdminIds();
       items.push(
         ...admins.map((userId) => ({
           userId,
           type: NotificationType.REFUND_REQUESTED,
+          audience: 'cms' as const,
           eventKey: 'refund-request:' + refundId + ':pending',
           title: 'Có yêu cầu hoàn tiền',
           message: 'Một yêu cầu hoàn tiền đang chờ xử lý.',
         })),
       );
     }
-    await this.notificationWriter.stage(items, booking.userId);
+    if (items.length)
+      await this.notificationWriter.stage(items, booking.userId);
     await this.createOwnerPayout(booking, cancellationFee);
 
     return {
@@ -714,10 +917,118 @@ export class BookingProcessService {
     };
   }
 
+  private async announceAdminCancellation(
+    booking: TBBooking,
+    reason: string,
+    refundAmount: number,
+  ): Promise<void> {
+    const title = 'Đơn đặt phòng đã bị hủy';
+    const eventKey = `booking:${booking.id}:cancelled`;
+    const message =
+      `Quản trị viên đã hủy đơn ${booking.bookingCode}. Lý do: ${reason}.` +
+      (refundAmount
+        ? ` Bạn được hoàn lại toàn bộ ${refundAmount} VND tiền cọc. Vui lòng mở lịch sử đặt phòng và nhập tài khoản nhận tiền.`
+        : '');
+    await this.notificationWriter.stage(
+      [
+        {
+          userId: booking.userId,
+          type: refundAmount
+            ? NotificationType.REFUND_BANK_INFO_REQUIRED
+            : NotificationType.BOOKING_CANCELLED,
+          audience: 'client',
+          eventKey,
+          title,
+          message,
+          bookingCode: booking.bookingCode,
+        },
+      ],
+      booking.userId,
+    );
+    this.emails.stage({
+      userId: booking.userId,
+      subject: `[StayHub] ${title}`,
+      lines: [message],
+    });
+    const location = await this.dataSource.manager.findOne(TBLocation, {
+      select: { ownerId: true },
+      where: { id: booking.locationId },
+      withDeleted: true,
+    });
+    if (!location?.ownerId) return;
+    await this.notificationWriter.stage(
+      [
+        {
+          userId: location.ownerId,
+          type: NotificationType.BOOKING_CANCELLED,
+          audience: 'cms',
+          eventKey,
+          title,
+          message: `Quản trị viên đã hủy đơn ${booking.bookingCode}${refundAmount ? ' và hoàn cọc cho khách' : ''}. Lý do: ${reason}.`,
+        },
+      ],
+      location.ownerId,
+    );
+  }
+
+  /** Only while an admin asked for it: an approved transfer must not move. */
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
+  public async updateRefundAccount(
+    userId: number,
+    payload: UpdateRefundAccountDto,
+  ): Promise<{ bookingCode: string; refundStatus: RefundStatus }> {
+    const manager = this.dataSource.manager;
+    const { bookingCode } = payload;
+    const booking = await manager.findOne(TBBooking, {
+      select: { id: true },
+      where: { bookingCode, userId },
+    });
+    const refund =
+      booking &&
+      (await manager.findOne(TBRefundRequest, {
+        where: { bookingId: booking.id, userId },
+        order: { id: 'DESC' },
+        lock: { mode: 'pessimistic_write' },
+      }));
+    if (!refund) throw appError('REFUND_NOT_FOUND');
+    if (refund.status !== RefundStatus.NEEDS_BANK_INFO)
+      throw appError('REFUND_ACCOUNT_UPDATE_NOT_NEEDED');
+    const account = this.bookingService.validateBankDetails(payload);
+    Object.assign(refund, account, {
+      status: RefundStatus.PENDING,
+      adminNote: null,
+      needsReview: false,
+    });
+    await manager.save(refund);
+
+    const admins = await this.notificationWriter.activeAdminIds();
+    const round = randomUUID();
+    await this.notificationWriter.stage(
+      admins.map((adminId) => ({
+        userId: adminId,
+        type: NotificationType.REFUND_REQUESTED,
+        audience: 'cms',
+        eventKey: `refund-request:${refund.id}:updated:${round}`,
+        title: 'Khách đã cập nhật tài khoản nhận tiền hoàn',
+        message: `Yêu cầu hoàn tiền #${refund.id} đang chờ duyệt lại.`,
+      })),
+    );
+    this.emails.stage({
+      userId,
+      subject: '[StayHub] Tài khoản nhận tiền hoàn đã thay đổi',
+      lines: [
+        `Tiền hoàn của đơn ${bookingCode} sẽ được chuyển tới ${account.bankName} ${maskAccount(account.accountNumber)}.`,
+        'Nếu không phải bạn thực hiện, hãy đổi mật khẩu và liên hệ quản trị viên ngay.',
+      ],
+    });
+    return { bookingCode, refundStatus: RefundStatus.PENDING };
+  }
+
   /** Half of what the guest does not get back belongs to the owner. */
-  private async createOwnerPayout(
+  public async createOwnerPayout(
     booking: TBBooking,
     cancellationFee: number,
+    noShow = false,
   ): Promise<void> {
     const { ownerShare } = splitCancellationFee(cancellationFee);
     if (ownerShare <= 0) return;
@@ -743,10 +1054,13 @@ export class BookingProcessService {
         {
           userId: ownerId,
           type: NotificationType.OWNER_PAYOUT,
+          audience: 'cms',
           eventKey: `payout:${payout.id}:created`,
-          title: 'Bạn được chia phí hủy phòng',
+          title: noShow
+            ? 'Bạn được chia tiền cọc khách không đến'
+            : 'Bạn được chia phí hủy phòng',
           message:
-            `Đơn ${booking.bookingCode} tại ${location.name} đã bị hủy. ` +
+            `Đơn ${booking.bookingCode} tại ${location.name} ${noShow ? 'đã chốt là khách không đến' : 'đã bị hủy'}. ` +
             `Bạn sẽ nhận ${ownerShare} VND.` +
             (hasAccount
               ? ''
@@ -764,18 +1078,54 @@ export class BookingProcessService {
       cutoff,
       now,
     );
+    // One timeout is enough: rooms must not wait while payOS is down. Money
+    // found later by retryPaymentLinkClosures is refunded.
+    let payosUp = true;
     for (const candidate of candidates) {
       try {
+        if (payosUp) {
+          const check = await this.collectBeforeExpiry(candidate.id);
+          payosUp = check !== 'unreachable';
+          // Paid: try again next minute, but do not block the room for ever.
+          if (
+            check === 'unrecorded' &&
+            this.holdDeadline(candidate).getTime() > cutoff.getTime()
+          )
+            continue;
+        }
         await this.expireSingleBooking(candidate.id, cutoff);
-      } catch {
-        this.logger.error('Could not expire booking ' + candidate.id);
+      } catch (error) {
+        this.logger.error(
+          `Could not expire booking ${candidate.id}: ${errorName(error)}`,
+        );
       }
     }
   }
 
-  @Transactional()
+  /**
+   * The webhook may be lost, so close the links at payOS and take what they
+   * received before giving the room away.
+   */
+  private async collectBeforeExpiry(bookingId: number): Promise<LinkCheck> {
+    const attempts = await this.paymentService.findPayments({
+      bookingId,
+      status: PaymentStatus.UNPAID,
+    });
+    for (const attempt of attempts) {
+      if (!attempt.payosOrderCode || attempt.linkClosedAt) continue;
+      const check = await this.checkPaymentLink(
+        attempt,
+        attempt.payosOrderCode,
+        'Đơn đặt phòng đã hết hạn',
+      );
+      if (check === 'unrecorded' || check === 'unreachable') return check;
+    }
+    return 'closed';
+  }
+
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   private async expireSingleBooking(id: number, cutoff: Date): Promise<void> {
-    const booking = await this.bookingService.lockBooking(id, true);
+    const booking = await this.bookingService.lockBooking(id);
     if (
       !booking ||
       !this.isAwaitingPayment(booking.status) ||
@@ -788,14 +1138,17 @@ export class BookingProcessService {
       status: PaymentStatus.PAID,
     });
     if (paidAttempt) return;
+    await this.closeUnpaidBooking(booking);
+  }
 
+  /** The caller holds the booking lock. */
+  private async closeUnpaidBooking(booking: TBBooking): Promise<void> {
     await this.bookingService.updateBookingStatus(
-      id,
+      booking.id,
       BookingStatus.CANCELLED,
-      'Hết hạn thời gian thanh toán',
     );
     await this.paymentService.updatePaymentStatus(
-      { bookingId: id, status: PaymentStatus.UNPAID },
+      { bookingId: booking.id, status: PaymentStatus.UNPAID },
       PaymentStatus.EXPIRED,
     );
     await this.bookingService.restoreBookingAvailabilities(
@@ -815,7 +1168,7 @@ export class BookingProcessService {
     for (const payment of pending) {
       if (payment.payosOrderCode)
         await this.closePaymentLink(
-          payment.id,
+          payment,
           payment.payosOrderCode,
           'Đơn đặt phòng đã đóng',
         );
@@ -823,37 +1176,66 @@ export class BookingProcessService {
   }
 
   private async closePaymentLink(
-    paymentId: number,
+    payment: TBPayment,
     orderCode: number,
     reason: string,
   ): Promise<boolean> {
+    return (
+      (await this.checkPaymentLink(payment, orderCode, reason)) === 'closed'
+    );
+  }
+
+  /** Closes a link and handles money that came in without a webhook. */
+  private async checkPaymentLink(
+    payment: TBPayment,
+    orderCode: number,
+    reason: string,
+  ): Promise<LinkCheck> {
+    let link: PaymentLink | null;
     try {
-      const status = (
-        await this.paymentGateway.cancelPaymentLink(orderCode, reason)
-      )?.status;
-      const current =
-        status ??
-        (await this.paymentGateway.retrievePaymentLink(orderCode)).status;
-      if (['CANCELLED', 'EXPIRED', 'FAILED'].includes(current)) {
-        await this.paymentService.markLinkClosed(paymentId);
-        return true;
+      link =
+        (await this.paymentGateway.cancelPaymentLink(orderCode, reason)) ??
+        (await this.paymentGateway.retrievePaymentLink(orderCode));
+    } catch (error) {
+      if (!(error instanceof NotFoundException)) {
+        this.logger.warn('PayOS did not answer about payment ' + payment.id);
+        // Any other refusal concerns this link only, not the next one.
+        return error instanceof BadGatewayException ? 'unreachable' : 'open';
+      }
+      link = null;
+    }
+    const transfers = link?.transactions ?? [];
+    try {
+      for (const { amount, transactionDateTime } of transfers)
+        await this.applyTransaction(
+          paymentEventKey(orderCode, transactionDateTime),
+          'payment_link_check',
+          true,
+          amount,
+          payment,
+        );
+      if (
+        !link ||
+        ['CANCELLED', 'EXPIRED', 'FAILED'].includes(link.status) ||
+        (link.status === 'PAID' && transfers.length)
+      ) {
+        await this.paymentService.markLinkClosed(payment.id);
+        return 'closed';
       }
     } catch (error) {
-      if (error instanceof NotFoundException) {
-        await this.paymentService.markLinkClosed(paymentId);
-        return true;
-      }
+      this.logger.error(
+        `Could not record money of payment ${payment.id}: ${errorName(error)}`,
+      );
+      return 'unrecorded';
     }
-    this.logger.warn('Payment link closure pending for payment ' + paymentId);
-    return false;
+    this.logger.warn('Payment link closure pending for payment ' + payment.id);
+    return link.status === 'PAID' ? 'unrecorded' : 'open';
   }
 
   private assertActiveHold(booking: TBBooking): Date {
     const deadline = this.holdDeadline(booking);
     if (deadline.getTime() <= Date.now()) {
-      throw new BadRequestException(
-        'Đơn đặt phòng đã hết thời gian giữ chỗ 10 phút',
-      );
+      throw appError('BOOKING_HOLD_EXPIRED');
     }
     return deadline;
   }

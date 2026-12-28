@@ -485,6 +485,54 @@ describeLive('UC-03 Live MySQL + Migrations + HTTP E2E', () => {
       depositAmount: 45000,
     });
 
+    // The preview gives for every hour what the single request gives.
+    const previewRes = await request(server)
+      .get(
+        `/booking/available-rooms/preview?locationId=${activeLocationId}&bookingType=${BookingType.HOURLY}&from=${encodeURIComponent(`${dateStr}T00:00:00.000Z`)}&count=16&hours=2`,
+      )
+      .expect(200);
+    const singles: number[] = [];
+    for (let hour = 0; hour < 16; hour += 1) {
+      const at = (h: number) =>
+        encodeURIComponent(
+          `${dateStr}T${String(h).padStart(2, '0')}:00:00.000Z`,
+        );
+      const single = await request(server)
+        .get(
+          `/booking/available-rooms?locationId=${activeLocationId}&bookingType=${BookingType.HOURLY}&startTime=${at(hour)}&endTime=${at(hour + 2)}`,
+        )
+        .expect(200);
+      singles.push((single.body as { availableRooms: number }).availableRooms);
+    }
+    expect(previewRes.body).toEqual({ availableRooms: singles });
+    expect(new Set(singles).size).toBeGreaterThan(1);
+
+    const day = (offset: number) =>
+      new Date(Date.parse(dateStr) + offset * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+    const nightsRes = await request(server)
+      .get(
+        `/booking/available-rooms/preview?locationId=${activeLocationId}&bookingType=${BookingType.NIGHTLY}&from=${day(-1)}&count=4`,
+      )
+      .expect(200);
+    const nights: number[] = [];
+    for (let offset = -1; offset < 3; offset += 1) {
+      const single = await request(server)
+        .get(
+          `/booking/available-rooms?locationId=${activeLocationId}&bookingType=${BookingType.NIGHTLY}&startDate=${day(offset)}&endDate=${day(offset + 1)}`,
+        )
+        .expect(200);
+      nights.push((single.body as { availableRooms: number }).availableRooms);
+    }
+    expect(nightsRes.body).toEqual({ availableRooms: nights });
+    expect(new Set(nights).size).toBeGreaterThan(1);
+    await request(server)
+      .get(
+        `/booking/available-rooms/preview?locationId=${activeLocationId}&bookingType=${BookingType.HOURLY}&from=${dateStr}&count=61&hours=2`,
+      )
+      .expect(400);
+
     await request(server)
       .get(
         `/booking/available-rooms?locationId=${lockedLocationId}&bookingType=${BookingType.HOURLY}&startTime=${encodeURIComponent(`${dateStr}T10:00:00.000Z`)}&endTime=${encodeURIComponent(`${dateStr}T12:00:00.000Z`)}`,

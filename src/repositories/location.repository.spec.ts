@@ -20,6 +20,15 @@ function createMockQueryBuilder() {
   return qb;
 }
 
+/** Three visible reviews for location 10. */
+function createReviewQb() {
+  const qb = createMockQueryBuilder();
+  qb.addSelect = jest.fn(() => qb);
+  qb.groupBy = jest.fn(() => qb);
+  qb.getRawMany.mockResolvedValue([{ locationId: 10, total: '3' }]);
+  return qb;
+}
+
 describe('LocationRepository', () => {
   let repository: LocationRepository;
   let locationQb: ReturnType<typeof createMockQueryBuilder>;
@@ -30,7 +39,10 @@ describe('LocationRepository', () => {
   let locationTypeRepo: Record<string, jest.Mock>;
   let locationFavouriteRepo: Record<string, jest.Mock>;
   let userDefaultQb: ReturnType<typeof createMockQueryBuilder>;
-  let dataSource: { getRepository: jest.Mock };
+  let dataSource: {
+    getRepository: jest.Mock;
+    manager: { exists: jest.Mock };
+  };
 
   beforeEach(() => {
     locationQb = createMockQueryBuilder();
@@ -55,11 +67,15 @@ describe('LocationRepository', () => {
     };
 
     dataSource = {
+      manager: { exists: jest.fn().mockResolvedValue(false) },
       getRepository: jest.fn((entity: unknown) => {
         if (entity === 'tb_user_default') {
           return { createQueryBuilder: jest.fn(() => userDefaultQb) };
         }
-        return { exists: jest.fn() };
+        return {
+          exists: jest.fn(),
+          createQueryBuilder: jest.fn(createReviewQb),
+        };
       }),
     };
 
@@ -211,6 +227,15 @@ describe('LocationRepository', () => {
         isLocked: true,
       });
       await expect(repository.getLocationDetail(2, 5)).resolves.toBeNull();
+
+      locationRepo.findOne.mockResolvedValue({
+        id: 3,
+        ownerId: 9,
+        isActive: true,
+        isLocked: false,
+      });
+      dataSource.manager.exists.mockResolvedValue(true);
+      await expect(repository.getLocationDetail(3, 5)).resolves.toBeNull();
     });
 
     it('returns full detail fields including owner, pricing, capacity, and flags', async () => {
@@ -257,7 +282,6 @@ describe('LocationRepository', () => {
           owner: {
             id: 20,
             fullName: 'Chu Nha',
-            phoneNumber: '0901234567',
             avatarUrl: 'https://img/owner.jpg',
           },
         }),

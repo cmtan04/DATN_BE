@@ -60,6 +60,9 @@ describeLive('UC-06 live MySQL migrations & HTTP flow', () => {
       PAYOS_CLIENT_ID: 'local-e2e',
       PAYOS_API_KEY: 'local-e2e',
       PAYOS_CHECKSUM_KEY: 'local-e2e',
+      PAYOS_PAYOUT_CLIENT_ID: '',
+      PAYOS_PAYOUT_API_KEY: '',
+      PAYOS_PAYOUT_CHECKSUM_KEY: '',
       UC02_FCM_ENABLED: 'false',
     });
 
@@ -233,6 +236,12 @@ describeLive('UC-06 live MySQL migrations & HTTP flow', () => {
     expect(
       (replyRes.body as { repliedAt: string | null }).repliedAt,
     ).toBeTruthy();
+
+    const [replyNotices] = await conn.execute(
+      'SELECT locationId FROM tb_notification WHERE type = ?',
+      ['REVIEW_REPLIED'],
+    );
+    expect(replyNotices).toEqual([{ locationId }]);
 
     // UC-06.2 filter hasReply=true
     const repliedRes = await request(app.getHttpServer())

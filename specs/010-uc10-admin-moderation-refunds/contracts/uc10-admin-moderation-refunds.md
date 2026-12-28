@@ -2,6 +2,8 @@
 
 > Thay đổi ngày 2026-12-22, [contract 011](../../011-srs-alignment/contracts/srs-alignment-api.md) thắng khi khác nội dung dưới đây: từ chối hoàn tiền (`adminNote` bắt buộc, payment về `PAID`), email và Zalo.
 
+> Thay đổi ngày 2026-12-23, [contract 018](../../018-location-unlock-request/contracts/location-unlock-api.md) thắng khi khác nội dung dưới đây: lưu lý do khóa, hàng đợi yêu cầu mở khóa.
+
 ## Endpoints (`@Role(UserRole.ADMIN) @Audience('cms')`)
 - `PATCH /admin/locations/:id/status` — `{ isLocked, lockReason? }`; requires `lockReason` when locking (`400`), sets `isActive = false`, notifies owner (`UC-10.1`).
 - `POST /services` (now guarded ADMIN+CMS), `POST/PATCH/DELETE /admin/location-types` (`409` duplicate code or in-use) (`UC-10.2`).

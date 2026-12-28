@@ -1,10 +1,10 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsEmail, IsNotEmpty, IsString, Length } from 'class-validator';
-import { Trim } from '@/common/validators/validators';
+import { NormalizeEmail, Trim } from '@/common/validators/validators';
 
 export class VerifyEmailDto {
   @ApiProperty({ example: 'user@example.com' })
-  @Trim()
+  @NormalizeEmail()
   @IsEmail()
   email: string;
 

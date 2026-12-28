@@ -1,8 +1,26 @@
-import { ServiceResponseDto } from '@/dtos/service/service.dto';
+import {
+  CreateServiceRequestDto,
+  ServiceResponseDto,
+  UpdateServiceRequestDto,
+} from '@/dtos/service/service.dto';
+import { TBLocationService } from '@/entities/location/location_service.entity';
 import { TBService } from '@/entities/service.entity';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { In, Repository } from 'typeorm';
+import { Repository } from 'typeorm';
+import { IsolationLevel, Transactional } from 'typeorm-transactional';
+import { lockFirstRow } from '@/utils/lock.util';
+import { definedOnly } from '@/utils/object.util';
+import { appError } from '@common/errors/app-error';
+
+const toResponse = (service: TBService): ServiceResponseDto => ({
+  id: service.id,
+  name: service.name,
+  icon: service.icon ?? null,
+  isActive: Boolean(service.isActive),
+});
+
+const normalName = (name: string): string => name.trim().toLowerCase();
 
 @Injectable()
 export class ServiceRepository {
@@ -11,61 +29,82 @@ export class ServiceRepository {
     private readonly serviceRepository: Repository<TBService>,
   ) {}
 
+  /** Disabled ones too, marked as such, so the admin can turn them on again. */
   public async findAll(): Promise<ServiceResponseDto[]> {
     const services = await this.serviceRepository.find({
       order: { name: 'ASC', id: 'ASC' },
     });
-
-    return services.map((service) => ({
-      id: service.id,
-      name: service.name,
-    }));
+    return services.map(toResponse);
   }
 
-  public async findOrCreateByName(name: string): Promise<ServiceResponseDto> {
-    const normalizedName = name.trim().toLowerCase();
-    const existedService = await this.serviceRepository
-      .createQueryBuilder('service')
-      .where('LOWER(TRIM(service.name)) = :name', { name: normalizedName })
-      .getOne();
-
-    const service =
-      existedService ??
-      (await this.serviceRepository.save(
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
+  public async createService(
+    payload: CreateServiceRequestDto,
+  ): Promise<ServiceResponseDto> {
+    await lockFirstRow(this.serviceRepository);
+    await this.assertNameIsFree(payload.name);
+    return toResponse(
+      await this.serviceRepository.save(
         this.serviceRepository.create({
-          name: name.trim(),
+          name: payload.name,
+          icon: payload.icon ?? null,
+          isActive: true,
         }),
-      ));
-
-    return {
-      id: service.id,
-      name: service.name,
-    };
-  }
-
-  public async findExistingIds(serviceIds: number[]): Promise<number[]> {
-    if (serviceIds.length === 0) {
-      return [];
-    }
-
-    const services = await this.serviceRepository.find({
-      select: { id: true },
-      where: { id: In(serviceIds) },
-    });
-
-    return services.map((service) => service.id);
-  }
-
-  public async createServices(name: string): Promise<any> {
-    const service = await this.serviceRepository.save(
-      this.serviceRepository.create({
-        name: name.trim(),
-      }),
+      ),
     );
+  }
 
-    return {
-      id: service.id,
-      name: service.name,
-    };
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
+  public async updateService(
+    id: number,
+    payload: UpdateServiceRequestDto,
+  ): Promise<ServiceResponseDto> {
+    const changes = definedOnly(payload);
+    if (!Object.keys(changes).length)
+      throw appError('SERVICE_NOTHING_TO_UPDATE');
+    if (changes.name !== undefined) await lockFirstRow(this.serviceRepository);
+    const service = await this.lockService(id);
+    // Old data may hold a name twice; keeping one's own name is no rename.
+    if (
+      changes.name !== undefined &&
+      normalName(changes.name) !== normalName(service.name)
+    )
+      await this.assertNameIsFree(changes.name, id);
+    return toResponse(
+      await this.serviceRepository.save(Object.assign(service, changes)),
+    );
+  }
+
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
+  public async deleteService(id: number): Promise<void> {
+    // Attaching an amenity locks its row too, so nobody adds a link meanwhile.
+    await this.lockService(id);
+    const used = await this.serviceRepository.manager.exists(
+      TBLocationService,
+      { where: { serviceId: id } },
+    );
+    if (used) throw appError('SERVICE_IN_USE');
+    await this.serviceRepository.delete(id);
+  }
+
+  private async lockService(id: number): Promise<TBService> {
+    const service = await this.serviceRepository.findOne({
+      where: { id },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!service) throw appError('SERVICE_NOT_FOUND');
+    return service;
+  }
+
+  /** Case does not matter but accents do: "Gà" and "Ga" are different words. */
+  private async assertNameIsFree(name: string, exceptId = 0): Promise<void> {
+    const taken = await this.serviceRepository
+      .createQueryBuilder('service')
+      .where('LOWER(TRIM(service.name)) = :name COLLATE utf8mb4_bin', {
+        name: normalName(name),
+      })
+      .andWhere('service.id <> :exceptId', { exceptId })
+      .getExists();
+    if (taken) throw appError('SERVICE_NAME_TAKEN');
   }
 }

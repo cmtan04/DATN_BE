@@ -11,14 +11,18 @@
 
 | Status | Count | Use Cases |
 | :--- | :---: | :--- |
-| **`PASS`** | **46** | `UC-01.1`–`UC-10.4` (**100% Backend Complete!**) |
+| **`PASS`** | **47** | `UC-01.1`–`UC-10.4` (**100% Backend Complete!**), `UC-09.5` (chưa có trong SRS) |
 | **`PARTIAL`** | **0** | — |
 | **`MISMATCH`** | **0** | — |
 | **`MISSING`** | **0** | — |
 | **`N/A`** | **0** | — |
-| **Total** | **46** | All 46 Use Cases (`UC-01.1` – `UC-10.4`) |
+| **Total** | **47** | 46 Use Case của SRS và `UC-09.5` |
 
 Bản vá bảo mật và thanh toán ngày 2026-12-22 cho UC-01, UC-04 và UC-10: xem [bàn giao](task.md#vá-bảo-mật-và-thanh-toán--2026-12-22).
+
+Hoàn cọc và chi phí hủy tự động sau khi Quản trị viên duyệt (UC-10.4, UC-04): xem [bàn giao](task.md#chuyển-tiền-tự-động-sau-khi-duyệt--2026-12-22).
+
+Quản trị viên hủy đơn, khách không đến và tự hoàn tất (UC-04, UC-05, UC-10): xem [bàn giao](task.md#đóng-đơn-đúng-cách--2026-12-22).
 
 Khớp SRS và chi trả phí hủy ngày 2026-12-22 cho UC-04.3, 05.2, 05.3, 07.3, 08 và 10.4: xem [bàn giao](task.md#khớp-srs-và-chi-trả-phí-hủy--2026-12-22).
 
@@ -94,18 +98,21 @@ Khớp SRS và chi trả phí hủy ngày 2026-12-22 cho UC-04.3, 05.2, 05.3, 07
 ## UC-02: Quản lý thông báo
 
 ### `UC-02.1`: Xem danh sách thông báo cá nhân
+- **Cập nhật 2026-12-24** (`019-notification-audience`): thông báo quản lý cơ sở và của Quản trị viên chỉ có trên CMS; app và web chỉ có thông báo của người đặt. Áp dụng cho danh sách, số chưa đọc, đánh dấu đã đọc, SSE và push.
 - **Status**: `[PASS]`
-- `GET /notifications/me` giữ phản hồi mảng cho client cũ và trả `{ items, unreadCount }` khi yêu cầu `includeUnreadCount=true`. Lịch sử có `type` và được giới hạn theo tài khoản.
+- `GET /notifications/me` trả 100 thông báo mỗi trang (`page`), giữ phản hồi mảng cho client cũ và trả `{ items, unreadCount }` khi yêu cầu `includeUnreadCount=true`. Lịch sử có `type` và được giới hạn theo tài khoản.
 
 ### `UC-02.2`: Đánh dấu thông báo đã đọc
 - **Status**: `[PASS]`
 - `PATCH /notifications/:id/read` kiểm tra quyền sở hữu, trả 403 hoặc 404 khi phù hợp và an toàn khi gọi lại.
+- `PATCH /notifications/read-all` (`020-mark-all-read`) đánh dấu mọi thông báo chưa đọc của phía đang đăng nhập và thông báo chung, trả `{ updated }`, an toàn khi gọi lại.
 
 ### `UC-02.3`: Nhận thông báo thời gian thực (SSE Web Stream)
 - **Status**: `[PASS]`
 - `GET /notifications/stream/:userId` kiểm tra JWT, vai trò, audience và blacklist. Stream đóng khi phiên bị thu hồi hoặc hết hạn. Client gọi lại GET để bù thông báo bị lỡ.
 
 ### `UC-02.4`: Đăng ký thiết bị nhận thông báo (FCM Device Token)
+- **Cập nhật 2026-12-23** (`016-push-content-target`): thông báo đẩy có nội dung thật và mang `bookingCode` hoặc `locationId` để ứng dụng mở đúng màn.
 - **Status**: `[PASS]` backend
 - `POST /notifications/device-token` duy trì contract cũ và hỗ trợ đăng ký FCM cho Android/iOS. Gửi qua adapter được kiểm thử mô phỏng, gồm vô hiệu hóa an toàn token lỗi. Xác nhận nhận push trên thiết bị thật thuộc đợt mobile.
 
@@ -126,7 +133,7 @@ Khớp SRS và chi trả phí hủy ngày 2026-12-22 cho UC-04.3, 05.2, 05.3, 07
 
 ### `UC-03.2`: Xem chi tiết địa điểm
 - **Status**: `[PASS]`
-- **Main Flow**: `GET /locations/:id` and `GET /locations/:id/related` enforce `isActive = true AND isLocked = false`, return full details (`quantity`, `hourlyPrice`, `nightlyPrice`, `minHours`, `bufferMinutes`, `isActive`, `isLocked`, `owner { id, fullName, phoneNumber, avatarUrl }`, `address`, `type`, `media`, `services`), and return up to `3` active unlocked related locations (`meta.limit = 3`).
+- **Main Flow**: `GET /locations/:id` and `GET /locations/:id/related` enforce `isActive = true AND isLocked = false`, return full details (`quantity`, `hourlyPrice`, `nightlyPrice`, `minHours`, `bufferMinutes`, `isActive`, `isLocked`, `owner { id, fullName, avatarUrl }`, `address`, `type`, `media`, `services`), and return up to `3` active unlocked related locations (`meta.limit = 3`).
 - **Alt/Exception Flows**: `2a` (missing, `isActive = false`, or `isLocked = true` -> `404 NotFoundException`) — **PASS**.
 - **Test Evidence**: `src/repositories/location.repository.spec.ts`, `src/services/location.service.spec.ts`, `test/uc03-location-discovery.e2e-spec.ts`, `test/uc03-live-db.e2e-spec.ts`.
 - **Gap Ref**: Resolved (`BE-05`, `NEW`).
@@ -166,7 +173,7 @@ Khớp SRS và chi trả phí hủy ngày 2026-12-22 cho UC-04.3, 05.2, 05.3, 07
 
 - **Status**: `[PASS]`
 - Checkout kiểm tra hạn trước khi gọi PayOS, giữ giá cọc đã chốt và tái sử dụng một giao dịch khi khách thử lại. Phản hồi gồm VietQR, `paymentId`, tiền cọc và hạn giữ chỗ.
-- Webhook xác thực chữ ký, ghi `paidAt`, xác nhận đơn và phát sự kiện sau commit. Live E2E kiểm chứng 20/20 callback trùng lặp trả HTTP 200 với đúng một lần xác nhận. Tiền đến sau khi đơn đóng được ghi để đối soát.
+- Webhook xác thực chữ ký, ghi `paidAt`, xác nhận đơn và phát sự kiện sau commit. Live E2E kiểm chứng 20/20 callback trùng lặp trả HTTP 200 với đúng một lần xác nhận. Tiền đến sau khi đơn đóng sinh yêu cầu hoàn 100%; mất webhook thì hệ thống tự hỏi payOS trước khi hủy đơn.
 - SSE xác thực phiên và quyền sở hữu. Vé QR chuyển sang UC-05 theo Q-01.
 
 ### `UC-04.3`: Hủy đặt phòng
@@ -248,6 +255,7 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 ### `UC-07.1`–`UC-07.5`: Quản lý địa điểm, biểu giá, tiện ích, media & trạng thái
 - **Status**: `[PASS]`
 - **Main Flow**: `POST /owner/location` validates `locationTypeId` & `services[].serviceId` and persists `hourlyPrice`/`nightlyPrice`/`minHours`/`bufferMinutes`. `PATCH /owner/location/:id` enforces `@Min(1)` on prices, blocks `isActive: true` when `isLocked` (`403`), blocks reducing `quantity` below active room demand (`409`), and supports `maxGuestCount`, `locationTypeId`, `isActive`, `services`, `media`.
+- **Closed locations (`2026-12-23`)**: `GET /owner/location/:id` returns a hidden or locked location with its lock reason and everything needed to save it back. `POST /owner/location/:id/unlock-requests` asks the admin to unlock; one request may wait. `media` needs an image and takes one video at most; the cover is never a video. Contract: [018](../specs/018-location-unlock-request/contracts/location-unlock-api.md).
 
 ### `UC-07.6`: Theo dõi lịch biểu phòng (Calendar / Timeline)
 - **Status**: `[PASS]`
@@ -255,7 +263,9 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 
 ### `UC-07.7`: Quản lý danh sách đơn đặt phòng
 - **Status**: `[PASS]`
-- **Main Flow**: `GET /owner/bookings` (paginated, filtered, with `statusCounts`) and `GET /owner/bookings/:bookingCode` (`403` wrong owner, `404` missing) with guest, location, payment, and refund summaries.
+- **Main Flow**: `GET /owner/bookings` (paginated, filtered, sorted by `sortBy=date|amount`, with `statusCounts`) and `GET /owner/bookings/:bookingCode` (`403` wrong owner, `404` missing) with guest, location, payment, and refund summaries.
+- **Customers (`2026-12-23`)**: `GET /owner/customers` lists the guests of the owner with booking count, value of valid bookings and last booking; search by name, `status`, `sortBy=date|amount`.
+- **Contacts (`2026-12-23`)**: guest email and phone, and the owner phone on the ticket, are `null` until 72 hours before check-in (`src/utils/contact-visibility.util.ts`). Public questions replace calling before booking: `/location-questions`, `/owner/questions`, `/admin/location-questions`.
 
 ---
 
@@ -269,9 +279,13 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 - **Status**: `[PASS]`
 - **Main Flow**: `GET /owner/dashboard` and `GET /owner/reports/revenue` (`@Role(UserRole.OWNER) @Audience('cms')`). Revenue = total minus deposit at check-out, plus the owner's share of cancellation fees; occupancy by room-day; gapless `series`.
 
+- **Chart data (`2026-12-23`)**: owner and admin dashboards and reports return `statusCounts` and `series` (revenue, bookings, occupancy); dashboards add `recentBookings`, reports add `recentCustomers`.
+
 ### `UC-08.2`: Xem bảng điều khiển thống kê toàn hệ thống (Admin Dashboard)
 - **Status**: `[PASS]`
 - **Main Flow**: Revenue = deposits received minus refunds sent minus owner shares. `GET /admin/dashboard` (with `pendingQueues`) and `GET /admin/reports/overview` (`@Role(UserRole.ADMIN) @Audience('cms')`).
+
+- **Filters and new accounts (`2026-12-23`)**: the dashboard, report and CSV also filter by location type and province; the dashboard adds `newUsers` and `newOwners`; `GET /admin/reports/provinces` lists the choices. Spec: `specs/017-admin-report-filters`.
 
 ### `UC-08.3`: Xuất báo cáo doanh thu & đối soát (Excel / CSV)
 - **Status**: `[PASS]`
@@ -288,10 +302,17 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 ### `UC-09.1`–`UC-09.2`: Tra cứu & khóa / mở khóa tài khoản người dùng
 - **Status**: `[PASS]`
 - **Main Flow**: `GET /admin/users` (paginated, filterable by `role`/`status`/`search`), `PATCH /admin/users/:id/status` (self-lock guard `400`, `session.revoked` emit on `BLOCKED`, user notification).
+- **Yêu cầu mở khóa tài khoản** (spec 023): khóa bắt buộc có lý do; người bị khóa thấy lý do khi đăng nhập đúng mật khẩu, gửi `POST /auth/unlock-requests`; Quản trị viên xử lý ở `GET /admin/account-unlock-requests`, `PATCH .../:id/reject`, mở khóa là chấp nhận; kết quả gửi thêm qua email. [Contract](../specs/023-account-unlock-request/contracts/account-unlock-api.md), test `test/uc23-account-unlock-live-db.e2e-spec.ts` (`22/22`).
 
 ### `UC-09.3`–`UC-09.4`: Danh sách & duyệt / từ chối hồ sơ Chủ cơ sở
 - **Status**: `[PASS]`
 - **Main Flow**: `GET /admin/owners` joins latest `tb_owner_application` (`businessName`, `businessAddress`, `identityDocUrl`, `description`, `rejectReason`, `reviewedBy`, `reviewedAt`). `PATCH /admin/owners/:userId/status` enforces `rejectReason` on rejection (`400`) and persists it.
+
+### `UC-09.5`: Gỡ vai trò Chủ cơ sở (đề xuất bổ sung vào SRS)
+- **Status**: `[PASS]` · nhánh `021-revoke-owner-role`
+- **Contract**: [owner-revocation-api.md](../specs/021-revoke-owner-role/contracts/owner-revocation-api.md)
+- **Main Flow**: `GET /admin/owners/:userId/revocation` xem trước việc còn dở dang; `POST /admin/owners/:userId/revoke` (`reason` bắt buộc) đưa tài khoản về Khách hàng, ẩn địa điểm, thu hồi phiên, báo cho người đó. Còn đơn chưa kết thúc hoặc khoản chi trả trả được thì `409` kèm `blockers`.
+- **Verification Evidence**: `test/uc21-revoke-owner-live-db.e2e-spec.ts` (`27/27`); xem [bàn giao](task.md#gỡ-vai-trò-chủ-cơ-sở--2026-12-24).
 
 ---
 
@@ -303,7 +324,8 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 
 ### `UC-10.1`–`UC-10.4`: Khóa địa điểm, danh mục, xử lý báo cáo đánh giá & hoàn tiền
 - **Status**: `[PASS]`
-- **Main Flow**: `PATCH /admin/locations/:id/status` (requires `lockReason` when locking, sets `isActive=false`, notifies owner), `POST /services` guarded ADMIN+CMS + `POST/PATCH/DELETE /admin/location-types`, `GET/PATCH /admin/review-reports` (optional `hideReview` recalculating `averageRating`), `GET/PATCH /admin/refunds` (rejects non-`PENDING` `409`, syncs `TBPayment.status = REFUNDED` on `COMPLETED`, notifies customer).
+- **Main Flow**: `PATCH /admin/locations/:id/status` (requires `lockReason` when locking, sets `isActive=false`, notifies owner), `POST/PATCH/DELETE /services` guarded ADMIN+CMS (duplicate name or amenity in use `409`) + `POST/PATCH/DELETE /admin/location-types`, both with `isActive`, `GET/PATCH /admin/review-reports` (optional `hideReview` recalculating `averageRating`), `GET/PATCH /admin/refunds` (`search`, `sortBy`, `sortOrder`; rejects non-`PENDING` `409`, syncs `TBPayment.status = REFUNDED` on `COMPLETED`, notifies customer).
+- **Unlock requests (`2026-12-23`)**: the lock reason is stored; `GET /admin/locations/:id`, `GET /admin/location-unlock-requests`, `PATCH /admin/location-unlock-requests/:id/reject`. Unlocking a location accepts its waiting request.
 
 ## Kiểm chứng UC-02 · 2026-12-18
 
@@ -311,3 +333,8 @@ Bằng chứng kiểm chứng và mốc tiếp theo nằm trong [bàn giao UC-04
 - Live full-stack trên NestJS và MySQL local xác minh UC-02.1–02.4 qua kết nối HTTP/SSE thật. Hai sự kiện nộp và duyệt hồ sơ chạy qua API nghiệp vụ. Ba tài khoản e2e- và các bản ghi thử nghiệm được dọn cùng schema riêng.
 - E2E xác minh phục hồi thông báo từ danh sách, thu hồi SSE theo phiên, hết hạn JWT và OpenAPI. Adapter FCM được kiểm thử mô phỏng.
 - Kết quả build, lint, unit, E2E và mẫu đo local được ghi trong [bàn giao UC-02](task.md#kiểm-chứng-uc-02--2026-12-18).
+
+## Danh mục lỗi chung · 2026-12-24
+
+- Mọi UC: phản hồi lỗi có thêm `code` ổn định và câu tiếng Việt; trạng thái HTTP và các trường cũ không đổi. Hợp đồng: [error-response.md](../specs/022-error-catalog/contracts/error-response.md).
+- Kết quả kiểm chứng ghi trong [bàn giao](task.md#danh-mục-lỗi-chung--2026-12-24).

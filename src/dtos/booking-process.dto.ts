@@ -4,4 +4,5 @@ export { CheckoutPaymentResponseDto } from './payment/payment.dto';
 export {
   CancelBookingRequestDto,
   CancelBookingResponseDto,
+  UpdateRefundAccountDto,
 } from './booking.dto';

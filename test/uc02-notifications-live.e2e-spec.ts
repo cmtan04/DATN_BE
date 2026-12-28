@@ -17,6 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { createConnection } from 'mysql2/promise';
 import { DataSource, QueryRunner } from 'typeorm';
 import { TBBooking } from '@/entities/booking.entity';
+import { TBLocation } from '@/entities/location/location.entity';
 import { TBNotification } from '@/entities/notifications.entity';
 import { TBUserDeviceToken } from '@/entities/user_device_token.entity';
 import { BookingRepository } from '@/repositories/booking.repository';
@@ -24,6 +25,8 @@ import { NotificationRepository } from '@/repositories/notification.repository';
 import { CreateNotifications1780300000000 } from '@/migrations/1780300000000-create-notifications';
 import { CreateUserDeviceToken1785000000000 } from '@/migrations/1785000000000-create-user-device-token';
 import { Uc02NotificationDelivery1797465600000 } from '@/migrations/1797465600000-uc02-notification-delivery';
+import { NotificationTarget1798675200000 } from '@/migrations/1798675200000-notification-target';
+import { NotificationAudience1798848000000 } from '@/migrations/1798848000000-notification-audience';
 
 const describeLive =
   process.env.UC02_MYSQL_E2E === '1' ? describe : describe.skip;
@@ -66,6 +69,7 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
           TBUserDeviceToken,
           TBPayment,
           TBPayosWebhookEvent,
+          TBLocation,
         ],
         synchronize: false,
       }),
@@ -73,13 +77,14 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
     runner = dataSource.createQueryRunner();
     await new CreateNotifications1780300000000().up(runner);
     await new CreateUserDeviceToken1785000000000().up(runner);
+    await new NotificationTarget1798675200000().up(runner);
     await runner.query(
       'CREATE TABLE tb_booking (' +
         'id int NOT NULL PRIMARY KEY, createdAt timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP, ' +
         'updatedAt timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP, deletedAt timestamp NULL, ' +
         'userId int NOT NULL, locationId int NOT NULL, bookingCode varchar(32) NOT NULL, ' +
         'bookingType varchar(16) NOT NULL, startDate date NOT NULL, endDate date NOT NULL, ' +
-        'startTime datetime NULL, endTime datetime NULL, holdExpiresAt datetime NULL, qrTicketToken varchar(512) NULL, checkedInAt datetime NULL, checkedOutAt datetime NULL, cancelledAt datetime NULL, quotedDepositAmount int NULL, roomNumber int NOT NULL, note text NULL, ' +
+        'startTime datetime NULL, endTime datetime NULL, holdExpiresAt datetime NULL, qrTicketToken varchar(512) NULL, checkedInAt datetime NULL, checkedOutAt datetime NULL, cancelledAt datetime NULL, cancelledBy int NULL, cancelReason varchar(500) NULL, noShowState varchar(16) NULL, noShowAt datetime NULL, noShowBy int NULL, arrivalNote varchar(500) NULL, noShowDecidedBy int NULL, noShowDecisionNote varchar(500) NULL, quotedDepositAmount int NULL, roomNumber int NOT NULL, note text NULL, ' +
         'status int NOT NULL, totalAmount int NOT NULL, currency varchar(3) NOT NULL) ENGINE=InnoDB',
     );
   });
@@ -187,7 +192,58 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
     expect(await repo.listFcmRecipients(6)).toHaveLength(1);
   });
 
-  it('lets the expiry worker skip a row owned by a competing transaction', async () => {
+  it('can be rerun after an interruption at any step, in both directions', async () => {
+    const query = runner.query.bind(runner);
+    const interruptAt = async (step: number, run: () => Promise<void>) => {
+      let altered = 0;
+      const spy = jest
+        .spyOn(runner, 'query')
+        .mockImplementation(async (sql: string, params?: unknown[]) => {
+          if (/^ALTER TABLE/.test(sql) && altered++ === step)
+            throw new Error('Simulated interruption');
+          return query(sql, params);
+        });
+      try {
+        await run();
+        return false;
+      } catch (error) {
+        expect((error as Error).message).toBe('Simulated interruption');
+        return true;
+      } finally {
+        spy.mockRestore();
+      }
+    };
+    const shape = async () =>
+      JSON.stringify([
+        await query('SHOW CREATE TABLE tb_notification'),
+        await query('SHOW CREATE TABLE tb_user_device_token'),
+      ]).replace(/ AUTO_INCREMENT=\d+/g, '');
+    await migration.up(runner);
+    const upgraded = await shape();
+    await migration.down(runner);
+    const legacy = await shape();
+
+    let steps = 0;
+    while (await interruptAt(steps, () => migration.up(runner))) {
+      await migration.up(runner);
+      expect(await shape()).toBe(upgraded);
+      await migration.down(runner);
+      expect(await shape()).toBe(legacy);
+      steps++;
+    }
+    expect(steps).toBe(8);
+    steps = 0;
+    while (await interruptAt(steps, () => migration.down(runner))) {
+      await migration.down(runner);
+      expect(await shape()).toBe(legacy);
+      await migration.up(runner);
+      steps++;
+    }
+    expect(steps).toBe(8);
+    await migration.up(runner);
+  }, 60_000);
+
+  it('makes the expiry worker wait for a competing transaction and read its result', async () => {
     await runner.query(
       "INSERT INTO tb_booking (id,userId,locationId,bookingCode,bookingType,startDate,endDate,roomNumber,status,totalAmount,currency) VALUES (3,5,1,'TEST-ROW','NIGHTLY','2026-12-17','2026-12-18',1,1,100,'vnd')",
     );
@@ -203,14 +259,18 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
     await owner.startTransaction();
     await worker.startTransaction();
     try {
-      expect(await bookingRepo(owner).lockBooking(3, false)).toMatchObject({
+      expect(await bookingRepo(owner).lockBooking(3)).toMatchObject({
         id: 3,
       });
-      expect(await bookingRepo(worker).lockBooking(3, true)).toBeNull();
+      await owner.query('UPDATE tb_booking SET status = 5 WHERE id = 3');
+      const waiting = bookingRepo(worker).lockBooking(3);
+      const first = await Promise.race([
+        waiting,
+        new Promise((resolve) => setTimeout(resolve, 300, 'still waiting')),
+      ]);
+      expect(first).toBe('still waiting');
       await owner.commitTransaction();
-      expect(await bookingRepo(worker).lockBooking(3, true)).toMatchObject({
-        id: 3,
-      });
+      expect(await waiting).toMatchObject({ id: 3, status: 5 });
       await worker.commitTransaction();
     } finally {
       if (owner.isTransactionActive) await owner.rollbackTransaction();
@@ -221,6 +281,7 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
   });
   it('rolls back history with the transaction and suppresses a committed replay', async () => {
     await migration.up(runner);
+    await new NotificationAudience1798848000000().up(runner);
     if (!dataSource) throw new Error('Missing fixture data source');
     const repo = new NotificationRepository(
       dataSource.getRepository(TBNotification),
@@ -233,6 +294,7 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
         message: 'Fixture',
         type: NotificationType.PAYMENT_SUCCEEDED,
         eventKey: 'payment:44:succeeded',
+        audience: 'client' as const,
       },
     ];
     await expect(
@@ -241,16 +303,16 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
         throw new Error('fixture rollback');
       }),
     ).rejects.toThrow('fixture rollback');
-    expect(await repo.findByUserId(44)).toEqual([]);
+    expect(await repo.findByUserId(44, 'client')).toEqual([]);
     expect(
       await dataSource.transaction((manager) => repo.createMany(manager, rows)),
     ).toHaveLength(1);
     expect(
       await dataSource.transaction((manager) => repo.createMany(manager, rows)),
     ).toEqual([]);
-    const [item] = await repo.findByUserId(44);
+    const [item] = await repo.findByUserId(44, 'client');
     await Promise.all([repo.markRead(item.id, 44), repo.markRead(item.id, 44)]);
-    expect(await repo.findByUserId(44)).toEqual([
+    expect(await repo.findByUserId(44, 'client')).toEqual([
       expect.objectContaining({ isRead: true }),
     ]);
   });
@@ -259,13 +321,16 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
     if (!dataSource) throw new Error('Missing fixture data source');
     const db = dataSource;
     await runner.query(
+      'CREATE TABLE tb_location (id int PRIMARY KEY, ownerId int NULL, deletedAt timestamp NULL) ENGINE=InnoDB',
+    );
+    await runner.query(
       'CREATE TABLE tb_payment (id int PRIMARY KEY, bookingId int NOT NULL, userId int NOT NULL, method varchar(20), amount int, currency varchar(3), status int, payosOrderCode int, qrCode text, paidAt datetime NULL, checkoutDetails json NULL, checkoutClaimId varchar(36) NULL, linkClosedAt datetime NULL, createdAt timestamp DEFAULT CURRENT_TIMESTAMP, updatedAt timestamp DEFAULT CURRENT_TIMESTAMP, deletedAt timestamp NULL) ENGINE=InnoDB',
     );
     await runner.query(
       'CREATE TABLE tb_payos_webhook_event (id int AUTO_INCREMENT PRIMARY KEY, payosEventKey varchar(255) NOT NULL UNIQUE, type varchar(255), paymentId int NULL, amount int NULL, processedAt timestamp DEFAULT CURRENT_TIMESTAMP, createdAt timestamp DEFAULT CURRENT_TIMESTAMP, updatedAt timestamp DEFAULT CURRENT_TIMESTAMP, deletedAt timestamp NULL) ENGINE=InnoDB',
     );
     await runner.query(
-      "INSERT INTO tb_booking (id,userId,locationId,bookingCode,bookingType,startDate,endDate,roomNumber,status,totalAmount,currency,createdAt) VALUES (91,42,1,'UC02-RACE','NIGHTLY','2026-12-17','2026-12-18',1,1,100,'vnd','2026-11-01 00:00:00')",
+      "INSERT INTO tb_booking (id,userId,locationId,bookingCode,bookingType,startDate,endDate,roomNumber,status,totalAmount,currency,createdAt) VALUES (91,42,1,'UC02-RACE','NIGHTLY','2099-12-17','2099-12-18',1,1,100,'vnd','2026-11-01 00:00:00')",
     );
     await runner.query(
       "INSERT INTO tb_payment (id,bookingId,userId,method,amount,currency,status,payosOrderCode) VALUES (91,91,42,'payos',15,'vnd',0,9091),(92,91,42,'payos',15,'vnd',0,9092)",
@@ -293,15 +358,16 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
           eventKey: 'booking:' + row.id + ':' + type,
           title: 'Fixture',
           message: 'Fixture',
+          audience: 'client',
         },
       ]);
     jest.spyOn(writer, 'activeAdminIds').mockResolvedValue([]);
     const release = jest.fn();
+    const refund = jest.fn();
     const service = new BookingProcessService(
       db,
       {
-        lockBooking: (id: number, skip = false) =>
-          bookingLocks.lockBooking(id, skip),
+        lockBooking: (id: number) => bookingLocks.lockBooking(id),
         findExpiredBookings: () =>
           booking.findBy({ id: 91, status: BookingStatus.PENDING_PAYMENT }),
         updateBookingStatus: (id: number, status: BookingStatus) =>
@@ -331,8 +397,11 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
           status: PaymentStatus,
         ) => payment.update(where, { status }),
         emitPaymentEvent: jest.fn(),
+        markLinkClosed: jest.fn(),
+        createAndSaveRefundRequest: refund,
       } as never,
       {
+        cancelPaymentLink: () => Promise.resolve({ status: 'CANCELLED' }),
         verifyWebhook: () =>
           Promise.resolve({
             orderCode: 9091,
@@ -346,6 +415,7 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
       events,
       new HoldSlotCacheService(),
       new ConfigService(),
+      { stage: jest.fn() } as never,
     );
     const callback = { desc: 'Fixture' } as Parameters<
       BookingProcessService['handleWebhook']
@@ -356,18 +426,26 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
       service.handleWebhook(callback),
     ]);
     const final = await booking.findOneByOrFail({ id: 91 });
-    const items = await history.findByUserId(42);
+    const items = await history.findByUserId(42, 'client');
     const captured = await receipt.find();
     expect(captured).toHaveLength(1);
-    expect(items).toHaveLength(1);
-    if (final.status === BookingStatus.CANCELLED) {
+    const closed = final.status === BookingStatus.CANCELLED;
+    // The guest hears about the expiry and then about the refund.
+    expect(items).toHaveLength(closed ? 2 : 1);
+    expect(refund).toHaveBeenCalledTimes(closed ? 1 : 0);
+    if (closed) {
       const attempts = await payment.findBy({ bookingId: 91 });
       expect(attempts.map((attempt) => attempt.status)).toEqual([
-        PaymentStatus.EXPIRED,
+        PaymentStatus.REFUND_PENDING,
         PaymentStatus.EXPIRED,
       ]);
       expect(release).toHaveBeenCalledTimes(1);
-      expect(items[0].type).toBe(NotificationType.HOLD_EXPIRED);
+      expect(items.map(({ type }) => type).sort()).toEqual(
+        [
+          NotificationType.HOLD_EXPIRED,
+          NotificationType.REFUND_BANK_INFO_REQUIRED,
+        ].sort(),
+      );
       expect(captured[0].type).toBe(
         'verified_late_payment_requires_reconciliation',
       );
@@ -379,6 +457,6 @@ describeLive('UC-02 MySQL migration in a disposable local database', () => {
     await expect(service.handleWebhook(callback)).resolves.toEqual({
       message: 'Webhook already processed',
     });
-    expect(await history.findByUserId(42)).toHaveLength(1);
+    expect(await history.findByUserId(42, 'client')).toHaveLength(items.length);
   }, 15000);
 });

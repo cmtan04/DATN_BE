@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -10,6 +10,7 @@ import { UserDecoratorDtoResponse } from '@dtos/user/user.dto';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
 import { TBTokenBlacklist } from '@/entities/token_blacklist.entity';
 import { UserStatus } from '@/assets/enum/user.enum';
+import { appError } from '@common/errors/app-error';
 
 const extractBearerToken = (req?: {
   headers?: { authorization?: string };
@@ -43,7 +44,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
         where: { jti: payload.jti },
       });
       if (isBlacklisted) {
-        throw new UnauthorizedException('Token has been revoked');
+        throw appError('AUTH_SESSION_EXPIRED');
       }
     }
 
@@ -52,15 +53,15 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
 
     if (!user || user.status !== Number(UserStatus.ACTIVE)) {
-      throw new UnauthorizedException('User no longer exists or is inactive');
+      throw appError('AUTH_ACCOUNT_INACTIVE');
     }
 
     if (!user.isEmailVerified) {
-      throw new UnauthorizedException('User email is not verified');
+      throw appError('AUTH_EMAIL_NOT_VERIFIED');
     }
 
     if ((payload.tokenVersion ?? 0) !== (user.tokenVersion ?? 0)) {
-      throw new UnauthorizedException('Token has been revoked');
+      throw appError('AUTH_SESSION_EXPIRED');
     }
 
     return {

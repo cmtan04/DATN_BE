@@ -1,7 +1,8 @@
-import { Column, Entity } from 'typeorm';
+import { Column, Entity, Index } from 'typeorm';
 import { BaseEntity } from '../base.entity';
 
 @Entity('tb_location_media')
+@Index('IDX_LOCATION_MEDIA_LOCATION_ORDER', ['locationId', 'displayOrder'])
 export class TBLocationMedia extends BaseEntity {
   @Column({
     type: 'varchar',

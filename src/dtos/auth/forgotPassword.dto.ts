@@ -21,7 +21,6 @@ export class ResetPasswordDto {
   resetToken: string;
 
   @ApiProperty({ example: 'NewPassword123', minLength: 6 })
-  @Trim()
   @IsString()
   @IsNotEmpty()
   @MinLength(6, { message: PASSWORD_RULE_MESSAGE })

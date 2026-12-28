@@ -1,10 +1,8 @@
+import { MAX_BUFFER_MINUTES } from '@/common/validators/validators';
+import { ANY_CASE, contains } from '@/utils/search.util';
 import { TBPayment } from '@/entities/payment.entity';
 import { TBRefundRequest } from '@/entities/refund_request.entity';
-import {
-  Injectable,
-  BadRequestException,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import {
   Repository,
   LessThan,
@@ -32,6 +30,8 @@ import {
   ResolvedBookingWindow,
 } from '@/utils/date.util';
 import { FindOptionsWhere } from 'typeorm';
+import { isOwnerInactive } from '@/utils/owner.util';
+import { appError } from '@common/errors/app-error';
 
 @Injectable()
 export class BookingRepository {
@@ -285,20 +285,16 @@ export class BookingRepository {
       .execute();
 
     if (updateResult.affected !== dateStrings.length) {
-      throw new BadRequestException('Phòng đã hết trong khoảng thời gian này.');
+      throw appError('BOOKING_SOLD_OUT');
     }
   }
 
-  public async lockBooking(
-    id: number,
-    skipLocked: boolean,
-  ): Promise<TBBooking | null> {
-    const query = this.bookingRepository
+  public async lockBooking(id: number): Promise<TBBooking | null> {
+    return this.bookingRepository
       .createQueryBuilder('booking')
       .where('booking.id = :id', { id })
-      .setLock('pessimistic_write');
-    if (skipLocked) query.setOnLocked('skip_locked');
-    return query.getOne();
+      .setLock('pessimistic_write')
+      .getOne();
   }
 
   async findExpiredBookings(
@@ -334,10 +330,11 @@ export class BookingRepository {
     | 'isActive'
     | 'isLocked'
   > | null> {
-    return await this.locationRepository.findOne({
+    const location = await this.locationRepository.findOne({
       where: { id: locationId },
       select: {
         id: true,
+        ownerId: true,
         quantity: true,
         price: true,
         hourlyPrice: true,
@@ -348,6 +345,13 @@ export class BookingRepository {
         isLocked: true,
       },
     });
+    return location &&
+      !(await isOwnerInactive(
+        this.locationRepository.manager,
+        location.ownerId,
+      ))
+      ? location
+      : null;
   }
 
   async getAvailableRooms(
@@ -366,19 +370,37 @@ export class BookingRepository {
         select: { quantity: true, bufferMinutes: true },
       });
       if (!found) {
-        throw new NotFoundException('Location not exist');
+        throw appError('LOCATION_NOT_FOUND');
       }
       location = found;
     }
 
-    const maxQuantity = location.quantity ?? 0;
-    const bufferMinutes = Number(location.bufferMinutes ?? 0);
-
-    const dateStrings = getTouchedDateStrings(
-      window.startTime,
-      window.endTime,
-      bufferMinutes,
+    const [rooms] = await this.getAvailableRoomsForWindows(
+      locationId,
+      [window],
+      location,
+      manager,
     );
+    return rooms;
+  }
+
+  /** Rooms free in each window, in order, with one read for all of them. */
+  async getAvailableRoomsForWindows(
+    locationId: number,
+    windows: ResolvedBookingWindow[],
+    location: Pick<TBLocation, 'quantity' | 'bufferMinutes'>,
+    manager?: EntityManager,
+  ): Promise<number[]> {
+    const maxQuantity = location.quantity ?? 0;
+    const bufferMinutes = Math.min(
+      Number(location.bufferMinutes ?? 0),
+      MAX_BUFFER_MINUTES,
+    );
+
+    // Windows come in order, so the first and the last span them all.
+    const from = windows[0].startTime;
+    const to = windows[windows.length - 1].endTime;
+    const dateStrings = getTouchedDateStrings(from, to, bufferMinutes);
 
     const availRepo = manager
       ? manager.getRepository(TBLocationAvailability)
@@ -388,8 +410,8 @@ export class BookingRepository {
       await Promise.all([
         this.findOverlappingActiveBookings(
           locationId,
-          window.startTime,
-          window.endTime,
+          from,
+          to,
           bufferMinutes,
           manager,
         ),
@@ -405,16 +427,22 @@ export class BookingRepository {
           : Promise.resolve([]),
       ]);
 
-    return this.computeAvailableRoomsFromData({
-      maxQuantity,
-      requestStartTime: window.startTime,
-      requestEndTime: window.endTime,
-      bufferMinutes,
-      dateStrings,
-      overlappingBookings,
-      nightlyBookings,
-      availabilities,
-    });
+    return windows.map((window) =>
+      this.computeAvailableRoomsFromData({
+        maxQuantity,
+        requestStartTime: window.startTime,
+        requestEndTime: window.endTime,
+        bufferMinutes,
+        dateStrings: getTouchedDateStrings(
+          window.startTime,
+          window.endTime,
+          bufferMinutes,
+        ),
+        overlappingBookings,
+        nightlyBookings,
+        availabilities,
+      }),
+    );
   }
 
   async updateBooking(
@@ -444,7 +472,7 @@ export class BookingRepository {
   async findBooking(where: FindOptionsWhere<TBBooking>): Promise<TBBooking> {
     const booking = await this.bookingRepository.findOne({ where });
     if (!booking) {
-      throw new NotFoundException('Booking not found!');
+      throw appError('BOOKING_NOT_FOUND');
     }
     return booking;
   }
@@ -481,7 +509,15 @@ export class BookingRepository {
       .leftJoin(
         'tb_location_media',
         'media',
-        'media.locationId = location.id AND media.displayOrder = 1',
+        `media.id = (
+          SELECT thumbnail.id
+          FROM tb_location_media thumbnail
+          WHERE thumbnail.locationId = location.id
+            AND thumbnail.deletedAt IS NULL
+            AND thumbnail.type NOT IN ('video', 'VIDEO')
+          ORDER BY thumbnail.displayOrder ASC, thumbnail.id ASC
+          LIMIT 1
+        )`,
       );
   }
 
@@ -499,8 +535,8 @@ export class BookingRepository {
 
     if (queryDto.search) {
       query.andWhere(
-        '(location.name LIKE :search OR booking.bookingCode LIKE :search)',
-        { search: `%${queryDto.search}%` },
+        `(location.name LIKE :search ${ANY_CASE} OR booking.bookingCode LIKE :search ${ANY_CASE})`,
+        { search: contains(queryDto.search) },
       );
     }
 
@@ -543,6 +579,10 @@ export class BookingRepository {
         'booking.roomNumber as roomNumber',
         'booking.note as note',
         'booking.status as status',
+        'booking.cancelledBy as cancelledBy',
+        'booking.cancelReason as cancelReason',
+        'booking.noShowState as noShowState',
+        'booking.noShowAt as noShowAt',
         'booking.totalAmount as totalAmount',
         'booking.currency as currency',
         'booking.createdAt as createdAt',
@@ -580,9 +620,13 @@ export class BookingRepository {
         allCount: [...byStatus.values()].reduce((sum, value) => sum + value, 0),
         pendingCount:
           count(BookingStatus.CREATED) + count(BookingStatus.PENDING_PAYMENT),
+        createdCount: count(BookingStatus.CREATED),
+        awaitingPaymentCount: count(BookingStatus.PENDING_PAYMENT),
         confirmedCount: count(BookingStatus.CONFIRMED),
+        checkedInCount: count(BookingStatus.CHECKED_IN),
         completedCount: count(BookingStatus.COMPLETED),
         cancelledCount: count(BookingStatus.CANCELLED),
+        noShowCount: count(BookingStatus.NO_SHOW),
       },
     };
   }

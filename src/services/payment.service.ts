@@ -1,18 +1,21 @@
 import type { CreatePayosPaymentLinkResponse } from '@/dtos/payment/payos.dto';
-import {
-  Injectable,
-  InternalServerErrorException,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { EventEmitter2, OnEvent } from '@nestjs/event-emitter';
 import { EntityManager, DataSource, FindOptionsWhere } from 'typeorm';
-import { BookingStatus, PaymentStatus } from '@/assets/enum/payment.enum';
+import {
+  BookingStatus,
+  BookingType,
+  PaymentStatus,
+} from '@/assets/enum/payment.enum';
 import { PaymentRepository } from '@/repositories/payment.repository';
 import { PaymentPricingService } from '@/services/payment-pricing.service';
 import { TBPayment } from '@/entities/payment.entity';
 import { TBBooking } from '@/entities/booking.entity';
 import { TBRefundRequest } from '@/entities/refund_request.entity';
 import { MailService } from '@/services/mail.service';
+import { escapeHtml } from '@/services/transaction-email.service';
+import { formatVnTime } from '@/utils/date.util';
+import { appError } from '@common/errors/app-error';
 
 export const PAYOS_WEBHOOK_TEST_ORDER_CODE = 123;
 
@@ -53,7 +56,7 @@ export class PaymentService {
     const payment =
       await this.paymentRepository.findPaymentByBookingId(bookingId);
     if (!payment) {
-      throw new NotFoundException('Payment not found');
+      throw appError('PAYMENT_NOT_FOUND');
     }
     return payment;
   }
@@ -91,8 +94,8 @@ export class PaymentService {
   ): Promise<void> {
     try {
       await this.paymentRepository.updatePayment(where, status);
-    } catch {
-      throw new InternalServerErrorException('Error updating payment status');
+    } catch (error) {
+      throw appError('PAYMENT_UPDATE_FAILED', undefined, { cause: error });
     }
   }
 
@@ -151,7 +154,7 @@ export class PaymentService {
     );
 
     if (!location) {
-      throw new NotFoundException('Địa điểm không tồn tại');
+      throw appError('LOCATION_NOT_FOUND');
     }
 
     const calculatedTotal = this.pricingService.calculateLocationAmount(
@@ -209,7 +212,19 @@ export class PaymentService {
       const location = await this.paymentRepository.findLocationById(
         booking.locationId,
       );
-      const locationName = location ? location.name : 'Unknown Location';
+      const locationName = escapeHtml(location?.name ?? 'Unknown Location');
+
+      const deposit = await this.getBookingDeposit(booking);
+      const vnd = (amount: number) => amount.toLocaleString('vi-VN') + ' VND';
+
+      const [arrival, departure] =
+        booking.bookingType === BookingType.HOURLY &&
+        booking.startTime &&
+        booking.endTime
+          ? [booking.startTime, booking.endTime].map(formatVnTime)
+          : [booking.startDate, booking.endDate].map((date) =>
+              new Date(date).toLocaleDateString('vi-VN'),
+            );
 
       const htmlContent = `
         <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 20px; border: 1px solid #ddd; border-radius: 10px;">
@@ -220,9 +235,11 @@ export class PaymentService {
             <li style="margin-bottom: 10px;"><b>Mã đặt phòng:</b> <span style="color: #1a73e8;">${booking.bookingCode}</span></li>
             <li style="margin-bottom: 10px;"><b>Địa điểm:</b> ${locationName}</li>
             <li style="margin-bottom: 10px;"><b>Số lượng phòng:</b> ${booking.roomNumber}</li>
-            <li style="margin-bottom: 10px;"><b>Ngày nhận phòng:</b> ${new Date(booking.startDate).toLocaleDateString('vi-VN')}</li>
-            <li style="margin-bottom: 10px;"><b>Ngày trả phòng:</b> ${new Date(booking.endDate).toLocaleDateString('vi-VN')}</li>
-            <li style="margin-bottom: 10px;"><b>Tổng thanh toán:</b> ${booking.totalAmount.toLocaleString('vi-VN')} VND</li>
+            <li style="margin-bottom: 10px;"><b>Thời gian nhận phòng:</b> ${arrival}</li>
+            <li style="margin-bottom: 10px;"><b>Thời gian trả phòng:</b> ${departure}</li>
+            <li style="margin-bottom: 10px;"><b>Tổng tiền phòng:</b> ${vnd(booking.totalAmount)}</li>
+            <li style="margin-bottom: 10px;"><b>Đã thanh toán (tiền cọc):</b> ${vnd(deposit)}</li>
+            <li style="margin-bottom: 10px;"><b>Còn lại trả tại cơ sở:</b> ${vnd(Math.max(0, booking.totalAmount - deposit))}</li>
           </ul>
           <p>Nếu bạn có bất kỳ câu hỏi nào, vui lòng liên hệ với bộ phận hỗ trợ của chúng tôi.</p>
           <p style="color: #5f6368; font-size: 13px; text-align: center; margin-top: 30px;">Cảm ơn bạn đã sử dụng dịch vụ!</p>
@@ -231,7 +248,7 @@ export class PaymentService {
 
       await this.mailService.sendMail(
         userEmail,
-        '[Ownerings] Xác nhận đặt phòng thành công',
+        '[StayHub] Xác nhận đặt phòng thành công',
         htmlContent,
       );
     } catch {
@@ -263,8 +280,8 @@ export class PaymentService {
       return await this.paymentRepository.createAndSaveRefundRequest(
         refundRequest,
       );
-    } catch {
-      throw new InternalServerErrorException('Lỗi khi tạo yêu cầu hoàn tiền');
+    } catch (error) {
+      throw appError('REFUND_CREATE_FAILED', undefined, { cause: error });
     }
   }
 }

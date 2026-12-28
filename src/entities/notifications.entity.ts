@@ -1,4 +1,5 @@
 import { NotificationType } from '@/assets/enum/notification.enum';
+import type { TokenAudience } from '@/common/decorators/audience.decorator';
 import { Column, Entity, Index } from 'typeorm';
 import { BaseEntity } from './base.entity';
 
@@ -29,4 +30,15 @@ export class TBNotification extends BaseEntity {
 
   @Column({ type: 'varchar', length: 128, nullable: true })
   eventKey: string | null;
+
+  /** Only on rows of the guest who made the booking. */
+  @Column({ type: 'varchar', length: 32, nullable: true })
+  bookingCode: string | null;
+
+  @Column({ type: 'int', nullable: true })
+  locationId: number | null;
+
+  /** Who may see it: the app and web, or the CMS. Both when null. */
+  @Column({ type: 'varchar', length: 8, nullable: true })
+  audience: TokenAudience | null;
 }

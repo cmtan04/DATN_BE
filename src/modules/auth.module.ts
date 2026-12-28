@@ -9,11 +9,13 @@ import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { JwtStrategy } from '@/common/jwt/jwt.strategy';
 import { StreamAuthService } from '@/common/jwt/stream-auth.service';
+import { AccountUnlockModule } from './account-unlock.module';
 import { OtpModule } from './OTP.module';
 import { TBTokenBlacklist } from '@/entities/token_blacklist.entity';
 
 @Module({
   imports: [
+    AccountUnlockModule,
     NotificationDataModule,
     ConfigModule,
     PassportModule,

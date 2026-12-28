@@ -153,7 +153,7 @@ The system enforces a strict **Role-Based Access Control (RBAC)** model with thr
    - Amenities catalog (WiFi, pool, BBQ, kitchen, parking, air conditioning).
    - High-performance availability calendar checks.
 3. **Booking Engine**:
-   - Multi-step booking lifecycle: `PENDING` ➔ `CONFIRMED` ➔ `CHECKED_IN` ➔ `COMPLETED` / `CANCELLED`.
+   - Multi-step booking lifecycle: `PENDING` ➔ `CONFIRMED` ➔ `CHECKED_IN` ➔ `COMPLETED` / `CANCELLED` / `NO_SHOW`. Bookings nobody closed are closed 24 hours after check-out time.
    - Atomic database locks during reservation creation to eliminate race conditions and overbooking.
 4. **Payment & Webhooks**:
    - Integration with **payOS** generating instant VietQR codes and payment URLs.
@@ -292,6 +292,10 @@ JWT_REFRESH_SECRET=your_super_secret_refresh_key_min_32_characters
 PAYOS_CLIENT_ID=your_payos_client_id
 PAYOS_API_KEY=your_payos_api_key
 PAYOS_CHECKSUM_KEY=your_payos_checksum_key
+# Optional: payout channel for automatic refunds and owner payouts
+PAYOS_PAYOUT_CLIENT_ID=
+PAYOS_PAYOUT_API_KEY=
+PAYOS_PAYOUT_CHECKSUM_KEY=
 PAYMENT_TOKEN_SECRET=your_payment_token_secret
 WEB_URL=http://localhost:3000
 
@@ -324,6 +328,7 @@ SUPPORT_ZALO=
 | `PAYOS_CLIENT_ID` | String | Yes | Client identifier provided by the payOS developer portal. |
 | `PAYOS_API_KEY` | String | Yes | Secret API Key for authenticating payOS checkout calls. |
 | `PAYOS_CHECKSUM_KEY` | String | Yes | Key used to verify payOS webhook signature integrity. |
+| `PAYOS_PAYOUT_CLIENT_ID`, `PAYOS_PAYOUT_API_KEY`, `PAYOS_PAYOUT_CHECKSUM_KEY` | String | No | Keys of the separate payOS **payout** channel. All three are needed for automatic transfers; without them only manual transfers work. These move real money: follow `specs/012-auto-refund-payout/quickstart.md` before setting them, and declare the server IP on the channel. |
 | `WEB_URL` | String | Yes | Frontend base URL for redirecting users after payment checkout. |
 | `CLOUDINARY_CLOUD_NAME`| String | Yes | Cloudinary account identifier for media asset uploads. |
 | `CLOUDINARY_API_KEY` | String | Yes | Cloudinary API Key. |
@@ -346,7 +351,15 @@ npm run seed:run
 ```
 
 > [!TIP]
-> If you ever need to reset seed data, run `npm run seed:undo`.
+> If you ever need to reset seed data, run `npm run seed:undo`. It empties the user and location tables.
+>
+> For charts with data, add demo bookings around today. Run it again to refresh them, or with `--undo` to remove only them:
+> `npx ts-node -r tsconfig-paths/register src/seed/demo.ts [--undo]`
+>
+> To try notifications, replace **all** of them with a fresh set that opens real bookings, for every account you can sign in with. `--undo` removes the set; the old ones do not come back:
+> `npx ts-node -r tsconfig-paths/register src/seed/notifications.ts [--undo]`
+>
+> All seed commands refuse to run unless `DB_HOST` is this machine. Set `SEED_ALLOW_REMOTE=true` to override.
 
 ---
 

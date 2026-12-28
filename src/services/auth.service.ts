@@ -1,12 +1,4 @@
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-  HttpException,
-  Injectable,
-  Logger,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { SignInRequestDto, SignInResponseDto } from '@/dtos/auth/signIn.dto';
 import { SignUpRequestDto, SignUpResponseDto } from '@/dtos/auth/signUp.dto';
 import { ChangePasswordDto } from '@/dtos/auth/changePassword.dto';
@@ -20,7 +12,7 @@ import { OwnerApplicationRepository } from '@/repositories/owner-application.rep
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcrypt';
 import { JwtPayload } from '@/dtos/jwt.dto';
-import { JwtService } from '@nestjs/jwt';
+import { JsonWebTokenError, JwtService } from '@nestjs/jwt';
 import {
   OtpPurpose,
   OwnerRequestStatus,
@@ -40,7 +32,13 @@ import { Transactional } from 'typeorm-transactional';
 import { randomUUID } from 'crypto';
 import { TokenAudience } from '@/common/decorators/audience.decorator';
 
+import { RequestAccountUnlockDto } from '@/dtos/account-unlock.dto';
+import { UnlockRequestDto } from '@/dtos/location-unlock.dto';
+import { AccountUnlockService } from '@/services/account-unlock.service';
 import { NotificationWriter } from '@/services/notification-writer.service';
+import { NotificationRepository } from '@/repositories/notification.repository';
+import { appError } from '@common/errors/app-error';
+import { logSafe } from '@common/errors/log-safe';
 
 const DEFAULT_USER_ROLE = UserRole.USER;
 const ROUNDS = 10;
@@ -59,26 +57,39 @@ export class AuthService {
     @InjectRepository(TBTokenBlacklist)
     private readonly blacklistRepository: Repository<TBTokenBlacklist>,
     private readonly notificationWriter: NotificationWriter,
+    private readonly notificationRepository: NotificationRepository,
+    private readonly accountUnlocks: AccountUnlockService,
   ) {}
 
   public async signUp(payload: SignUpRequestDto): Promise<SignUpResponseDto> {
     const existing = await this.authRepository.findByEmail(payload.email);
     if (existing && existing.isEmailVerified) {
-      throw new ConflictException('Email already exists');
+      throw appError('AUTH_EMAIL_TAKEN');
     }
 
     const hashedPassword = await this.hashPassword(payload.password);
 
     if (existing && !existing.isEmailVerified) {
-      await this.authRepository.updateUnverifiedUser(
+      // The code confirms whichever password is stored when it is typed in, so
+      // a stranger must not replace the password while a code is on its way.
+      if (
+        !(await this.verifyPassword(payload.password, existing.password)) &&
+        (await this.otpService.hasLiveCode(payload.email, OtpPurpose.REG))
+      ) {
+        throw appError('AUTH_SIGN_UP_PENDING');
+      }
+      // First, so a refused code leaves the password alone too.
+      await this.otpService.sendOtp(payload.email, OtpPurpose.REG);
+      const updated = await this.authRepository.updateUnverifiedUser(
         existing.id,
         existing.userProfileId,
-        hashedPassword,
+        { password: hashedPassword },
         {
           fullName: payload.fullName,
           phoneNumber: payload.phoneNumber,
         },
       );
+      if (!updated) throw appError('AUTH_EMAIL_TAKEN');
     } else {
       await this.authRepository.createUser(
         {
@@ -93,9 +104,8 @@ export class AuthService {
           phoneNumber: payload.phoneNumber,
         },
       );
+      await this.otpService.sendOtp(payload.email, OtpPurpose.REG);
     }
-
-    await this.otpService.sendOtp(payload.email, OtpPurpose.REG);
 
     return {
       message:
@@ -117,8 +127,14 @@ export class AuthService {
     payload: OwnerRegisterDto,
   ): Promise<OwnerRegisterResponseDto> {
     const existing = await this.authRepository.findByEmail(payload.email);
-    if (existing) {
-      throw new ConflictException('Email already exists');
+    // An unfinished sign-up may go on here: the mailed code proves the email.
+    if (
+      existing &&
+      (existing.isEmailVerified ||
+        existing.status !== Number(UserStatus.ACTIVE) ||
+        existing.userRole !== Number(UserRole.USER))
+    ) {
+      throw appError('AUTH_EMAIL_TAKEN');
     }
 
     // Outside the transaction: a rollback would give a wrong guess its attempt back.
@@ -129,7 +145,10 @@ export class AuthService {
       otp: payload.otp,
     });
 
-    const { user, application } = await this.persistOwnerRegistration(payload);
+    const { user, application } = await this.persistOwnerRegistration(
+      payload,
+      existing,
+    );
 
     this.eventEmitter.emit('owner-application.submitted', {
       userId: user.id,
@@ -147,22 +166,40 @@ export class AuthService {
   @Transactional()
   private async persistOwnerRegistration(
     payload: OwnerRegisterDto,
+    unverified: TBUserDefault | null,
   ): Promise<{ user: TBUserDefault; application: TBOwnerApplication }> {
-    const user = await this.authRepository.createUser(
-      {
-        email: payload.email,
-        password: await this.hashPassword(payload.password),
-        userRole: UserRole.USER,
-        status: UserStatus.ACTIVE,
-        isEmailVerified: true,
-        isApplyingForOwner: true,
-        ownerRequestStatus: OwnerRequestStatus.PENDING,
-      },
-      {
-        fullName: payload.fullName,
-        phoneNumber: payload.phoneNumber,
-      },
-    );
+    const userData = {
+      password: await this.hashPassword(payload.password),
+      isEmailVerified: true,
+      isApplyingForOwner: true,
+      ownerRequestStatus: OwnerRequestStatus.PENDING,
+    };
+    const profileData = {
+      fullName: payload.fullName,
+      phoneNumber: payload.phoneNumber,
+    };
+    if (
+      unverified &&
+      !(await this.authRepository.updateUnverifiedUser(
+        unverified.id,
+        unverified.userProfileId,
+        userData,
+        profileData,
+      ))
+    ) {
+      throw appError('AUTH_EMAIL_TAKEN');
+    }
+    const user =
+      unverified ??
+      (await this.authRepository.createUser(
+        {
+          ...userData,
+          email: payload.email,
+          userRole: UserRole.USER,
+          status: UserStatus.ACTIVE,
+        },
+        profileData,
+      ));
 
     const application = await this.ownerApplicationRepository.createAndSave({
       userId: user.id,
@@ -176,23 +213,46 @@ export class AuthService {
     return { user, application };
   }
 
-  public async signIn(payload: SignInRequestDto): Promise<SignInResponseDto> {
-    const user = await this.authRepository.findByEmail(payload.email);
-    if (
-      !user ||
-      !(await this.verifyPassword(payload.password, user.password))
-    ) {
-      throw new UnauthorizedException('Invalid email or password');
+  private async checkCredentials({
+    email,
+    password,
+  }: Pick<SignInRequestDto, 'email' | 'password'>): Promise<TBUserDefault> {
+    const user = await this.authRepository.findByEmail(email);
+    if (!user || !(await this.verifyPassword(password, user.password))) {
+      throw appError('AUTH_INVALID_CREDENTIALS');
     }
+    return user;
+  }
+
+  public async requestUnlock(
+    payload: RequestAccountUnlockDto,
+  ): Promise<UnlockRequestDto> {
+    const user = await this.checkCredentials(payload);
+    // Anyone may sign up again with an unverified email and set its password.
+    if (user.status === Number(UserStatus.BLOCKED) && !user.isEmailVerified) {
+      throw appError('AUTH_EMAIL_NOT_VERIFIED');
+    }
+    return await this.accountUnlocks.ask(user.id, payload.message);
+  }
+
+  public async signIn(payload: SignInRequestDto): Promise<SignInResponseDto> {
+    const user = await this.checkCredentials(payload);
 
     if (user.status === Number(UserStatus.BLOCKED)) {
-      throw new UnauthorizedException('User account is blocked');
+      throw appError(
+        'AUTH_ACCOUNT_BLOCKED',
+        undefined,
+        // An unverified email does not prove whose password this is.
+        user.isEmailVerified
+          ? { extra: { lock: await this.accountUnlocks.describeLock(user) } }
+          : {},
+      );
     }
     if (user.status !== Number(UserStatus.ACTIVE)) {
-      throw new UnauthorizedException('User account is inactive');
+      throw appError('AUTH_ACCOUNT_INACTIVE');
     }
     if (!user.isEmailVerified) {
-      throw new UnauthorizedException('Email is not verified');
+      throw appError('AUTH_EMAIL_NOT_VERIFIED');
     }
 
     const audience: TokenAudience = payload.audience ?? 'client';
@@ -228,8 +288,9 @@ export class AuthService {
         accessToken,
         refreshToken,
       };
-    } catch {
-      throw new UnauthorizedException('Failed to generate access token');
+    } catch (error) {
+      this.logger.error(logSafe(error));
+      throw appError('AUTH_SIGN_IN_FAILED');
     }
   }
 
@@ -238,15 +299,11 @@ export class AuthService {
     audience: TokenAudience,
   ): void {
     if (audience === 'client' && role === UserRole.ADMIN) {
-      throw new ForbiddenException(
-        'Admin accounts cannot sign in to client applications',
-      );
+      throw appError('AUTH_ADMIN_CMS_ONLY');
     }
 
     if (audience === 'cms' && role === UserRole.USER) {
-      throw new ForbiddenException(
-        'Customer accounts are not authorized to access CMS',
-      );
+      throw appError('AUTH_CUSTOMER_NOT_IN_CMS');
     }
   }
 
@@ -271,22 +328,22 @@ export class AuthService {
       );
 
       if (decoded.type !== 'refresh') {
-        throw new UnauthorizedException('Invalid refresh token');
+        throw appError('AUTH_SESSION_EXPIRED');
       }
 
       if (decoded.jti && (await this.isTokenBlacklisted(decoded.jti))) {
-        throw new UnauthorizedException('Refresh token has been revoked');
+        throw appError('AUTH_SESSION_EXPIRED');
       }
 
       const user = await this.authRepository.findById(Number(decoded.sub));
       if (!user || user.status !== Number(UserStatus.ACTIVE)) {
-        throw new UnauthorizedException('User account is not active');
+        throw appError('AUTH_ACCOUNT_INACTIVE');
       }
       if (!user.isEmailVerified) {
-        throw new UnauthorizedException('Email is not verified');
+        throw appError('AUTH_EMAIL_NOT_VERIFIED');
       }
       if ((decoded.tokenVersion ?? 0) !== (user.tokenVersion ?? 0)) {
-        throw new UnauthorizedException('Refresh token has been revoked');
+        throw appError('AUTH_SESSION_EXPIRED');
       }
 
       const audience: TokenAudience = decoded.aud ?? 'client';
@@ -315,7 +372,10 @@ export class AuthService {
       if (error instanceof HttpException) {
         throw error;
       }
-      throw new UnauthorizedException('Invalid or expired refresh token');
+      // An old or wrong token is normal; anything else is our own fault.
+      if (!(error instanceof JsonWebTokenError))
+        this.logger.error(logSafe(error));
+      throw appError('AUTH_SESSION_EXPIRED');
     }
   }
 
@@ -323,7 +383,7 @@ export class AuthService {
     const { resetToken, password } = resetPasswordDto;
 
     if (!resetToken?.trim() || !password?.trim()) {
-      throw new BadRequestException('Reset token and password are required');
+      throw appError('AUTH_RESET_DATA_REQUIRED');
     }
 
     const email = await this.otpService.getEmailFromToken(
@@ -333,12 +393,10 @@ export class AuthService {
 
     const user = await this.authRepository.findByEmail(email);
     if (!user) {
-      throw new BadRequestException(
-        'Không tìm thấy tài khoản liên kết với token này.',
-      );
+      throw appError('AUTH_RESET_ACCOUNT_NOT_FOUND');
     }
 
-    await this.updatePasswordAndRevoke(user.id, password);
+    await this.updatePasswordAndRevoke(user.id, password, true);
 
     await this.otpService.deleteOldOtps(email, OtpPurpose.RESET);
 
@@ -355,13 +413,13 @@ export class AuthService {
     const { currentPassword, newPassword, confirmPassword } = changePasswordDto;
 
     if (confirmPassword !== undefined && confirmPassword !== newPassword) {
-      throw new BadRequestException('Confirm password does not match');
+      throw appError('AUTH_PASSWORD_CONFIRM_MISMATCH');
     }
 
     const storedPassword =
       await this.authRepository.findCurrentPassword(userId);
     if (!storedPassword) {
-      throw new BadRequestException('User not found');
+      throw appError('AUTH_ACCOUNT_NOT_FOUND');
     }
 
     const isCurrentPasswordValid = await this.verifyPassword(
@@ -369,7 +427,7 @@ export class AuthService {
       storedPassword,
     );
     if (!isCurrentPasswordValid) {
-      throw new BadRequestException('Current password is incorrect');
+      throw appError('AUTH_CURRENT_PASSWORD_WRONG');
     }
 
     await this.updatePasswordAndRevoke(userId, newPassword);
@@ -383,10 +441,12 @@ export class AuthService {
   private async updatePasswordAndRevoke(
     userId: number,
     password: string,
+    emailProven = false,
   ): Promise<void> {
     await this.authRepository.changePassword(
       userId,
       await this.hashPassword(password),
+      emailProven,
     );
     this.eventEmitter.emit('session.revoked', { userId });
   }
@@ -430,7 +490,9 @@ export class AuthService {
   public async logout(
     accessToken?: string,
     refreshToken?: string,
+    deviceToken?: string,
   ): Promise<void> {
+    let userId: number | undefined;
     if (accessToken?.trim()) {
       const accessSecret =
         this.configService.get<string>('JWT_ACCESS_SECRET') ?? '';
@@ -438,6 +500,7 @@ export class AuthService {
         accessToken.trim(),
         accessSecret,
       );
+      userId = accessPayload?.sub;
       if (accessPayload?.jti) {
         await this.insertBlacklistIdempotent(
           accessPayload.jti,
@@ -458,6 +521,7 @@ export class AuthService {
         refreshToken.trim(),
         refreshSecret,
       );
+      userId ??= refreshPayload?.sub;
       if (refreshPayload?.jti) {
         await this.insertBlacklistIdempotent(
           refreshPayload.jti,
@@ -468,6 +532,13 @@ export class AuthService {
           userId: refreshPayload.sub ?? 0,
         });
       }
+    }
+
+    if (deviceToken?.trim() && userId) {
+      await this.notificationRepository.removeDeviceToken(
+        userId,
+        deviceToken.trim(),
+      );
     }
   }
 

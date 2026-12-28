@@ -1,16 +1,21 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  Equals,
   IsBoolean,
+  IsEnum,
   IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
-import { Trim } from '@/common/validators/validators';
+import { RefundStatus } from '@/assets/enum/payment.enum';
+import { OptionalNotNull, Trim } from '@/common/validators/validators';
 
 export class AdminUpdateLocationStatusDto {
   @ApiProperty()
@@ -23,6 +28,15 @@ export class AdminUpdateLocationStatusDto {
   @IsString()
   @MaxLength(500)
   lockReason?: string;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'When locking: cancel upcoming bookings and refund them in full',
+  })
+  @IsOptional()
+  @IsBoolean()
+  cancelBookings?: boolean;
 }
 
 export class AdminLocationTypeDto {
@@ -37,7 +51,7 @@ export class AdminLocationTypeDto {
   @Trim()
   @IsString()
   @IsNotEmpty()
-  @MaxLength(50)
+  @MaxLength(15)
   code: string;
 
   @ApiProperty()
@@ -55,7 +69,7 @@ export class AdminLocationTypeDto {
 
 export class AdminUpdateLocationTypeDto {
   @ApiPropertyOptional()
-  @IsOptional()
+  @OptionalNotNull()
   @Trim()
   @IsString()
   @IsNotEmpty()
@@ -63,15 +77,15 @@ export class AdminUpdateLocationTypeDto {
   name?: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
+  @OptionalNotNull()
   @Trim()
   @IsString()
   @IsNotEmpty()
-  @MaxLength(50)
+  @MaxLength(15)
   code?: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
+  @OptionalNotNull()
   @Trim()
   @IsString()
   @IsNotEmpty()
@@ -79,9 +93,16 @@ export class AdminUpdateLocationTypeDto {
   typeUnit?: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
+  @OptionalNotNull()
   @IsBoolean()
   canHaveMultiRoom?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'false: no longer offered to other locations',
+  })
+  @OptionalNotNull()
+  @IsBoolean()
+  isActive?: boolean;
 }
 
 export class AdminReviewReportsQueryDto {
@@ -97,6 +118,7 @@ export class AdminReviewReportsQueryDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(100)
   limit?: number = 10;
 
   @ApiPropertyOptional({ enum: ['PENDING', 'RESOLVED', 'DISMISSED'] })
@@ -136,14 +158,54 @@ export class AdminRefundsQueryDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(100)
   limit?: number = 10;
 
+  @ApiPropertyOptional({ enum: RefundStatus })
+  @IsOptional()
+  @IsEnum(RefundStatus)
+  status?: RefundStatus;
+
   @ApiPropertyOptional({
-    enum: ['PENDING', 'COMPLETED', 'REJECTED', 'CANCELLED'],
+    description:
+      'Booking code, guest name or email, location, bank or account number',
   })
   @IsOptional()
-  @IsIn(['PENDING', 'COMPLETED', 'REJECTED', 'CANCELLED'])
-  status?: 'PENDING' | 'COMPLETED' | 'REJECTED' | 'CANCELLED';
+  @Trim()
+  @IsString()
+  search?: string;
+
+  @ApiPropertyOptional({
+    enum: ['date', 'amount'],
+    default: 'date',
+    description: 'amount is the refund amount',
+  })
+  @IsOptional()
+  @IsIn(['date', 'amount'])
+  sortBy?: 'date' | 'amount';
+
+  @ApiPropertyOptional({ enum: ['ASC', 'DESC'], default: 'DESC' })
+  @IsOptional()
+  @IsIn(['ASC', 'DESC'])
+  sortOrder?: 'ASC' | 'DESC';
+}
+
+export class RequestBankUpdateDto {
+  @ApiProperty({ description: 'Shown to the guest' })
+  @Trim()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(500)
+  reason: string;
+}
+
+export class ReleaseManualRefundDto {
+  @ApiProperty({
+    enum: [true],
+    description: 'Explicit statement that no money was sent',
+  })
+  @Equals(true, { message: 'Vui lòng xác nhận tiền chưa được chuyển' })
+  notTransferred: true;
 }
 
 export class AdminUpdateRefundDto {
@@ -151,27 +213,18 @@ export class AdminUpdateRefundDto {
   @IsIn(['COMPLETED', 'REJECTED'])
   status: 'COMPLETED' | 'REJECTED';
 
+  @ApiPropertyOptional({ description: 'Required when status is COMPLETED' })
+  @ValidateIf(({ status }: AdminUpdateRefundDto) => status === 'COMPLETED')
+  @Trim()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  transferReference?: string;
+
   @ApiPropertyOptional()
   @IsOptional()
   @Trim()
   @IsString()
   @MaxLength(500)
   adminNote?: string;
-}
-
-export class AdminUpdateServiceDto {
-  @ApiPropertyOptional()
-  @IsOptional()
-  @Trim()
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(100)
-  name?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional()
-  @Trim()
-  @IsString()
-  @MaxLength(255)
-  description?: string;
 }

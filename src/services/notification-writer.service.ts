@@ -5,6 +5,7 @@ import { runOnTransactionCommit } from 'typeorm-transactional';
 import { NotificationType } from '@/assets/enum/notification.enum';
 import { UserRole, UserStatus } from '@/assets/enum/user.enum';
 import { NotificationResponseDto } from '@/dtos/notification.dto';
+import { TBBooking } from '@/entities/booking.entity';
 import { TBLocation } from '@/entities/location/location.entity';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
 import {
@@ -80,6 +81,7 @@ export class NotificationWriter {
       recipients.map((userId) => ({
         userId,
         type: NotificationType.OWNER_APPLICATION_SUBMITTED,
+        audience: 'cms',
         eventKey: 'owner-application:' + applicationId + ':submitted',
         title: 'Yêu cầu đăng ký Chủ cơ sở mới',
         message: 'Một hồ sơ đăng ký làm Chủ cơ sở đang chờ duyệt.',
@@ -92,7 +94,7 @@ export class NotificationWriter {
       | NotificationType.BOOKING_CREATED
       | NotificationType.BOOKING_CANCELLED
       | NotificationType.HOLD_EXPIRED,
-    booking: { id: number; userId: number; locationId: number },
+    booking: Pick<TBBooking, 'id' | 'userId' | 'locationId' | 'bookingCode'>,
     manager: EntityManager = this.dataSource.manager,
     refundRequested = false,
   ): Promise<CreateNotificationData[]> {
@@ -117,7 +119,17 @@ export class NotificationWriter {
     };
     const [transition, title, message] = labels[type];
     const eventKey = 'booking:' + booking.id + ':' + transition;
-    const items = [{ userId: booking.userId, type, eventKey, title, message }];
+    const items: CreateNotificationData[] = [
+      {
+        userId: booking.userId,
+        type,
+        eventKey,
+        title,
+        message,
+        bookingCode: booking.bookingCode,
+        audience: 'client',
+      },
+    ];
     const location = await manager.findOne(TBLocation, {
       select: { ownerId: true },
       where: { id: booking.locationId },
@@ -129,6 +141,7 @@ export class NotificationWriter {
         eventKey,
         title: 'Lịch cơ sở đã thay đổi',
         message: 'Có thay đổi trong lịch đặt phòng của cơ sở.',
+        audience: 'cms',
       });
     }
     return items;

@@ -92,4 +92,15 @@ export class TBLocation extends BaseEntity {
 
   @Column({ type: 'boolean', nullable: false, default: false })
   isLocked: boolean;
+
+  @Column({
+    type: 'varchar',
+    length: 500,
+    nullable: true,
+    comment: 'Ly do cua lan khoa hien tai',
+  })
+  lockReason?: string | null;
+
+  @Column({ type: 'timestamp', precision: 6, nullable: true })
+  lockedAt?: Date | null;
 }

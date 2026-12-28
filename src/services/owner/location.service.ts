@@ -1,8 +1,9 @@
 import { Injectable } from '@nestjs/common';
+import { ManagedLocationDetailDto } from '@/dtos/location-unlock.dto';
 import { LocationRepository } from '@/repositories/location.repository';
 import {
   GetLocationsResponseDto,
-  GetLocationsQueryDto,
+  ManagedLocationsQueryDto,
 } from '@/dtos/location/getLocations.dto';
 import {
   CreateLocationRequestDto,
@@ -11,6 +12,7 @@ import {
 import { UpdateLocationRequestDto } from '@/dtos/location/updateLocation.dto';
 import { TBLocation } from '@/entities/location/location.entity';
 import { IsolationLevel, Transactional } from 'typeorm-transactional';
+import { appError } from '@common/errors/app-error';
 
 @Injectable()
 export class LocationService {
@@ -18,13 +20,25 @@ export class LocationService {
 
   public async getOwnerLocations(
     ownerId: number,
-    filter: GetLocationsQueryDto,
+    filter: ManagedLocationsQueryDto,
   ): Promise<GetLocationsResponseDto> {
     return await this.locationRepository.getLocations(
       filter,
       undefined,
       ownerId,
     );
+  }
+
+  public async getLocation(
+    ownerId: number,
+    id: number,
+  ): Promise<ManagedLocationDetailDto> {
+    const owner = await this.locationRepository.findOwnerIdByLocationId(id);
+    if (owner !== null && owner !== ownerId)
+      throw appError('LOCATION_NOT_YOURS');
+    const location = await this.locationRepository.getManagedLocationDetail(id);
+    if (!location) throw appError('LOCATION_NOT_FOUND');
+    return location;
   }
 
   @Transactional()

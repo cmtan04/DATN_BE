@@ -65,6 +65,8 @@ Giữ mọi trường cũ. Thêm:
 `items[].totalRevenue` theo cùng công thức; `items[].bookingCount` là số đơn hoàn tất trong kỳ. Ở báo cáo, `totalBookings` là tổng `items[].bookingCount`; ở dashboard, nó là số đơn tạo trong kỳ.
 
 ### `GET /admin/dashboard`, `GET /admin/reports/overview`
+Bộ lọc theo loại hình, tỉnh và số tài khoản mới: xem [admin-report-filters-api.md](../../017-admin-report-filters/contracts/admin-report-filters-api.md).
+
 Quy tắc ngày như trên. `totalRevenue` = cọc đã nhận − đã hoàn − phần chia cho Chủ cơ sở. `pendingQueues` thêm `ownerPayouts`. Trong báo cáo, `items[]` theo địa điểm dùng cùng công thức; `bookingCount` là số đơn nhận cọc trong kỳ và `totalBookings` là tổng của chúng.
 
 ### `GET /owner/reports/export`, `GET /admin/reports/export`

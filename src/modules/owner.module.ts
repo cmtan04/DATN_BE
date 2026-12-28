@@ -14,11 +14,13 @@ import { TBPayment } from '@/entities/payment.entity';
 import { TBRefundRequest } from '@/entities/refund_request.entity';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
 import { TBOwnerApplication } from '@/entities/user/owner_application.entity';
+import { BookingProcessModule } from './bookingProcess.module';
 import { LocationModule } from './location.module';
 import { NotificationDataModule } from './notification-data.module';
 
 @Module({
   imports: [
+    BookingProcessModule,
     LocationModule,
     NotificationDataModule,
     TypeOrmModule.forFeature([

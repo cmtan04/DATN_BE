@@ -42,7 +42,6 @@ interface SeedLocationData {
   area: number;
   maxGuestCount: number;
   quantity: number;
-  averageRating: number;
   isActive: boolean;
   ownerEmail: string;
   typeCode: string;
@@ -169,7 +168,6 @@ export class LocationSeeder {
           area: data.area,
           maxGuestCount: data.maxGuestCount,
           quantity: data.quantity,
-          averageRating: data.averageRating,
           isActive: data.isActive,
           ownerId,
           locationAddressId: addr.id,

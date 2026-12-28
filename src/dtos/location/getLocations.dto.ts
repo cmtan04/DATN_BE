@@ -62,8 +62,12 @@ export class GetLocationsQueryDto {
   @Min(1)
   page: number;
 
-  @ApiPropertyOptional({ description: 'Number of items per page', default: 10 })
-  @Type(() => Number)
+  // Cut to 100 instead of refused: the web map asks for every match at once.
+  @ApiPropertyOptional({
+    description: 'Number of items per page, at most 100',
+    default: 10,
+  })
+  @Transform(({ value }: { value: unknown }) => Math.min(Number(value), 100))
   @IsInt()
   @Min(1)
   limit: number;
@@ -242,15 +246,25 @@ export class GetLocationAddressResponseDto {
   lng: number;
 }
 
+export type LocationStatus = 'active' | 'hidden' | 'locked';
+
+/** For the owner and the admin only: guests never see closed locations. */
+export class ManagedLocationsQueryDto extends GetLocationsQueryDto {
+  @ApiPropertyOptional({
+    enum: ['active', 'hidden', 'locked'],
+    description: 'locked wins over hidden',
+  })
+  @IsOptional()
+  @IsIn(['active', 'hidden', 'locked'])
+  status?: LocationStatus;
+}
+
 export class GetLocationOwnerResponseDto {
   @ApiProperty()
   id: number;
 
   @ApiProperty({ type: String, nullable: true })
   fullName: string | null;
-
-  @ApiProperty({ type: String, nullable: true })
-  phoneNumber: string | null;
 
   @ApiProperty({ type: String, nullable: true })
   avatarUrl: string | null;
@@ -288,6 +302,11 @@ export class GetLocationTypeResponseDto {
 
   @ApiPropertyOptional()
   canHaveMultiRoom?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'false: no longer offered to other locations',
+  })
+  isActive?: boolean;
 }
 
 export class GetLocationMediaResponseDto {
@@ -305,6 +324,9 @@ export class GetLocationMediaResponseDto {
 }
 
 export class LocationDto {
+  @ApiPropertyOptional()
+  createdAt?: Date;
+
   @ApiProperty()
   id: number;
 
@@ -328,6 +350,9 @@ export class LocationDto {
 
   @ApiProperty()
   averageRating: number;
+
+  @ApiProperty({ description: 'Reviews a guest can read' })
+  reviewCount: number;
 
   @ApiPropertyOptional()
   quantity?: number;
@@ -402,6 +427,9 @@ export class GetLocationDetailResponseDto {
 
   @ApiProperty()
   averageRating: number;
+
+  @ApiProperty({ description: 'Reviews a guest can read' })
+  reviewCount: number;
 
   @ApiProperty()
   isFavourite: boolean;

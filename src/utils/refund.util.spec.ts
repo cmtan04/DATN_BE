@@ -1,4 +1,9 @@
-import { calculateRefundPercentage, splitCancellationFee } from './refund.util';
+import { BookingType } from '@/assets/enum/payment.enum';
+import {
+  calculateRefundPercentage,
+  refundCheckInAt,
+  splitCancellationFee,
+} from './refund.util';
 
 describe('refund policy', () => {
   afterEach(() => jest.useRealTimers());
@@ -15,6 +20,21 @@ describe('refund policy', () => {
     expect(calculateRefundPercentage(day, hourly)).toBe(expected);
     jest.setSystemTime(nightly.getTime() - Math.round(hours * 3600000));
     expect(calculateRefundPercentage(day)).toBe(expected);
+  });
+});
+
+describe('refundCheckInAt', () => {
+  const startDate = '2031-06-01';
+  const startTime = new Date('2031-06-01T03:30:00Z');
+  const twoPm = new Date('2031-06-01T07:00:00Z');
+  it.each([
+    [BookingType.HOURLY, startTime, startTime],
+    [BookingType.NIGHTLY, null, twoPm],
+    [BookingType.NIGHTLY, startTime, twoPm],
+  ])('%s starting at %s', (bookingType, time, expected) => {
+    expect(
+      refundCheckInAt({ bookingType, startDate, startTime: time }),
+    ).toEqual(expected);
   });
 });
 

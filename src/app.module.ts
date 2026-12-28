@@ -5,6 +5,8 @@ import { dataSourceOptions } from './data-source';
 import { AuthModule } from './modules/auth.module';
 import { LocationModule } from './modules/location.module';
 import { LocationReviewModule } from './modules/location-review.module';
+import { LocationQuestionModule } from './modules/location-question.module';
+import { LocationUnlockModule } from './modules/location-unlock.module';
 import { UserModule } from './modules/user.module';
 import { AdminModule } from './modules/admin.module';
 import { NotificationModule } from './modules/notification.module';
@@ -12,7 +14,7 @@ import { CloudinaryModule } from './modules/cloudinary.module';
 import { ServiceModule } from './modules/service.module';
 import { JwtAuthGuard } from './common/jwt/jwt.guard';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
-import { QueryFailedFilter } from './common/filters/query-failed.filter';
+import { AppExceptionFilter } from './common/filters/app-exception.filter';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { OtpModule } from './modules/OTP.module';
 import { BookingModule } from './modules/booking.module';
@@ -30,7 +32,8 @@ import { THROTTLER_OPTIONS } from './common/throttle.config';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
-    EventEmitterModule.forRoot(),
+    // One listener per open stream: more than 10 is normal, not a leak.
+    EventEmitterModule.forRoot({ maxListeners: 0 }),
     ScheduleModule.forRoot(),
     ThrottlerModule.forRoot(THROTTLER_OPTIONS),
     TypeOrmModule.forRootAsync({
@@ -49,6 +52,8 @@ import { THROTTLER_OPTIONS } from './common/throttle.config';
     AuthModule,
     LocationModule,
     LocationReviewModule,
+    LocationQuestionModule,
+    LocationUnlockModule,
     UserModule,
     AdminModule,
     OwnerModule,
@@ -65,7 +70,7 @@ import { THROTTLER_OPTIONS } from './common/throttle.config';
   providers: [
     {
       provide: APP_FILTER,
-      useClass: QueryFailedFilter,
+      useClass: AppExceptionFilter,
     },
     // First, so blocked requests never reach the token lookup in the DB.
     {

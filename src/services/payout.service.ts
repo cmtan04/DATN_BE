@@ -1,21 +1,21 @@
-import {
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
-import { DataSource, In, QueryFailedError } from 'typeorm';
+import { DataSource, In } from 'typeorm';
 import { IsolationLevel, Transactional } from 'typeorm-transactional';
 import { NotificationType } from '@/assets/enum/notification.enum';
-import { PayoutStatus } from '@/assets/enum/payment.enum';
-import { UserRole, UserStatus } from '@/assets/enum/user.enum';
+import {
+  BankTransferKind,
+  BankTransferStatus,
+  BookingStatus,
+  PayoutStatus,
+} from '@/assets/enum/payment.enum';
 import {
   ConfirmPayoutDto,
   PayoutsQueryDto,
   ReleasePayoutDto,
   SetBankAccountDto,
 } from '@/dtos/payout.dto';
+import { TBBankTransfer } from '@/entities/bank_transfer.entity';
 import { TBBooking } from '@/entities/booking.entity';
 import { TBLocation } from '@/entities/location/location.entity';
 import { TBOwnerBankAccount } from '@/entities/owner_bank_account.entity';
@@ -27,15 +27,27 @@ import { TBUserDefault } from '@/entities/user/user_default.entity';
 import { TBUserProfile } from '@/entities/user/user_profile.entity';
 import { NotificationWriter } from '@/services/notification-writer.service';
 import { TransactionEmailService } from '@/services/transaction-email.service';
+import {
+  fingerprintOf,
+  isAutomatic,
+  latestTransfers,
+  lockKeyOf,
+  maskAccount as mask,
+  mayActFor,
+} from '@/utils/bank-transfer.util';
+import {
+  noShowBookingIds,
+  ownerNoShowStats,
+} from '@/utils/booking-closure.util';
+import { isDuplicateKey } from '@/utils/db-error.util';
+import { assertIsOwner } from '@/utils/owner.util';
 import { getBankNameByBin } from '@/utils/vietqr-bank.util';
+import { appError } from '@common/errors/app-error';
 
 type BankFields = Pick<
   TBOwnerBankAccount,
   'bankBin' | 'accountNumber' | 'accountHolder'
 >;
-
-const mask = (accountNumber: string): string =>
-  '****' + accountNumber.slice(-4);
 
 const sameAccount = (
   a: { [K in keyof BankFields]: string | null },
@@ -46,10 +58,6 @@ const sameAccount = (
   a.accountNumber === b.accountNumber &&
   a.accountHolder === b.accountHolder;
 
-const isDuplicateKey = (error: unknown): boolean =>
-  error instanceof QueryFailedError &&
-  (error.driverError as { code?: string }).code === 'ER_DUP_ENTRY';
-
 /**
  * Pays owners their share of late-cancellation fees.
  *
@@ -59,8 +67,8 @@ const isDuplicateKey = (error: unknown): boolean =>
  * expire: only the admin knows whether the money already left the bank.
  *
  * Every write below locks its row in the first query under READ COMMITTED.
- * claim() locks payout then account; an account change locks only the account,
- * so the two cannot deadlock.
+ * claim() locks payout then account; an account change locks the user, whom
+ * claim() never locks, then the account, so the two cannot deadlock.
  */
 @Injectable()
 export class PayoutService {
@@ -86,7 +94,7 @@ export class PayoutService {
       where: { id: ownerId },
     });
     if (!user || !(await bcrypt.compare(dto.currentPassword, user.password)))
-      throw new ForbiddenException('Mật khẩu hiện tại không đúng');
+      throw appError('PAYOUT_PASSWORD_WRONG');
     return this.saveBankAccount(ownerId, {
       bankBin: dto.bankBin,
       accountNumber: dto.accountNumber,
@@ -97,6 +105,8 @@ export class PayoutService {
   @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   private async saveBankAccount(ownerId: number, next: BankFields) {
     const manager = this.dataSource.manager;
+    // Removing the role depends on whether an account exists, so take turns.
+    await assertIsOwner(manager, ownerId, { lock: true });
     const current = await manager.findOne(TBOwnerBankAccount, {
       where: { ownerId },
       lock: { mode: 'pessimistic_write' },
@@ -112,9 +122,7 @@ export class PayoutService {
         });
       } catch (error) {
         if (!isDuplicateKey(error)) throw error;
-        throw new ConflictException(
-          'Tài khoản vừa được khai báo ở nơi khác. Vui lòng tải lại trang.',
-        );
+        throw appError('PAYOUT_ACCOUNT_CHANGED');
       }
     } else if (changed) {
       await manager.update(
@@ -155,6 +163,7 @@ export class PayoutService {
         {
           userId: ownerId,
           type: NotificationType.BANK_ACCOUNT_CHANGED,
+          audience: 'cms',
           eventKey: `bank-account:${ownerId}:${changedAt.getTime()}`,
           title: 'Tài khoản nhận tiền đã thay đổi',
           message: `Tài khoản nhận tiền mới: ${account}.${note}`,
@@ -170,13 +179,20 @@ export class PayoutService {
         'Nếu không phải bạn thực hiện, hãy đổi mật khẩu và liên hệ quản trị viên ngay.',
       ],
     });
+    // An automatic transfer cannot be taken back, so there is nothing to tell.
+    const transfers = await latestTransfers(
+      this.dataSource.manager,
+      BankTransferKind.OWNER_PAYOUT,
+      elsewhere.map(({ id }) => id),
+    );
     for (const payout of elsewhere) {
-      if (!payout.claimedBy) continue;
+      if (!payout.claimedBy || isAutomatic(transfers.get(payout.id))) continue;
       await this.notifications.stage(
         [
           {
             userId: payout.claimedBy,
             type: NotificationType.BANK_ACCOUNT_CHANGED,
+            audience: 'cms',
             eventKey: `payout:${payout.id}:v${payout.claimVersion}:bank-changed:${changedAt.getTime()}`,
             title: 'Chủ cơ sở vừa đổi tài khoản nhận tiền',
             message:
@@ -191,6 +207,8 @@ export class PayoutService {
   }
 
   public async getOwnerPayouts(ownerId: number, query: PayoutsQueryDto) {
+    if (query.status === PayoutStatus.FAILED)
+      throw appError('PAYOUT_STATUS_INVALID');
     const { rows, meta } = await this.findPayouts(query, ownerId);
     const sums = await this.dataSource
       .getRepository(TBOwnerPayout)
@@ -208,7 +226,11 @@ export class PayoutService {
         bookingCode,
         locationName,
         amount: payout.amount,
-        status: payout.status,
+        // A failed attempt is the admin's to fix; the owner is still waiting.
+        status:
+          payout.status === PayoutStatus.FAILED
+            ? PayoutStatus.PENDING
+            : payout.status,
         accountNumberMasked: payout.accountNumber && mask(payout.accountNumber),
         transferReference: payout.transferReference,
         paidAt: payout.paidAt,
@@ -216,7 +238,7 @@ export class PayoutService {
       })),
       meta,
       summary: {
-        pendingAmount: sum(PayoutStatus.PENDING),
+        pendingAmount: sum(PayoutStatus.PENDING) + sum(PayoutStatus.FAILED),
         processingAmount: sum(PayoutStatus.PROCESSING),
         paidAmount: sum(PayoutStatus.PAID),
       },
@@ -232,8 +254,7 @@ export class PayoutService {
 
   public async getAdminPayout(id: number, adminId: number) {
     const { rows } = await this.findPayouts({}, undefined, id);
-    if (!rows.length)
-      throw new NotFoundException('Không tìm thấy khoản chi trả');
+    if (!rows.length) throw appError('PAYOUT_NOT_FOUND');
     const { payout } = rows[0];
     const visible =
       payout.status === PayoutStatus.PAID ||
@@ -257,34 +278,26 @@ export class PayoutService {
   @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   public async claim(id: number, adminId: number) {
     const payout = await this.lockPayout(id);
+    await this.assertNotAutomatic(id);
     // A repeated click or a lost response: same claim, no new version.
     const resumed =
       payout.status === PayoutStatus.PROCESSING && payout.claimedBy === adminId;
     if (!resumed) {
-      if (payout.status !== PayoutStatus.PENDING)
-        throw new ConflictException(
+      if (![PayoutStatus.PENDING, PayoutStatus.FAILED].includes(payout.status))
+        throw appError(
           payout.status === PayoutStatus.PAID
-            ? 'Khoản này đã được chuyển'
-            : 'Khoản này đang được quản trị viên khác xử lý',
+            ? 'PAYOUT_ALREADY_PAID'
+            : 'PAYOUT_CLAIMED_BY_OTHER',
         );
       const account = await this.dataSource.manager.findOne(
         TBOwnerBankAccount,
         {
           where: { ownerId: payout.ownerId },
-          lock: { mode: 'pessimistic_read' },
+          lock: { mode: 'pessimistic_write' },
         },
       );
-      if (!account)
-        throw new ConflictException('Chủ cơ sở chưa khai báo tài khoản');
-      payout.status = PayoutStatus.PROCESSING;
-      payout.claimVersion += 1;
-      payout.claimedBy = adminId;
-      payout.claimedAt = new Date();
-      payout.bankBin = account.bankBin;
-      payout.accountNumber = account.accountNumber;
-      payout.accountHolder = account.accountHolder;
-      this.addHistory(payout, 'CLAIM', adminId, payout.claimedAt);
-      await this.dataSource.manager.save(payout);
+      if (!account) throw appError('PAYOUT_NO_BANK_ACCOUNT');
+      await this.startTransfer(payout, account, adminId);
     }
     return { ...(await this.getAdminPayout(id, adminId)), resumed };
   }
@@ -299,9 +312,19 @@ export class PayoutService {
       payout.transferReference === dto.transferReference;
     if (alreadyDone) return this.getAdminPayout(id, adminId);
 
+    await this.assertNotAutomatic(id);
     await this.assertCurrentClaim(payout, adminId, dto.claimVersion);
+    await this.settle(payout, adminId, dto.transferReference);
+    return this.getAdminPayout(id, adminId);
+  }
+
+  private async settle(
+    payout: TBOwnerPayout,
+    adminId: number,
+    transferReference: string,
+  ): Promise<void> {
     payout.status = PayoutStatus.PAID;
-    payout.transferReference = dto.transferReference;
+    payout.transferReference = transferReference;
     payout.paidBy = adminId;
     payout.paidAt = new Date();
     this.addHistory(payout, 'CONFIRM', adminId, payout.paidAt);
@@ -309,17 +332,21 @@ export class PayoutService {
       await this.dataSource.manager.save(payout);
     } catch (error) {
       if (!isDuplicateKey(error)) throw error;
-      throw new ConflictException(
-        'Mã giao dịch này đã được dùng cho một khoản khác',
-      );
+      throw appError('TRANSFER_REFERENCE_USED');
     }
+    const noShow = await noShowBookingIds(this.dataSource.manager, [
+      payout.bookingId,
+    ]);
     await this.notifications.stage(
       [
         {
           userId: payout.ownerId,
           type: NotificationType.OWNER_PAYOUT,
+          audience: 'cms',
           eventKey: `payout:${payout.id}:paid`,
-          title: 'Đã chuyển phần phí hủy của bạn',
+          title: noShow.size
+            ? 'Đã chuyển phần cọc khách không đến của bạn'
+            : 'Đã chuyển phần phí hủy của bạn',
           message:
             `${payout.amount} VND đã được chuyển tới ` +
             `${getBankNameByBin(payout.bankBin ?? undefined)} ${mask(payout.accountNumber ?? '')}. ` +
@@ -328,33 +355,112 @@ export class PayoutService {
       ],
       payout.ownerId,
     );
-    return this.getAdminPayout(id, adminId);
   }
 
   @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   public async release(id: number, adminId: number, dto: ReleasePayoutDto) {
     const payout = await this.lockPayout(id);
+    await this.assertNotAutomatic(id);
     await this.assertCurrentClaim(payout, adminId, dto.claimVersion);
+    // A payout that failed before must not slip back into approve-all.
+    const failedBefore = await this.dataSource.manager.exists(TBBankTransfer, {
+      where: {
+        kind: BankTransferKind.OWNER_PAYOUT,
+        sourceId: id,
+        status: BankTransferStatus.FAILED,
+      },
+    });
+    await this.backToQueue(
+      payout,
+      failedBefore ? PayoutStatus.FAILED : PayoutStatus.PENDING,
+      adminId,
+      dto.reason,
+    );
+    return this.getAdminPayout(id, adminId);
+  }
+
+  // ─── Called by BankTransferService, inside its transaction ───────────────
+
+  /** The payout row is locked by the caller. */
+  public async startTransfer(
+    payout: TBOwnerPayout,
+    account: BankFields,
+    adminId: number,
+  ): Promise<void> {
+    payout.status = PayoutStatus.PROCESSING;
+    payout.claimVersion += 1;
+    payout.claimedBy = adminId;
+    payout.claimedAt = new Date();
+    payout.bankBin = account.bankBin;
+    payout.accountNumber = account.accountNumber;
+    payout.accountHolder = account.accountHolder;
+    this.addHistory(payout, 'CLAIM', adminId, payout.claimedAt);
+    await this.dataSource.manager.save(payout);
+  }
+
+  public async completeTransfer(
+    id: number,
+    adminId: number,
+    transferReference: string,
+  ): Promise<void> {
+    await this.settle(await this.lockRunning(id), adminId, transferReference);
+  }
+
+  public async failTransfer(
+    id: number,
+    adminId: number,
+    reason: string,
+  ): Promise<void> {
+    await this.backToQueue(
+      await this.lockRunning(id),
+      PayoutStatus.FAILED,
+      adminId,
+      reason,
+    );
+  }
+
+  private async lockRunning(id: number): Promise<TBOwnerPayout> {
+    const payout = await this.lockPayout(id);
+    if (payout.status !== PayoutStatus.PROCESSING)
+      throw appError('PAYOUT_NOT_IN_PROGRESS');
+    return payout;
+  }
+
+  private async backToQueue(
+    payout: TBOwnerPayout,
+    status: PayoutStatus.PENDING | PayoutStatus.FAILED,
+    adminId: number,
+    reason: string,
+  ): Promise<void> {
     // Recorded before the copy is cleared, so the next admin can see it.
-    this.addHistory(payout, 'RELEASE', adminId, new Date(), dto.reason);
-    payout.status = PayoutStatus.PENDING;
+    this.addHistory(payout, 'RELEASE', adminId, new Date(), reason);
+    payout.status = status;
     payout.claimedBy = null;
     payout.claimedAt = null;
     payout.bankBin = null;
     payout.accountNumber = null;
     payout.accountHolder = null;
     await this.dataSource.manager.save(payout);
-    return this.getAdminPayout(id, adminId);
   }
 
   // ─── Helpers ──────────────────────────────
 
-  private async lockPayout(id: number): Promise<TBOwnerPayout> {
+  private async assertNotAutomatic(id: number): Promise<void> {
+    const lockKey = lockKeyOf(BankTransferKind.OWNER_PAYOUT, id);
+    if (
+      await this.dataSource.manager.exists(TBBankTransfer, {
+        where: { lockKey },
+      })
+    )
+      throw appError('PAYOUT_AUTOMATIC');
+  }
+
+  public async lockPayout(id: number): Promise<TBOwnerPayout> {
     const payout = await this.dataSource.manager.findOne(TBOwnerPayout, {
       where: { id },
       lock: { mode: 'pessimistic_write' },
     });
-    if (!payout) throw new NotFoundException('Không tìm thấy khoản chi trả');
+    if (!payout) throw appError('PAYOUT_NOT_FOUND');
     return payout;
   }
 
@@ -364,15 +470,11 @@ export class PayoutService {
     claimVersion: number,
   ): Promise<void> {
     if (payout.status !== PayoutStatus.PROCESSING)
-      throw new ConflictException('Khoản này không ở trạng thái đang chuyển');
+      throw appError('PAYOUT_NOT_IN_PROGRESS');
     if (!(await this.mayHandle(payout, adminId)))
-      throw new ForbiddenException(
-        'Khoản này đang được quản trị viên khác xử lý',
-      );
+      throw appError('PAYOUT_NOT_YOURS');
     if (payout.claimVersion !== claimVersion)
-      throw new ConflictException(
-        'Màn hình đã cũ: khoản này đã được bắt đầu lại. Vui lòng tải lại.',
-      );
+      throw appError('PAYOUT_CLAIM_OUTDATED');
   }
 
   /** The claimer, or anyone once the claimer can no longer act. */
@@ -380,15 +482,7 @@ export class PayoutService {
     payout: TBOwnerPayout,
     adminId: number,
   ): Promise<boolean> {
-    if (payout.claimedBy === adminId) return true;
-    const claimerActive = await this.dataSource.manager.exists(TBUserDefault, {
-      where: {
-        id: payout.claimedBy ?? 0,
-        userRole: UserRole.ADMIN,
-        status: UserStatus.ACTIVE,
-      },
-    });
-    return !claimerActive;
+    return mayActFor(this.dataSource.manager, payout.claimedBy, adminId);
   }
 
   private addHistory(
@@ -461,13 +555,26 @@ export class PayoutService {
     const limit = query.limit ?? 10;
     const manager = this.dataSource.manager;
     const [payouts, total] = await manager.findAndCount(TBOwnerPayout, {
-      where: { id, ownerId, status: query.status },
+      where: {
+        id,
+        ownerId,
+        status:
+          ownerId && query.status === PayoutStatus.PENDING
+            ? In([PayoutStatus.PENDING, PayoutStatus.FAILED])
+            : query.status,
+      },
       order: { createdAt: 'DESC', id: 'DESC' },
       skip: (page - 1) * limit,
       take: limit,
     });
     const bookings = await manager.find(TBBooking, {
-      select: { id: true, bookingCode: true, locationId: true },
+      select: {
+        id: true,
+        bookingCode: true,
+        locationId: true,
+        status: true,
+        arrivalNote: true,
+      },
       where: { id: In(payouts.map(({ bookingId }) => bookingId)) },
       withDeleted: true,
     });
@@ -481,6 +588,12 @@ export class PayoutService {
       where: { ownerId: In(ownerIds) },
     });
     const owners = await this.findNames(ownerIds);
+    const stats = ownerId ? null : await ownerNoShowStats(manager, ownerIds);
+    const transfers = await latestTransfers(
+      manager,
+      BankTransferKind.OWNER_PAYOUT,
+      payouts.map((payout) => payout.id),
+    );
     return {
       rows: payouts.map((payout) => {
         const booking = bookings.find((row) => row.id === payout.bookingId);
@@ -493,6 +606,10 @@ export class PayoutService {
           account:
             accounts.find((row) => row.ownerId === payout.ownerId) ?? null,
           owner: owners.get(payout.ownerId) ?? null,
+          noShow: booking?.status === BookingStatus.NO_SHOW,
+          guestReplied: Boolean(booking?.arrivalNote),
+          stats: stats?.get(payout.ownerId),
+          transfer: transfers.get(payout.id),
         };
       }),
       meta: {
@@ -509,18 +626,48 @@ export class PayoutService {
     bookingCode,
     account,
     owner,
+    transfer,
+    noShow,
+    guestReplied,
+    stats,
   }: Awaited<ReturnType<PayoutService['findPayouts']>>['rows'][number]) {
+    // The account fixed for this payout, else the one it would go to now.
+    const bank = payout.accountNumber ? payout : account;
     return {
       id: payout.id,
       bookingCode,
       ownerId: payout.ownerId,
       ownerName: owner?.name ?? null,
       ownerEmail: owner?.email ?? null,
+      source: noShow ? 'NO_SHOW' : 'CANCELLATION',
+      ...(noShow ? { guestReplied } : {}),
+      ownerReportedNoShowCount: stats?.reportedNoShowCount ?? 0,
+      ownerFinishedCount: stats?.finishedCount ?? 0,
       amount: payout.amount,
       status: payout.status,
       hasBankAccount: account !== null,
       bankAccountChangedAt: account?.changedAt ?? null,
-      accountNumberMasked: payout.accountNumber && mask(payout.accountNumber),
+      bankName: bank?.bankBin ? getBankNameByBin(bank.bankBin) : null,
+      accountNumberMasked: bank?.accountNumber
+        ? mask(bank.accountNumber)
+        : null,
+      accountHolder: bank?.accountHolder ?? null,
+      automatic: isAutomatic(transfer),
+      fingerprint:
+        account &&
+        fingerprintOf([
+          {
+            id: payout.id,
+            amount: payout.amount,
+            bankBin: account.bankBin,
+            accountNumber: account.accountNumber,
+            accountHolder: account.accountHolder,
+          },
+        ]),
+      transferError:
+        payout.status === PayoutStatus.FAILED
+          ? (transfer?.errorMessage ?? null)
+          : null,
       claimVersion: payout.claimVersion,
       claimedBy: payout.claimedBy,
       claimedAt: payout.claimedAt,

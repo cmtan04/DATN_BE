@@ -2,19 +2,28 @@ import { ApiPropertyOptional, PickType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   ArrayUnique,
   IsArray,
   IsBoolean,
   IsInt,
   IsNotEmpty,
+  IsObject,
   IsOptional,
   IsString,
+  Max,
   MaxLength,
   Min,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
-import { Trim } from '@/common/validators/validators';
+import {
+  IsLocationMedia,
+  MAX_BUFFER_MINUTES,
+  MAX_INT,
+  OptionalNotNull,
+  Trim,
+} from '@/common/validators/validators';
 import {
   CreateLocationAddressRequestDto,
   CreateLocationMediaRequestDto,
@@ -54,12 +63,13 @@ export class UpdateLocationAddressRequestDto extends PickType(
 export class UpdateLocationRequestDto {
   @ApiPropertyOptional({ type: () => UpdateLocationAddressRequestDto })
   @IsOptional()
+  @IsObject()
   @ValidateNested()
   @Type(() => UpdateLocationAddressRequestDto)
   address?: UpdateLocationAddressRequestDto;
 
   @ApiPropertyOptional({ example: 'Can ho view ho Tay' })
-  @IsOptional()
+  @OptionalNotNull()
   @Trim()
   @IsString()
   @IsNotEmpty()
@@ -81,14 +91,15 @@ export class UpdateLocationRequestDto {
   description?: string | null;
 
   @ApiPropertyOptional({ example: 1200000 })
-  @IsOptional()
+  @OptionalNotNull()
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(MAX_INT)
   price?: number;
 
   @ApiPropertyOptional({ example: 'VND/đêm' })
-  @IsOptional()
+  @OptionalNotNull()
   @Trim()
   @IsString()
   @IsNotEmpty()
@@ -101,6 +112,7 @@ export class UpdateLocationRequestDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(MAX_INT)
   hourlyPrice?: number | null;
 
   @ApiPropertyOptional({ example: 800000, nullable: true })
@@ -109,57 +121,64 @@ export class UpdateLocationRequestDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(MAX_INT)
   nightlyPrice?: number | null;
 
   @ApiPropertyOptional({ example: 2 })
-  @IsOptional()
+  @OptionalNotNull()
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(MAX_INT)
   minHours?: number;
 
   @ApiPropertyOptional({ example: 30 })
-  @IsOptional()
+  @OptionalNotNull()
   @Type(() => Number)
   @IsInt()
   @Min(0)
+  @Max(MAX_BUFFER_MINUTES)
   bufferMinutes?: number;
 
   @ApiPropertyOptional({ example: 45 })
-  @IsOptional()
+  @OptionalNotNull()
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(MAX_INT)
   area?: number;
 
   @ApiPropertyOptional({ example: 2 })
-  @IsOptional()
+  @OptionalNotNull()
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(MAX_INT)
   quantity?: number;
 
   @ApiPropertyOptional({ example: 4 })
-  @IsOptional()
+  @OptionalNotNull()
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(MAX_INT)
   maxGuestCount?: number;
 
   @ApiPropertyOptional({ example: 1 })
-  @IsOptional()
+  @OptionalNotNull()
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(MAX_INT)
   locationTypeId?: number;
 
   @ApiPropertyOptional({ example: true })
-  @IsOptional()
+  @OptionalNotNull()
   @IsBoolean()
   isActive?: boolean;
 
   @ApiPropertyOptional({ type: () => [CreateLocationServiceRequestDto] })
-  @IsOptional()
+  @OptionalNotNull()
   @IsArray()
   @ArrayUnique((service: CreateLocationServiceRequestDto) => service.serviceId)
   @ValidateNested({ each: true })
@@ -167,9 +186,11 @@ export class UpdateLocationRequestDto {
   services?: CreateLocationServiceRequestDto[];
 
   @ApiPropertyOptional({ type: () => [CreateLocationMediaRequestDto] })
-  @IsOptional()
+  @OptionalNotNull()
   @IsArray()
+  @ArrayMinSize(1)
   @ArrayMaxSize(8)
+  @IsLocationMedia()
   @ValidateNested({ each: true })
   @Type(() => CreateLocationMediaRequestDto)
   media?: CreateLocationMediaRequestDto[];

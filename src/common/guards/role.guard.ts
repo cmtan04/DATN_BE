@@ -1,14 +1,10 @@
-import {
-  CanActivate,
-  ExecutionContext,
-  ForbiddenException,
-  Injectable,
-} from '@nestjs/common';
+import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ROLE_KEY } from '../decorators/role.decorator';
 import { AUDIENCE_KEY, TokenAudience } from '../decorators/audience.decorator';
 import { UserDecoratorDtoResponse } from '@/dtos/user/user.dto';
 import { UserRole } from '@/assets/enum/user.enum';
+import { appError } from '@common/errors/app-error';
 
 @Injectable()
 export class RolesGuard implements CanActivate {
@@ -33,19 +29,17 @@ export class RolesGuard implements CanActivate {
     }>();
 
     if (!user) {
-      throw new ForbiddenException();
+      throw appError('AUTH_FORBIDDEN');
     }
 
     if (requiredRoles?.length && !requiredRoles.includes(user.role)) {
-      throw new ForbiddenException('Insufficient role permissions');
+      throw appError('AUTH_FORBIDDEN');
     }
 
     if (requiredAudiences?.length) {
       const tokenAudience: TokenAudience = user.aud ?? 'client';
       if (!requiredAudiences.includes(tokenAudience)) {
-        throw new ForbiddenException(
-          'Token scope is not authorized for this platform',
-        );
+        throw appError('AUTH_WRONG_PLATFORM');
       }
     }
 

@@ -17,9 +17,13 @@ const pushTypes = new Set([
   NotificationType.BOOKING_CHECKED_IN,
   NotificationType.BOOKING_COMPLETED,
   NotificationType.REFUND_DECIDED,
-  NotificationType.OWNER_PAYOUT,
-  NotificationType.BANK_ACCOUNT_CHANGED,
+  NotificationType.REFUND_BANK_INFO_REQUIRED,
+  NotificationType.BOOKING_NO_SHOW,
+  NotificationType.NO_SHOW_DECIDED,
+  NotificationType.QUESTION_ANSWERED,
 ]);
+/** FCM refuses messages over 4096 bytes. */
+const MAX_BODY_LENGTH = 500;
 
 @Injectable()
 export class FcmNotificationGateway {
@@ -48,6 +52,8 @@ export class NotificationPushService {
 
   @OnEvent(NOTIFICATION_PUSH_REQUESTED, { async: true })
   public async dispatch(notification: NotificationResponseDto): Promise<void> {
+    // Phones only run the app, which does not show what belongs to the CMS.
+    if (notification.audience === 'cms') return;
     if (!this.gateway.isEnabled() || !pushTypes.has(notification.type)) return;
 
     const candidates = await this.devices.listFcmRecipients(
@@ -60,10 +66,21 @@ export class NotificationPushService {
       try {
         await this.gateway.send({
           token: registration.token,
-          notification: { title: 'StayHub', body: 'Bạn có thông báo mới.' },
+          notification: {
+            title: notification.title,
+            body: [...notification.message].slice(0, MAX_BODY_LENGTH).join(''),
+          },
+          // The mobile app creates this channel.
+          android: { priority: 'high', notification: { channelId: 'default' } },
           data: {
             notificationId: String(notification.id),
             type: notification.type,
+            ...(notification.bookingCode && {
+              bookingCode: notification.bookingCode,
+            }),
+            ...(notification.locationId && {
+              locationId: String(notification.locationId),
+            }),
           },
         });
       } catch (error) {

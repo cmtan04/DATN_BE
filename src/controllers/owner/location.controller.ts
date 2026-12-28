@@ -8,11 +8,13 @@ import {
 } from '@/dtos/location/createLocation.dto';
 import { UpdateLocationRequestDto } from '@/dtos/location/updateLocation.dto';
 import {
-  GetLocationsQueryDto,
+  ManagedLocationsQueryDto,
   GetLocationsResponseDto,
 } from '@/dtos/location/getLocations.dto';
+import { ManagedLocationDetailDto } from '@/dtos/location-unlock.dto';
 import { TBLocation } from '@/entities/location/location.entity';
 import { LocationService } from '@/services/owner/location.service';
+import { ApiOperation, ApiResponse } from '@nestjs/swagger';
 import {
   Body,
   Controller,
@@ -39,10 +41,22 @@ export class LocationController {
 
   @Get()
   public async getOwnerLocations(
-    @Query() query: GetLocationsQueryDto,
+    @Query() query: ManagedLocationsQueryDto,
     @User('id') ownerId: number,
   ): Promise<GetLocationsResponseDto> {
     return await this.locationService.getOwnerLocations(ownerId, query);
+  }
+
+  @Get(':id')
+  @ApiOperation({ summary: 'One location of the owner, also when closed' })
+  @ApiResponse({ status: 200, type: ManagedLocationDetailDto })
+  @ApiResponse({ status: 403, description: 'Not the owner' })
+  @ApiResponse({ status: 404, description: 'Not found' })
+  public async getLocation(
+    @User('id') ownerId: number,
+    @Param('id', ParseIntPipe) id: number,
+  ): Promise<ManagedLocationDetailDto> {
+    return await this.locationService.getLocation(ownerId, id);
   }
 
   @Patch(':id')

@@ -72,14 +72,25 @@ describe('occupancy and series', () => {
     ]);
     const total = [...sold.values()].reduce((sum, value) => sum + value, 0);
     expect(total / 20).toBe(0.15);
-    const series = buildSeries(period, new Map([['2026-06-06', 5]]), sold, 2);
+    const series = buildSeries(
+      period,
+      new Map([['2026-06-06', 5]]),
+      sold,
+      2,
+      new Map([['2026-06-03', 4]]),
+    );
     expect(series).toHaveLength(10);
     expect(series[2]).toEqual({
       date: '2026-06-03',
       revenue: 0,
+      bookings: 4,
       occupancyRate: 50,
     });
-    expect(series[5]).toMatchObject({ revenue: 5, occupancyRate: 0 });
+    expect(series[5]).toMatchObject({
+      revenue: 5,
+      bookings: 0,
+      occupancyRate: 0,
+    });
   });
 
   it('caps a day at the room count and clips stays to the period', () => {
@@ -96,8 +107,8 @@ describe('occupancy and series', () => {
       fromDate: '2026-06-01',
       toDate: '2026-06-01',
     });
-    expect(buildSeries(period, new Map(), new Map(), 0)).toEqual([
-      { date: '2026-06-01', revenue: 0, occupancyRate: 0 },
+    expect(buildSeries(period, new Map(), new Map(), 0, new Map())).toEqual([
+      { date: '2026-06-01', revenue: 0, bookings: 0, occupancyRate: 0 },
     ]);
   });
 });

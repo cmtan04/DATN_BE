@@ -54,4 +54,4 @@ PROCESSING --confirm: đúng claimVersion, đúng người, có mã giao dịch;
 ## Enum
 
 - `PayoutStatus`: `PENDING`, `PROCESSING`, `PAID`.
-- `NotificationType` thêm: `BOOKING_CHECKED_IN`, `BOOKING_COMPLETED`, `REFUND_DECIDED`, `OWNER_PAYOUT`, `BANK_ACCOUNT_CHANGED`. Cả năm loại gửi được push khi có người nhận push.
+- `NotificationType` thêm: `BOOKING_CHECKED_IN`, `BOOKING_COMPLETED`, `REFUND_DECIDED`, `OWNER_PAYOUT`, `BANK_ACCOUNT_CHANGED`. Từ [019](../019-notification-audience/contracts/notification-audience.md), `OWNER_PAYOUT` và `BANK_ACCOUNT_CHANGED` chỉ hiện trên CMS và không được đẩy; ba loại còn lại vẫn gửi push.

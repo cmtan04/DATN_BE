@@ -8,6 +8,7 @@
 - `GET /owner/reports/export?format=csv` — returns UTF-8 BOM CSV (`text/csv; charset=utf-8`) with formula-injection neutralization.
 
 ## Admin Endpoints (`@Role(UserRole.ADMIN) @Audience('cms')`)
+Filters by location type and province, new accounts and `GET /admin/reports/provinces`: see [admin-report-filters-api.md](../../017-admin-report-filters/contracts/admin-report-filters-api.md).
 - `GET /admin/dashboard` — returns `{ totalUsers, totalOwners, totalLocations, totalBookings, totalRevenue, pendingQueues: { ownerApplications, refundRequests } }`.
 - `GET /admin/reports/overview` — returns `{ items, totalBookings, totalRevenue }`.
 - `GET /admin/reports/export?format=csv` — returns UTF-8 BOM CSV (`text/csv; charset=utf-8`).

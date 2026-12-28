@@ -14,4 +14,20 @@ export class TBService {
     comment: 'Tên dịch vụ',
   })
   name: string;
+
+  @Column({
+    type: 'varchar',
+    length: 30,
+    nullable: true,
+    comment: 'Mã biểu tượng trên CMS',
+  })
+  icon?: string | null;
+
+  @Column({
+    type: 'boolean',
+    nullable: false,
+    default: true,
+    comment: 'Đang được sử dụng',
+  })
+  isActive: boolean;
 }

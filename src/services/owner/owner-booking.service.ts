@@ -1,8 +1,14 @@
+import { resolveReportPeriod } from '@/utils/report-period.util';
 import {
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+  bookingsWithGuest,
+  CustomerRow,
+  groupByCustomer,
+  toCustomer,
+  hideClosedContacts,
+} from '@/utils/customer-stats.util';
+import { guestContact } from '@/utils/contact-visibility.util';
+import { ANY_CASE, contains } from '@/utils/search.util';
+import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { TBBooking } from '@/entities/booking.entity';
@@ -11,26 +17,37 @@ import { TBPayment } from '@/entities/payment.entity';
 import { TBRefundRequest } from '@/entities/refund_request.entity';
 import { TBUserDefault } from '@/entities/user/user_default.entity';
 import { TBUserProfile } from '@/entities/user/user_profile.entity';
-import { BookingStatus } from '@/assets/enum/payment.enum';
+import {
+  BookingStatus,
+  BookingType,
+  NoShowState,
+} from '@/assets/enum/payment.enum';
+import {
+  canReportNoShow,
+  isCancelledByAdmin,
+} from '@/utils/booking-closure.util';
+import { guestRefundStatus } from '@/utils/bank-transfer.util';
 import {
   GetOwnerBookingsQueryDto,
   GetOwnerCalendarQueryDto,
+  GetOwnerCustomersQueryDto,
 } from '@/dtos/owner/owner-booking.dto';
+import { appError } from '@common/errors/app-error';
 
 interface RawOwnerBookingRow {
   id: number;
   bookingCode: string;
-  bookingType: string;
+  bookingType: BookingType;
   locationId: number;
   locationName: string;
   userId: number;
   guestName: string | null;
   guestEmail: string | null;
   guestPhone: string | null;
-  startDate: string | null;
-  endDate: string | null;
-  startTime: string | null;
-  endTime: string | null;
+  startDate: Date;
+  endDate: Date;
+  startTime: Date | null;
+  endTime: Date | null;
   roomNumber: number;
   note: string | null;
   status: number;
@@ -40,6 +57,10 @@ interface RawOwnerBookingRow {
   checkedInAt: Date | null;
   checkedOutAt: Date | null;
   createdAt: Date;
+  cancelledBy: number | null;
+  cancelReason: string | null;
+  noShowState: NoShowState | null;
+  noShowAt: Date | null;
 }
 
 @Injectable()
@@ -79,6 +100,7 @@ export class OwnerBookingService {
       cancelled: 0,
       completed: 0,
       checked_in: 0,
+      no_show: 0,
     };
     const statusMap: Record<number, string> = {
       [BookingStatus.CREATED]: 'created',
@@ -87,6 +109,7 @@ export class OwnerBookingService {
       [BookingStatus.CANCELLED]: 'cancelled',
       [BookingStatus.COMPLETED]: 'completed',
       [BookingStatus.CHECKED_IN]: 'checked_in',
+      [BookingStatus.NO_SHOW]: 'no_show',
     };
     for (const row of countsRaw) {
       const key = statusMap[Number(row.status)];
@@ -125,9 +148,9 @@ export class OwnerBookingService {
       qb.andWhere('b.startDate <= :toDate', { toDate: query.toDate });
     }
     if (query.search?.trim()) {
-      const kw = `%${query.search.trim()}%`;
+      const kw = contains(query.search.trim());
       qb.andWhere(
-        '(b.bookingCode LIKE :kw OR l.name LIKE :kw OR up.fullName LIKE :kw OR u.email LIKE :kw)',
+        `(b.bookingCode LIKE :kw ${ANY_CASE} OR l.name LIKE :kw ${ANY_CASE} OR up.fullName LIKE :kw ${ANY_CASE})`,
         { kw },
       );
     }
@@ -159,39 +182,51 @@ export class OwnerBookingService {
         'b.checkedInAt AS checkedInAt',
         'b.checkedOutAt AS checkedOutAt',
         'b.createdAt AS createdAt',
+        'b.cancelledBy AS cancelledBy',
+        'b.cancelReason AS cancelReason',
+        'b.noShowState AS noShowState',
+        'b.noShowAt AS noShowAt',
       ])
-      .orderBy('b.createdAt', 'DESC')
+      .orderBy(
+        query.sortBy === 'amount' ? 'b.totalAmount' : 'b.createdAt',
+        query.sortOrder ?? 'DESC',
+      )
+      .addOrderBy('b.id', query.sortOrder ?? 'DESC')
       .offset((page - 1) * limit)
       .limit(limit)
       .getRawMany<RawOwnerBookingRow>();
 
     return {
-      data: rows.map((r) => ({
-        id: Number(r.id),
-        bookingCode: r.bookingCode,
-        bookingType: r.bookingType,
-        locationId: Number(r.locationId),
-        locationName: r.locationName,
-        guest: {
-          id: Number(r.userId),
-          fullName: r.guestName ?? null,
-          email: r.guestEmail ?? null,
-          phoneNumber: r.guestPhone ?? null,
-        },
-        startDate: r.startDate,
-        endDate: r.endDate,
-        startTime: r.startTime,
-        endTime: r.endTime,
-        roomNumber: Number(r.roomNumber),
-        note: r.note,
-        status: Number(r.status),
-        totalAmount: Number(r.totalAmount),
-        depositAmount: Number(r.quotedDepositAmount ?? 0),
-        currency: r.currency,
-        checkedInAt: r.checkedInAt,
-        checkedOutAt: r.checkedOutAt,
-        createdAt: r.createdAt,
-      })),
+      data: rows.map((r) => {
+        const contact = guestContact(r, r.guestEmail, r.guestPhone);
+        return {
+          id: Number(r.id),
+          bookingCode: r.bookingCode,
+          bookingType: r.bookingType,
+          locationId: Number(r.locationId),
+          locationName: r.locationName,
+          guest: {
+            id: Number(r.userId),
+            fullName: r.guestName ?? null,
+            ...contact.guest,
+          },
+          contactOpensAt: contact.contactOpensAt,
+          startDate: r.startDate,
+          endDate: r.endDate,
+          startTime: r.startTime,
+          endTime: r.endTime,
+          roomNumber: Number(r.roomNumber),
+          note: r.note,
+          status: Number(r.status),
+          totalAmount: Number(r.totalAmount),
+          depositAmount: Number(r.quotedDepositAmount ?? 0),
+          currency: r.currency,
+          checkedInAt: r.checkedInAt,
+          checkedOutAt: r.checkedOutAt,
+          createdAt: r.createdAt,
+          ...this.closureView(r),
+        };
+      }),
       meta: {
         page,
         limit,
@@ -204,16 +239,16 @@ export class OwnerBookingService {
 
   public async getOwnerBookingDetail(ownerId: number, bookingCode: string) {
     const booking = await this.bookingRepo.findOne({
-      where: { bookingCode },
+      where: { bookingCode: bookingCode.trim().toUpperCase() },
     });
     if (!booking) {
-      throw new NotFoundException('Khong tim thay don dat phong');
+      throw appError('BOOKING_NOT_FOUND');
     }
     const location = await this.locationRepo.findOne({
       where: { id: booking.locationId },
     });
     if (!location || location.ownerId !== ownerId) {
-      throw new ForbiddenException('Ban khong co quyen xem don dat phong nay');
+      throw appError('BOOKING_VIEW_FORBIDDEN');
     }
 
     const userRepo = this.bookingRepo.manager.getRepository(TBUserDefault);
@@ -232,6 +267,8 @@ export class OwnerBookingService {
       order: { createdAt: 'DESC' },
     });
 
+    const contact = guestContact(booking, guest?.email, profile?.phoneNumber);
+
     return {
       id: booking.id,
       bookingCode: booking.bookingCode,
@@ -249,6 +286,7 @@ export class OwnerBookingService {
       checkedInAt: booking.checkedInAt,
       checkedOutAt: booking.checkedOutAt,
       createdAt: booking.createdAt,
+      ...this.closureView(booking),
       location: {
         id: location.id,
         name: location.name,
@@ -256,9 +294,9 @@ export class OwnerBookingService {
       guest: {
         id: guest?.id ?? booking.userId,
         fullName: profile?.fullName ?? null,
-        email: guest?.email ?? null,
-        phoneNumber: profile?.phoneNumber ?? null,
+        ...contact.guest,
       },
+      contactOpensAt: contact.contactOpensAt,
       payment: latestPayment
         ? {
             id: latestPayment.id,
@@ -270,10 +308,78 @@ export class OwnerBookingService {
       refund: latestRefund
         ? {
             id: latestRefund.id,
-            status: latestRefund.status,
+            status: guestRefundStatus(latestRefund.status),
             amount: Number(latestRefund.refundAmount),
           }
         : null,
+    };
+  }
+
+  /** Everyone who ever booked one of the owner's places. */
+  public async getOwnerCustomers(
+    ownerId: number,
+    query: GetOwnerCustomersQueryDto,
+  ) {
+    const page = query.page ?? 1;
+    const limit = query.limit ?? 10;
+    const order = query.sortOrder ?? 'DESC';
+    const qb = bookingsWithGuest(this.bookingRepo).where(
+      'l.ownerId = :ownerId AND l.deletedAt IS NULL',
+      { ownerId },
+    );
+    if (query.status !== undefined)
+      qb.andWhere('u.status = :status', { status: query.status });
+    if (query.search?.trim())
+      qb.andWhere(
+        // Not by email or phone: a match would reveal a hidden contact.
+        `up.fullName LIKE :kw ${ANY_CASE}`,
+        { kw: contains(query.search.trim()) },
+      );
+    const counted = await qb
+      .clone()
+      .select('COUNT(DISTINCT b.userId)', 'total')
+      .getRawOne<{ total: string }>();
+    const total = Number(counted?.total ?? 0);
+    const rows = await groupByCustomer(qb)
+      .orderBy(
+        query.sortBy === 'amount' ? 'totalAmount' : 'lastBookingAt',
+        order,
+      )
+      .addOrderBy('b.userId', order)
+      .offset((page - 1) * limit)
+      .limit(limit)
+      .getRawMany<CustomerRow>();
+    return {
+      data: await hideClosedContacts(
+        this.bookingRepo,
+        ownerId,
+        rows.map(toCustomer),
+      ),
+      meta: { page, limit, total, totalPages: Math.ceil(total / limit) || 1 },
+    };
+  }
+
+  /** The guest's own words (arrivalNote) are for the admin only. */
+  private closureView(
+    booking: Pick<
+      TBBooking,
+      | 'userId'
+      | 'status'
+      | 'bookingType'
+      | 'cancelledBy'
+      | 'cancelReason'
+      | 'noShowState'
+      | 'noShowAt'
+    > &
+      Parameters<typeof canReportNoShow>[0],
+  ) {
+    return {
+      cancelledByAdmin: isCancelledByAdmin(booking),
+      // What a guest wrote when cancelling is not meant for the owner.
+      cancelReason: isCancelledByAdmin(booking) ? booking.cancelReason : null,
+      noShowState: booking.noShowState,
+      noShowAt: booking.noShowAt,
+      canReportNoShow: canReportNoShow(booking),
     };
   }
 
@@ -281,19 +387,19 @@ export class OwnerBookingService {
     ownerId: number,
     query: GetOwnerCalendarQueryDto,
   ) {
-    const now = new Date();
-    const defaultFrom = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
-    )
-      .toISOString()
-      .slice(0, 10);
-    const defaultTo = new Date(
-      Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0),
-    )
-      .toISOString()
-      .slice(0, 10);
-    const fromDate = query.fromDate ?? defaultFrom;
-    const toDate = query.toDate ?? defaultTo;
+    // With one date only, the calendar runs to the edge of that date's month.
+    const only =
+      query.fromDate && query.toDate
+        ? undefined
+        : (query.fromDate ?? query.toDate);
+    const month = resolveReportPeriod(
+      {},
+      only
+        ? resolveReportPeriod({ fromDate: only, toDate: only }).start
+        : undefined,
+    );
+    const fromDate = query.fromDate ?? month.fromDate;
+    const toDate = query.toDate ?? month.toDate;
 
     const locQb = this.locationRepo
       .createQueryBuilder('l')

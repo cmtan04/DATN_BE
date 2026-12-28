@@ -16,6 +16,8 @@ import {
   CompleteBookingRequestDto,
   CreateBookingRequestDto,
   CreateBookingResponseDto,
+  GetAvailableRoomsPreviewRequestDto,
+  GetAvailableRoomsPreviewResponseDto,
   GetAvailableRoomsRequestDto,
   GetAvailableRoomsResponseDto,
   GetUserBookingsRequestDto,
@@ -50,6 +52,26 @@ export class BookingController {
     @Query() payload: GetAvailableRoomsRequestDto,
   ): Promise<GetAvailableRoomsResponseDto> {
     return await this.bookingService.getAvailableRooms(payload);
+  }
+
+  @Get('available-rooms/preview')
+  @Public()
+  @ApiOperation({
+    summary: 'Rooms free on each of the next nights or hours, in one request',
+  })
+  @ApiResponse({ status: 200, type: GetAvailableRoomsPreviewResponseDto })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid range, below minHours, or unsupported mode',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Location not found, inactive, or locked',
+  })
+  public async getAvailableRoomsPreview(
+    @Query() payload: GetAvailableRoomsPreviewRequestDto,
+  ): Promise<GetAvailableRoomsPreviewResponseDto> {
+    return await this.bookingService.getAvailableRoomsPreview(payload);
   }
 
   @Get('me')

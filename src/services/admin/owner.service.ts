@@ -1,11 +1,5 @@
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
-import { Transactional } from 'typeorm-transactional';
+import { Injectable } from '@nestjs/common';
+import { IsolationLevel, Transactional } from 'typeorm-transactional';
 import { NotificationType } from '@/assets/enum/notification.enum';
 import {
   OwnerApplicationStatus,
@@ -21,6 +15,7 @@ import {
   AdminOwnerResponseDto,
   UpdateOwnerStatusRequestDto,
 } from '@/dtos/admin/owner.dto';
+import { appError } from '@common/errors/app-error';
 
 @Injectable()
 export class OwnerService {
@@ -62,7 +57,7 @@ export class OwnerService {
     };
   }
 
-  @Transactional()
+  @Transactional({ isolationLevel: IsolationLevel.READ_COMMITTED })
   public async updateOwnerStatus(
     role: UserRole,
     userId: number,
@@ -71,25 +66,21 @@ export class OwnerService {
   ): Promise<AdminOwnerResponseDto> {
     this.assertAdmin(role);
     const user = await this.userRepository.lockOwnerRequestUser(userId);
-    if (!user) throw new NotFoundException('User not found');
+    if (!user) throw appError('USER_NOT_FOUND');
     if (Number(user.userRole) === Number(UserRole.ADMIN)) {
-      throw new BadRequestException('Cannot update admin owner status');
+      throw appError('OWNER_ADMIN_STATUS_FIXED');
     }
 
     const approved = payload.status === 'approved';
     if (!approved && !payload.rejectReason?.trim()) {
-      throw new BadRequestException(
-        'Vui long nhap ly do tu choi ho so Chu co so',
-      );
+      throw appError('OWNER_REJECT_REASON_REQUIRED');
     }
     const desired = approved
       ? OwnerRequestStatus.APPROVED
       : OwnerRequestStatus.REJECTED;
     if (user.ownerRequestStatus !== Number(desired)) {
       if (user.ownerRequestStatus !== Number(OwnerRequestStatus.PENDING)) {
-        throw new ConflictException(
-          'Only a pending owner application can be decided',
-        );
+        throw appError('OWNER_APPLICATION_NOT_PENDING');
       }
 
       const application = await this.applications.findLatestByUserId(userId);
@@ -102,10 +93,7 @@ export class OwnerService {
           adminId,
           payload.rejectReason?.trim() ?? null,
         );
-        if (!changed)
-          throw new ConflictException(
-            'Owner application has already been decided',
-          );
+        if (!changed) throw appError('OWNER_APPLICATION_DECIDED');
       }
 
       await this.userRepository.updateOwnerRequest(userId, {
@@ -117,6 +105,7 @@ export class OwnerService {
           {
             userId,
             type: NotificationType.OWNER_APPLICATION_DECIDED,
+            audience: 'client',
             eventKey:
               'owner-application:' +
               (application?.id ?? 'legacy:' + userId) +
@@ -134,7 +123,7 @@ export class OwnerService {
     }
 
     const updated = await this.userRepository.findById(userId);
-    if (!updated) throw new NotFoundException('User not found');
+    if (!updated) throw appError('USER_NOT_FOUND');
     const profile = updated.userProfileId
       ? await this.userRepository.findProfileById(updated.userProfileId)
       : null;
@@ -158,7 +147,6 @@ export class OwnerService {
   }
 
   private assertAdmin(role: UserRole): void {
-    if (role !== UserRole.ADMIN)
-      throw new ForbiddenException('Only admin can manage owners');
+    if (role !== UserRole.ADMIN) throw appError('OWNER_ADMIN_ONLY');
   }
 }

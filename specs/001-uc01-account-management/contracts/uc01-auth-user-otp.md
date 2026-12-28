@@ -34,25 +34,28 @@
 - **Response (`200 OK`)**: `{ message, accessToken }`
 
 ### `POST /auth/logout` (`@Public()`, `UC-01.2`, `@HttpCode(200)`)
-- **Headers/Body**: `Authorization?: Bearer <accessToken>`, `{ refreshToken?: string }`
+- **Headers/Body**: `Authorization?: Bearer <accessToken>`, `{ refreshToken?: string, deviceToken?: string }`. `deviceToken` stops pushes to that phone, only if it is registered to the user of the supplied token.
 - **Behavior**: Verifies tokens with `ignoreExpiration: true` (ignoring malformed/forged tokens), idempotently inserts `jti` into `tb_token_blacklist` (`orIgnore()`), emits `session.revoked` (`{ userId, jti }`) via `EventEmitter2` so active SSE streams close immediately, and returns `200` even if already expired or called twice.
 - **Response (`200 OK`)**: `{ message: 'Logged out successfully' }`
 
+### `POST /auth/unlock-requests` (`@Public()`)
+- A blocked user asks the admin to unlock the account; the `401 AUTH_ACCOUNT_BLOCKED` of sign-in also carries `lock`: [account-unlock-api.md](../../023-account-unlock-request/contracts/account-unlock-api.md).
+
 ### `POST /auth/reset-password` (`@Public()`, `UC-01.5`, `@HttpCode(200)`)
 - **Request**: `{ resetToken, password }` (`password`: min 6 chars, >= 1 letter & >= 1 digit)
-- **Behavior**: Resolves `email` from valid unused `RESET` `resetToken`, hashes password, updates `tb_user_default`, consumes/removes `RESET` OTP/token records.
+- **Behavior**: Resolves `email` from valid unused `RESET` `resetToken`, hashes password, updates `tb_user_default` (also `isEmailVerified = true`: the mailed code proves the email), consumes/removes `RESET` OTP/token records.
 - **Revocation**: Increments `tokenVersion`, so every earlier access/refresh token returns `401` and open SSE streams close.
 - **Response (`200 OK`)**: `{ message: 'Password reset successfully' }`
 
 ### `POST /auth/owner-register` (`@Public()`, `UC-01.7`)
 - **Request**: `{ fullName, email, phoneNumber, password, businessName, businessAddress, identityDocUrl?, description?, otp?, verificationToken? }` (at least one of `verificationToken` or `otp` is required; `verificationToken` takes precedence if both supplied).
-- **Behavior**: Validates unique email, verifies `OWN` OTP (`verificationToken` or `otp`), atomically creates `TBUserProfile` + `TBUserDefault` (`userRole: USER`, `isEmailVerified: true`, `ownerRequestStatus: PENDING`, `isApplyingForOwner: true`) + `TBOwnerApplication` (`PENDING`), and emits `owner-application.submitted` via `EventEmitter2` so `NotificationService` notifies Admins asynchronously.
+- **Behavior**: `409` if the email belongs to a verified, blocked or non-`USER` account. An unfinished (unverified) sign-up is taken over once the code is right: its password, name and phone are replaced. Verifies `OWN` OTP (`verificationToken` or `otp`), atomically creates `TBUserProfile` + `TBUserDefault` (`userRole: USER`, `isEmailVerified: true`, `ownerRequestStatus: PENDING`, `isApplyingForOwner: true`) + `TBOwnerApplication` (`PENDING`), and emits `owner-application.submitted` via `EventEmitter2` so `NotificationService` notifies Admins asynchronously.
 - **Response (`201 Created`)**: `{ message, applicationId, ownerRequestStatus }`
 
 ---
 
 ### Rate limit (per IP, per route)
-- 10 requests/minute on sign-up, sign-in, verify-email, owner-register, reset-password, `/otp/send`, `/otp/verify` and `/users/me/change-password`; 300/minute elsewhere. Exceeding returns `429` with `Retry-After`.
+- 10 requests/minute on sign-up, sign-in, verify-email, owner-register, reset-password, unlock-requests, `/otp/send`, `/otp/verify` and `/users/me/change-password`; 300/minute elsewhere. Exceeding returns `429` with `Retry-After`.
 
 ## 2. OTP Endpoints (`OtpController`)
 

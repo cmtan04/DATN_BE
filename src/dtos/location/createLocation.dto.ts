@@ -6,10 +6,12 @@ import {
   IsArray,
   ArrayUnique,
   IsBoolean,
+  IsDefined,
   IsIn,
   IsInt,
   IsNotEmpty,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   IsUrl,
@@ -20,7 +22,12 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { GetLocationDetailResponseDto } from './getLocations.dto';
-import { Trim } from '@/common/validators/validators';
+import {
+  IsLocationMedia,
+  MAX_BUFFER_MINUTES,
+  MAX_INT,
+  Trim,
+} from '@/common/validators/validators';
 
 type LocationMediaType = 'image' | 'video';
 
@@ -75,6 +82,7 @@ export class CreateLocationServiceRequestDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(MAX_INT)
   serviceId: number;
 
   @ApiProperty({ example: true, default: true })
@@ -82,12 +90,13 @@ export class CreateLocationServiceRequestDto {
   isFree: boolean;
 
   @ApiPropertyOptional({ example: 150000 })
-  @IsOptional()
   @ValidateIf(
     (object: CreateLocationServiceRequestDto) => object.isFree === false,
   )
   @Type(() => Number)
-  @IsNumber()
+  @IsInt()
+  @Min(0)
+  @Max(MAX_INT)
   price?: number;
 
   @ApiPropertyOptional({ example: 'VND/tháng' })
@@ -97,7 +106,7 @@ export class CreateLocationServiceRequestDto {
   )
   @IsString()
   @Trim()
-  @IsNotEmpty({ message: 'Price is required when the product is not free' })
+  @IsNotEmpty({ message: 'Vui lòng nhập đơn vị giá khi tiện ích có tính phí' })
   @MaxLength(50)
   priceUnit?: string;
 
@@ -130,6 +139,7 @@ export class CreateLocationMediaRequestDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(MAX_INT)
   displayOrder?: number;
 }
 
@@ -159,6 +169,7 @@ export class CreateLocationRequestDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(MAX_INT)
   price: number;
 
   @ApiProperty({ example: 'VND/tháng' })
@@ -173,6 +184,7 @@ export class CreateLocationRequestDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(MAX_INT)
   hourlyPrice?: number;
 
   @ApiPropertyOptional({ example: 800000 })
@@ -180,6 +192,7 @@ export class CreateLocationRequestDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(MAX_INT)
   nightlyPrice?: number;
 
   @ApiPropertyOptional({ example: 2 })
@@ -187,6 +200,7 @@ export class CreateLocationRequestDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(MAX_INT)
   minHours?: number;
 
   @ApiPropertyOptional({ example: 30 })
@@ -194,41 +208,49 @@ export class CreateLocationRequestDto {
   @Type(() => Number)
   @IsInt()
   @Min(0)
+  @Max(MAX_BUFFER_MINUTES)
   bufferMinutes?: number;
 
   @ApiProperty({ example: 45 })
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(MAX_INT)
   area: number;
 
   @ApiProperty({ example: 4 })
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(MAX_INT)
   maxGuestCount: number;
 
   @ApiProperty({ example: 2 })
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(MAX_INT)
   quantity: number;
 
   @ApiProperty({ example: 1 })
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(MAX_INT)
   locationTypeId: number;
 
   @ApiProperty({ type: () => [CreateLocationMediaRequestDto] })
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(8)
+  @IsLocationMedia()
   @ValidateNested({ each: true })
   @Type(() => CreateLocationMediaRequestDto)
   media: CreateLocationMediaRequestDto[];
 
   @ApiProperty({ type: () => CreateLocationAddressRequestDto })
+  @IsDefined()
+  @IsObject()
   @ValidateNested()
   @Type(() => CreateLocationAddressRequestDto)
   address: CreateLocationAddressRequestDto;

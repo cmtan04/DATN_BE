@@ -10,11 +10,11 @@ import {
   MaxLength,
 } from 'class-validator';
 import type { TokenAudience } from '@/common/decorators/audience.decorator';
-import { Trim } from '@/common/validators/validators';
+import { NormalizeEmail } from '@/common/validators/validators';
 
 export class SignInRequestDto {
   @ApiProperty({ example: 'owner@test.com' })
-  @Trim()
+  @NormalizeEmail()
   @IsEmail()
   @MaxLength(255)
   email: string;

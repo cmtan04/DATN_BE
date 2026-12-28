@@ -9,6 +9,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { BankTransferKind } from '@/assets/enum/payment.enum';
 import { UserRole } from '@/assets/enum/user.enum';
 import { Audience } from '@/common/decorators/audience.decorator';
 import { Role } from '@/common/decorators/role.decorator';
@@ -18,6 +19,7 @@ import {
   PayoutsQueryDto,
   ReleasePayoutDto,
 } from '@/dtos/payout.dto';
+import { BankTransferService } from '@/services/bank-transfer.service';
 import { PayoutService } from '@/services/payout.service';
 
 @ApiTags('Admin Payouts')
@@ -26,7 +28,10 @@ import { PayoutService } from '@/services/payout.service';
 @Role(UserRole.ADMIN)
 @Audience('cms')
 export class AdminPayoutController {
-  constructor(private readonly payouts: PayoutService) {}
+  constructor(
+    private readonly payouts: PayoutService,
+    private readonly transfers: BankTransferService,
+  ) {}
 
   @Get()
   public async list(@Query() query: PayoutsQueryDto) {
@@ -50,6 +55,10 @@ export class AdminPayoutController {
     @Param('id', ParseIntPipe) id: number,
     @User('id') adminId: number,
   ) {
+    await this.transfers.assertNoLiveTransfer(
+      BankTransferKind.OWNER_PAYOUT,
+      id,
+    );
     return this.payouts.claim(id, adminId);
   }
 

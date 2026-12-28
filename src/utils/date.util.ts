@@ -1,5 +1,5 @@
-import { BadRequestException } from '@nestjs/common';
 import { BookingType } from '@/assets/enum/payment.enum';
+import { appError } from '@common/errors/app-error';
 
 export const DEFAULT_NIGHTLY_CHECKIN_HOUR = 14;
 export const DEFAULT_NIGHTLY_CHECKOUT_HOUR = 12;
@@ -83,9 +83,7 @@ export function resolveBookingWindow(input: {
 
   if (bookingType === BookingType.HOURLY) {
     if (!input.startTime || !input.endTime) {
-      throw new BadRequestException(
-        'Đặt phòng theo giờ yêu cầu đầy đủ startTime và endTime',
-      );
+      throw appError('BOOKING_HOURS_REQUIRED');
     }
 
     const startTime = new Date(input.startTime);
@@ -96,9 +94,7 @@ export function resolveBookingWindow(input: {
       Number.isNaN(endTime.getTime()) ||
       endTime <= startTime
     ) {
-      throw new BadRequestException(
-        'Khoảng thời gian thuê theo giờ không hợp lệ (endTime phải sau startTime)',
-      );
+      throw appError('BOOKING_HOURS_ORDER');
     }
 
     return {
@@ -114,9 +110,7 @@ export function resolveBookingWindow(input: {
   const rawEnd = input.endDate ?? input.endTime;
 
   if (!rawStart || !rawEnd) {
-    throw new BadRequestException(
-      'Đặt phòng theo đêm yêu cầu đầy đủ startDate và endDate',
-    );
+    throw appError('BOOKING_DATES_REQUIRED');
   }
 
   const startDate = parseDateOnly(rawStart);
@@ -127,7 +121,7 @@ export function resolveBookingWindow(input: {
     Number.isNaN(endDate.getTime()) ||
     endDate <= startDate
   ) {
-    throw new BadRequestException('Ngày kết thúc phải sau ngày bắt đầu');
+    throw appError('BOOKING_DATES_ORDER');
   }
 
   const startTime = combineDateAndHour(startDate, DEFAULT_NIGHTLY_CHECKIN_HOUR);
@@ -140,6 +134,21 @@ export function resolveBookingWindow(input: {
     startTime,
     endTime,
   };
+}
+
+const MAX_STAY_DAYS = 365;
+
+/** For windows typed by a client: an endless stay would block the server. */
+export function resolveRequestedWindow(
+  input: Parameters<typeof resolveBookingWindow>[0],
+): ResolvedBookingWindow {
+  const window = resolveBookingWindow(input);
+  if (
+    calculateDurationHours(window.startTime, window.endTime) >
+    MAX_STAY_DAYS * 24
+  )
+    throw appError('BOOKING_STAY_TOO_LONG', { max: MAX_STAY_DAYS });
+  return window;
 }
 
 /**
@@ -178,6 +187,13 @@ export function toVnDateString(date: Date): string {
     .toISOString()
     .slice(0, 10);
 }
+
+export const formatVnTime = (date: Date): string =>
+  date.toLocaleString('vi-VN', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    dateStyle: 'short',
+    timeStyle: 'short',
+  });
 
 export function vnMidnight(day: string): Date {
   return new Date(`${day}T00:00:00+07:00`);

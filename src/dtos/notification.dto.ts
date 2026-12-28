@@ -1,4 +1,5 @@
 import { NotificationType } from '@/assets/enum/notification.enum';
+import type { TokenAudience } from '@/common/decorators/audience.decorator';
 import { Trim } from '@/common/validators/validators';
 import {
   DEVICE_PLATFORMS,
@@ -22,6 +23,28 @@ export class NotificationResponseDto {
   @ApiProperty() userId: number;
   @ApiProperty() isRead: boolean;
   @ApiProperty({ enum: NotificationType }) type: NotificationType;
+
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'Booking of the recipient that this is about',
+  })
+  bookingCode: string | null;
+
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'Location to open',
+  })
+  locationId: number | null;
+
+  @ApiProperty({
+    enum: ['client', 'cms'],
+    nullable: true,
+    description: 'client: app and web. cms: CMS. null: both',
+  })
+  audience: TokenAudience | null;
+
   @ApiProperty() createdAt: Date;
   @ApiProperty() updatedAt: Date;
 }
@@ -32,6 +55,11 @@ export class NotificationListResponseDto {
 
   @ApiProperty({ minimum: 0 })
   unreadCount: number;
+}
+
+export class MarkAllReadResponseDto {
+  @ApiProperty({ minimum: 0, description: 'How many were unread until now' })
+  updated: number;
 }
 
 export class RegisterDeviceTokenDto {

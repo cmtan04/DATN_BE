@@ -1,4 +1,5 @@
 import dataSource from '../data-source';
+import { assertLocalDatabase } from './assert-local-db';
 
 async function unseed() {
   const startTime = Date.now();
@@ -7,6 +8,7 @@ async function unseed() {
   console.log('========================================\n');
 
   try {
+    assertLocalDatabase();
     await dataSource.initialize();
     console.log('✓ Database connection initialized.\n');
 

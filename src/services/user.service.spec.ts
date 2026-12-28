@@ -1,4 +1,5 @@
 jest.mock('typeorm-transactional', () => ({
+  IsolationLevel: {},
   Transactional: () => () => undefined,
 }));
 

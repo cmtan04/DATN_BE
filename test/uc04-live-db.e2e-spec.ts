@@ -6,6 +6,7 @@ import { BookingProcessService } from '@/services/bookingProcess.service';
 import { BookingService } from '@/services/booking.service';
 import { PaymentService } from '@/services/payment.service';
 import { UserService } from '@/services/user.service';
+import { TransactionEmailService } from '@/services/transaction-email.service';
 import { NotificationWriter } from '@/services/notification-writer.service';
 jest.mock('@/utils/nanoID.util', () => ({
   generateCode: () => randomUUID().slice(0, 16),
@@ -15,7 +16,7 @@ import { randomUUID } from 'node:crypto';
 import * as path from 'node:path';
 import * as dotenv from 'dotenv';
 import { createConnection } from 'mysql2/promise';
-import { DataSource } from 'typeorm';
+import { DataSource, In } from 'typeorm';
 import {
   addTransactionalDataSource,
   initializeTransactionalContext,
@@ -43,6 +44,7 @@ import { RolesGuard } from '@/common/guards/role.guard';
 import { JwtAuthGuard } from '@/common/jwt/jwt.guard';
 import { BookingProcessModule } from '@/modules/bookingProcess.module';
 import { BookingExpirationScheduler } from '@/services/booking-expiration.scheduler';
+import { utcDriver } from '@/data-source';
 import { MailService } from '@/services/mail.service';
 import { PayOSService } from '@/services/payos.service';
 import { HoldSlotCacheService } from '@/services/hold-slot-cache.service';
@@ -169,6 +171,7 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
     schemaCreated = true;
     const orm = {
       type: 'mysql' as const,
+      ...utcDriver,
       host: options.host,
       port: options.port,
       username: options.user,
@@ -345,7 +348,7 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
     const response = await request(url)
       .post('/transactions/checkout')
       .auth(token, { type: 'bearer' })
-      .send({ bookingCode: booking.bookingCode })
+      .send({ bookingCode: booking.bookingCode, note: '' })
       .expect(201);
     return response.body as CheckoutFixture;
   };
@@ -367,6 +370,18 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
       .post('/transactions/cancel-booking')
       .auth(token, { type: 'bearer' })
       .send({ bookingCode: booking.bookingCode, ...bank });
+
+  // The tests share one customer, who may hold only three unpaid bookings.
+  afterEach(async () => {
+    if (!app) return;
+    await db
+      .getRepository(TBBooking)
+      .update(
+        { status: In([BookingStatus.CREATED, BookingStatus.PENDING_PAYMENT]) },
+        { holdExpiresAt: new Date(Date.now() - 60_000) },
+      );
+    await app.get(BookingExpirationScheduler).handleExpiredBookings();
+  });
 
   it('serializes competing bookings at the DB lock and rejects self-booking', async () => {
     const body = hourly(120);
@@ -404,6 +419,7 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
     const payload = {
       locationId,
       roomNumber: 1,
+      note: 'Tầng cao',
       startDate: date.toISOString().slice(0, 10),
       endDate: new Date(date.getTime() + 86_400_000).toISOString().slice(0, 10),
     };
@@ -437,14 +453,14 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
     ]);
     expect(
       await db.getRepository(TBBooking).findOneBy({ id: booking.id }),
-    ).toMatchObject({ status: BookingStatus.CANCELLED });
+    ).toMatchObject({ status: BookingStatus.CANCELLED, note: 'Tầng cao' });
     expect(
       await db.getRepository(TBPayment).findOneBy({ id: payment.paymentId }),
     ).toMatchObject({ status: PaymentStatus.EXPIRED });
     await webhook(payment).expect(200);
     expect(
       await db.getRepository(TBPayosWebhookEvent).findOneBy({
-        payosEventKey: payment.orderCode + '_2030-01-01T00:00:00+07:00',
+        payosEventKey: payment.orderCode + '_2030-01-01 00:00:00',
       }),
     ).toMatchObject({
       type: 'verified_late_payment_requires_reconciliation',
@@ -453,16 +469,43 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
     });
     const alerts = () =>
       db.query(
-        "SELECT u.userRole, n.message FROM tb_notification n JOIN tb_user_default u ON u.id = n.userId WHERE n.eventKey LIKE 'payment:%:reconcile:%'",
+        "SELECT u.userRole, n.message, n.audience FROM tb_notification n JOIN tb_user_default u ON u.id = n.userId WHERE n.eventKey LIKE 'payment:%:reconcile:%'",
       );
     expect(await alerts()).toEqual([
       {
         userRole: UserRole.ADMIN,
         message: expect.stringContaining(booking.bookingCode) as string,
+        audience: 'cms',
       },
     ]);
     await webhook(payment).expect(200);
     expect(await alerts()).toHaveLength(1);
+    // The guest gets everything back through the normal refund queue.
+    expect(
+      await db.getRepository(TBPayment).findOneBy({ id: payment.paymentId }),
+    ).toMatchObject({
+      status: PaymentStatus.REFUND_PENDING,
+      paidAt: expect.any(Date) as Date,
+    });
+    expect(
+      await db.getRepository(TBRefundRequest).findBy({ bookingId: booking.id }),
+    ).toEqual([
+      expect.objectContaining({
+        status: RefundStatus.NEEDS_BANK_INFO,
+        refundAmount: payment.depositAmount,
+        cancellationFee: 0,
+      }),
+    ]);
+    await request(url)
+      .put('/transactions/refund-account')
+      .auth(token, { type: 'bearer' })
+      .send({
+        bookingCode: booking.bookingCode,
+        bankBin: '970436',
+        accountNumber: '1234567',
+        accountHolder: 'E2E',
+      })
+      .expect(200);
     await request(url)
       .post('/booking')
       .auth(token, { type: 'bearer' })
@@ -545,12 +588,19 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
       await webhook(payment).expect(200);
       const bank = percentage
         ? {
-            bankName: 'Fixture Bank',
-            accountNumber: '12345',
+            bankBin: '970436',
+            accountNumber: '123 4567',
             accountHolder: 'Test',
           }
         : {};
-      if (percentage) await cancel(booking).expect(400);
+      if (percentage) {
+        await cancel(booking).expect(400);
+        await cancel(booking, { ...bank, bankBin: '000000' }).expect(400);
+        await cancel(booking, { ...bank, accountNumber: '1' }).expect(400);
+        expect(
+          await db.getRepository(TBBooking).findOneBy({ id: booking.id }),
+        ).toMatchObject({ status: BookingStatus.CONFIRMED });
+      }
       const response = await cancel(booking, bank).expect(201);
       const refundAmount = Math.round(
         (payment.depositAmount * percentage) / 100,
@@ -571,6 +621,9 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
           totalAmount: payment.depositAmount,
           refundAmount,
           status: RefundStatus.PENDING,
+          bankBin: '970436',
+          bankName: 'Vietcombank',
+          accountNumber: '1234567',
         });
       else expect(refund).toBeNull();
       const history = await request(url)
@@ -621,6 +674,66 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
         .getRepository(TBLocation)
         .update(locationId, { hourlyPrice: 120000 });
     }
+  });
+
+  describe('when a payment webhook is lost', () => {
+    const paidLink = (payment: CheckoutFixture) => {
+      cancelPaymentLink.mockResolvedValue(null);
+      retrievePaymentLink.mockResolvedValue({
+        status: 'PAID',
+        transactions: [
+          {
+            amount: payment.depositAmount,
+            transactionDateTime: '2030-01-01T00:00:00+07:00',
+          },
+        ],
+      });
+    };
+    const refunds = (booking: BookingFixture) =>
+      db.getRepository(TBRefundRequest).findBy({ bookingId: booking.id });
+    afterEach(() => {
+      cancelPaymentLink.mockResolvedValue({ status: 'CANCELLED' });
+      retrievePaymentLink.mockResolvedValue({ status: 'PENDING' });
+    });
+
+    it('confirms the booking when its hold ends, and once only', async () => {
+      const booking = await create(400);
+      const payment = await checkout(booking);
+      paidLink(payment);
+      await db
+        .getRepository(TBBooking)
+        .update(booking.id, { holdExpiresAt: new Date(Date.now() - 1000) });
+      await app!.get(BookingExpirationScheduler).handleExpiredBookings();
+      expect(
+        await db.getRepository(TBBooking).findOneBy({ id: booking.id }),
+      ).toMatchObject({ status: BookingStatus.CONFIRMED });
+      expect(
+        await db.getRepository(TBPayment).findOneBy({ id: payment.paymentId }),
+      ).toMatchObject({
+        status: PaymentStatus.PAID,
+        linkClosedAt: expect.any(Date) as Date,
+      });
+      // The webhook may still come: it is the same money.
+      const late = await webhook(payment).expect(200);
+      expect(late.body).toEqual({ message: 'Webhook already processed' });
+      expect(await refunds(booking)).toEqual([]);
+    });
+
+    it('refunds a guest who cancels right after paying, then stops asking', async () => {
+      const booking = await create(420);
+      const payment = await checkout(booking);
+      paidLink(payment);
+      await cancel(booking).expect(201);
+      expect(await refunds(booking)).toEqual([
+        expect.objectContaining({
+          status: RefundStatus.NEEDS_BANK_INFO,
+          refundAmount: payment.depositAmount,
+        }),
+      ]);
+      const calls = retrievePaymentLink.mock.calls.length;
+      await app!.get(BookingExpirationScheduler).handleExpiredBookings();
+      expect(retrievePaymentLink).toHaveBeenCalledTimes(calls);
+    });
   });
 
   it('retries a failed PayOS close after the cancelled booking commits', async () => {
@@ -686,7 +799,7 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
           qrCode: 'stale',
           bankName: 'Fixture Bank',
           accountName: 'Fixture',
-          accountNumber: '12345',
+          accountNumber: '1234567',
           ammount: input.amount,
           description: input.description,
           expiredAt: input.expiredAt,
@@ -715,6 +828,7 @@ describeLive('UC-04 live MySQL migrations + Nest HTTP + SSE', () => {
         app!.get(EventEmitter2),
         app!.get(HoldSlotCacheService),
         app!.get(ConfigService),
+        app!.get(TransactionEmailService, { strict: false }),
       );
       const replacement = await replica.createCheckout(old.userId, {
         bookingCode: booking.bookingCode,

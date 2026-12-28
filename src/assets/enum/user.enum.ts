@@ -27,4 +27,6 @@ export enum OwnerApplicationStatus {
   PENDING = 'PENDING',
   APPROVED = 'APPROVED',
   REJECTED = 'REJECTED',
+  /** Was approved; an admin took the owner role back. */
+  REVOKED = 'REVOKED',
 }

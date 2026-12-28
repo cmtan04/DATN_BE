@@ -3,6 +3,9 @@ import { TBUserProfile } from '@/entities/user/user_profile.entity';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { Transactional } from 'typeorm-transactional';
+import { isDuplicateKey } from '@/utils/db-error.util';
+import { appError } from '@common/errors/app-error';
 
 @Injectable()
 export class AuthRepository {
@@ -15,17 +18,20 @@ export class AuthRepository {
   ) {}
 
   public findByEmail = async (email: string): Promise<TBUserDefault | null> => {
-    return await this.user.findOne({ where: { email } });
+    const user = await this.user.findOne({ where: { email } });
+    // MySQL also returns look-alikes such as "á" for "a".
+    return user?.email.toLowerCase() === email.toLowerCase() ? user : null;
   };
 
   public findById = async (id: number): Promise<TBUserDefault | null> => {
     return await this.user.findOne({ where: { id } });
   };
 
-  public createUser = async (
+  @Transactional()
+  public async createUser(
     userData: Partial<TBUserDefault>,
     profileData: Partial<TBUserProfile>,
-  ): Promise<TBUserDefault> => {
+  ): Promise<TBUserDefault> {
     const userProfile = this.userProfile.create(profileData);
     const savedUserProfile = await this.userProfile.save(userProfile);
 
@@ -34,8 +40,13 @@ export class AuthRepository {
       userProfileId: savedUserProfile.id,
     });
 
-    return await this.user.save(user);
-  };
+    try {
+      return await this.user.save(user);
+    } catch (error) {
+      if (!isDuplicateKey(error)) throw error;
+      throw appError('AUTH_EMAIL_TAKEN');
+    }
+  }
 
   public findCurrentPassword = async (
     userId: number,
@@ -51,27 +62,36 @@ export class AuthRepository {
   public changePassword = async (
     userId: number,
     newPassword: string,
+    /** For a password set with a mailed code: that proves the email too. */
+    emailProven = false,
   ): Promise<void> => {
     // Bumping the version revokes every access and refresh token issued before.
     await this.user.update(
       { id: userId },
-      { password: newPassword, tokenVersion: () => 'tokenVersion + 1' },
+      {
+        password: newPassword,
+        tokenVersion: () => 'tokenVersion + 1',
+        ...(emailProven && { isEmailVerified: true }),
+      },
     );
   };
 
+  /** False when the account was verified in the meantime. */
   public updateUnverifiedUser = async (
     userId: number,
     profileId: number | undefined,
-    password: string,
+    userData: Partial<TBUserDefault>,
     profileData: Partial<TBUserProfile>,
-  ): Promise<void> => {
-    await this.user.update(
-      { id: userId },
-      { password, isEmailVerified: false },
+  ): Promise<boolean> => {
+    const { affected } = await this.user.update(
+      { id: userId, isEmailVerified: false },
+      userData,
     );
+    if (!affected) return false;
     if (profileId) {
       await this.userProfile.update({ id: profileId }, profileData);
     }
+    return true;
   };
 
   public markEmailVerified = async (email: string): Promise<void> => {

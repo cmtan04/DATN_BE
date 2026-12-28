@@ -1,6 +1,7 @@
 import {
   BookingStatus,
   BookingType,
+  NoShowState,
   PaymentStatus,
   RefundStatus,
 } from '@/assets/enum/payment.enum';
@@ -9,15 +10,18 @@ import { Type } from 'class-transformer';
 import {
   IsDate,
   IsEnum,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
+  Max,
   Min,
   MaxLength,
   ValidateIf,
 } from 'class-validator';
-import { IsAfter } from '@/common/validators/validators';
+import { IsAfter, Trim } from '@/common/validators/validators';
+import { RECEIVING_BANK_BINS } from '@/utils/vietqr-bank.util';
 
 export class BookingTimeRangeDto {
   @ApiPropertyOptional({
@@ -48,7 +52,7 @@ export class BookingTimeRangeDto {
   @Type(() => Date)
   @IsDate()
   @IsNotEmpty()
-  @IsAfter('startDate', { message: 'Ngay ket thuc phai sau ngay bat dau' })
+  @IsAfter('startDate', { message: 'Ngày kết thúc phải sau ngày bắt đầu' })
   endDate?: Date;
 
   @ApiPropertyOptional({
@@ -73,7 +77,7 @@ export class BookingTimeRangeDto {
   @Type(() => Date)
   @IsDate()
   @IsNotEmpty()
-  @IsAfter('startTime', { message: 'endTime phai sau startTime' })
+  @IsAfter('startTime', { message: 'Giờ kết thúc phải sau giờ bắt đầu' })
   endTime?: Date;
 }
 
@@ -126,6 +130,59 @@ export class GetAvailableRoomsResponseDto {
   depositAmount: number;
 }
 
+export class GetAvailableRoomsPreviewRequestDto {
+  @ApiProperty({ example: 1 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  locationId: number;
+
+  @ApiProperty({ enum: BookingType, example: BookingType.NIGHTLY })
+  @IsEnum(BookingType)
+  bookingType: BookingType;
+
+  @ApiProperty({
+    description: 'First night (date), or start of the first hour (date time)',
+    example: '2030-01-31',
+  })
+  @Type(() => Date)
+  @IsDate()
+  from: Date;
+
+  @ApiProperty({
+    description: 'Windows to preview, one per night or per hour',
+    minimum: 1,
+    maximum: 60,
+    example: 14,
+  })
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(60)
+  count: number;
+
+  @ApiPropertyOptional({
+    description: 'HOURLY only: length of each window, at least minHours',
+    default: 1,
+    maximum: 24,
+  })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(24)
+  hours?: number = 1;
+}
+
+export class GetAvailableRoomsPreviewResponseDto {
+  @ApiProperty({
+    description: 'Rooms free in each window, in order; 0 once it is past',
+    type: [Number],
+    example: [3, 3, 0],
+  })
+  availableRooms: number[];
+}
+
 export class CreateBookingRequestDto extends BookingTimeRangeDto {
   @ApiProperty({ description: 'ID dia diem', example: 1 })
   @Type(() => Number)
@@ -157,7 +214,7 @@ export class CreateBookingRequestDto extends BookingTimeRangeDto {
 
   @ApiPropertyOptional({ description: 'Don vi tien te', example: 'vnd' })
   @IsOptional()
-  @IsString()
+  @IsIn(['vnd', 'VND'])
   currency?: string;
 }
 
@@ -200,9 +257,10 @@ export class ConfirmBookingResponseDto extends CreateBookingResponseDto {}
 
 export class CancelBookingRequestDto {
   @ApiProperty({ description: 'Mã đặt phòng', example: 'BK123456' })
-  @IsOptional()
+  @Trim()
   @IsString()
-  bookingCode?: string;
+  @IsNotEmpty()
+  bookingCode: string;
 
   @ApiProperty({
     description: 'Lý do hủy',
@@ -214,11 +272,22 @@ export class CancelBookingRequestDto {
   reason?: string;
 
   @ApiProperty({
-    description: 'Tên ngân hàng nhận refund',
+    description: 'Mã ngân hàng nhận refund, lấy từ GET /banks',
+    example: '970422',
+    required: false,
+  })
+  @IsOptional()
+  @IsIn(RECEIVING_BANK_BINS, { message: 'Ngân hàng không hợp lệ' })
+  bankBin?: string;
+
+  @ApiProperty({
+    description: 'Tên ngân hàng nhận refund, khi không gửi bankBin',
     example: 'MBBank',
+    required: false,
   })
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   bankName?: string;
 
   @ApiProperty({
@@ -235,7 +304,31 @@ export class CancelBookingRequestDto {
   })
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   accountHolder?: string;
+}
+
+export class UpdateRefundAccountDto {
+  @ApiProperty({ example: 'BK123456' })
+  @IsString()
+  @IsNotEmpty()
+  bookingCode: string;
+
+  @ApiProperty({ description: 'From GET /banks', example: '970422' })
+  @IsIn(RECEIVING_BANK_BINS, { message: 'Ngân hàng không hợp lệ' })
+  bankBin: string;
+
+  @ApiProperty({ example: '0123456789' })
+  @IsString()
+  @IsNotEmpty()
+  accountNumber: string;
+
+  @ApiProperty({ example: 'NGUYEN VAN A' })
+  @Trim()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(100)
+  accountHolder: string;
 }
 
 export class CancelBookingResponseDto {
@@ -292,6 +385,7 @@ export class GetUserBookingsRequestDto {
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(100)
   limit?: number = 6;
 
   @ApiProperty({
@@ -323,6 +417,10 @@ export interface RawBookingData {
   refundStatus: RefundStatus | null;
   refundAmount: number | null;
   refundAdminNote: string | null;
+  cancelledBy: number | null;
+  cancelReason: string | null;
+  noShowState: NoShowState | null;
+  noShowAt: Date | null;
   id: number;
   bookingCode: string;
   bookingType: BookingType;
@@ -369,6 +467,22 @@ export class LocationSummaryDto {
 }
 
 export class UserBookingItemDto {
+  @ApiProperty({
+    description: 'false when the customer cancelled or the hold expired',
+  })
+  cancelledByAdmin: boolean;
+  @ApiProperty({ nullable: true, type: String })
+  cancelReason: string | null;
+  @ApiProperty({ enum: NoShowState, nullable: true })
+  noShowState: NoShowState | null;
+  @ApiProperty({
+    nullable: true,
+    type: Date,
+    description: 'Answer before this with POST /booking/:code/arrival-claim',
+  })
+  guestDeadline: Date | null;
+  @ApiProperty()
+  canClaimArrival: boolean;
   @ApiProperty({ nullable: true, type: Date })
   holdExpiresAt: Date | null;
   @ApiProperty({ enum: PaymentStatus, nullable: true })
@@ -387,6 +501,13 @@ export class UserBookingItemDto {
     description: 'Only set when refundStatus is REJECTED',
   })
   refundRejectReason: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description:
+      'Only set when refundStatus is NEEDS_BANK_INFO: call PUT /transactions/refund-account',
+  })
+  refundBankUpdateReason: string | null;
   @ApiProperty({
     nullable: true,
     type: String,
@@ -437,14 +558,22 @@ export class GetUserBookingsMetaDto {
 export class GetUserBookingsSummaryDto {
   @ApiProperty()
   allCount: number;
-  @ApiProperty()
+  @ApiProperty({ description: 'createdCount + awaitingPaymentCount' })
   pendingCount: number;
+  @ApiProperty({ description: 'Bookings with status CREATED' })
+  createdCount: number;
+  @ApiProperty({ description: 'Bookings with status PENDING_PAYMENT' })
+  awaitingPaymentCount: number;
   @ApiProperty()
   confirmedCount: number;
+  @ApiProperty()
+  checkedInCount: number;
   @ApiProperty()
   completedCount: number;
   @ApiProperty()
   cancelledCount: number;
+  @ApiProperty()
+  noShowCount: number;
 }
 
 export class GetUserBookingsResponseDto {
@@ -474,6 +603,17 @@ export class TicketGuestDto {
   phoneNumber: string | null;
   @ApiProperty()
   email: string;
+}
+
+export class TicketOwnerDto {
+  @ApiProperty({ nullable: true, type: String })
+  fullName: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description: 'null before contactOpensAt and after check-out',
+  })
+  phoneNumber: string | null;
 }
 
 export class BookingTicketResponseDto {
@@ -509,6 +649,10 @@ export class BookingTicketResponseDto {
   location: TicketLocationDto;
   @ApiProperty({ type: () => TicketGuestDto })
   guest: TicketGuestDto;
+  @ApiProperty({ nullable: true, type: () => TicketOwnerDto })
+  owner: TicketOwnerDto | null;
+  @ApiProperty({ description: '72 hours before check-in' })
+  contactOpensAt: Date;
 }
 
 export class CheckInBookingRequestDto {

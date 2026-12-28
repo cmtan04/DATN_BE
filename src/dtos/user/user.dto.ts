@@ -5,6 +5,7 @@ import {
 } from '@assets/enum/user.enum';
 import type { TokenAudience } from '@/common/decorators/audience.decorator';
 import {
+  OptionalNotNull,
   PHONE_REGEX,
   PHONE_RULE_MESSAGE,
   Trim,
@@ -48,7 +49,7 @@ export class User {
 
 export class UpdateCurrentUserRequestDto {
   @ApiPropertyOptional({ example: 'Nguyen Van A' })
-  @IsOptional()
+  @OptionalNotNull()
   @Trim()
   @IsString()
   @IsNotEmpty()
@@ -56,7 +57,7 @@ export class UpdateCurrentUserRequestDto {
   fullName?: string;
 
   @ApiPropertyOptional({ example: '0912345678' })
-  @IsOptional()
+  @OptionalNotNull()
   @Trim()
   @IsString()
   @IsNotEmpty()

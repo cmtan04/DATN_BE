@@ -159,6 +159,18 @@ describe('UC-04 mocked HTTP and SSE contract', () => {
     },
   );
 
+  it('ends the payment stream when the access token expires', async () => {
+    streamAuth.verifyStreamToken.mockResolvedValueOnce({
+      userId: 7,
+      expiresAt: Date.now() + 300,
+    });
+    transactions.getPaymentOwnerId.mockResolvedValueOnce(7);
+    const url = new URL('/transactions/stream', await app.getUrl());
+    url.search = 'paymentId=11&token=mock';
+    const response = await fetch(url, { signal: AbortSignal.timeout(3000) });
+    await expect(response.text()).resolves.not.toContain('paymentStatus');
+  });
+
   it('checks stream ownership and emits SSE without logging the raw token', async () => {
     const token = 'mock.jwt.value';
     const logs = [

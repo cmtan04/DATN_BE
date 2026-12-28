@@ -1,29 +1,43 @@
 import {
   Body,
   Controller,
-  ForbiddenException,
   HttpCode,
+  MessageEvent,
   ParseIntPipe,
   Post,
+  Put,
   Query,
   Sse,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { SkipThrottle } from '@nestjs/throttler';
 import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
-import { fromEvent, map, Observable, takeUntil } from 'rxjs';
+import {
+  fromEvent,
+  map,
+  merge,
+  mergeWith,
+  NEVER,
+  Observable,
+  takeUntil,
+  timer,
+} from 'rxjs';
 import {
   CheckoutPaymentRequestDto,
   CheckoutPaymentResponseDto,
   CancelBookingRequestDto,
   CancelBookingResponseDto,
+  UpdateRefundAccountDto,
 } from '@/dtos/booking-process.dto';
 import { BookingProcessService } from '@/services/bookingProcess.service';
+import { keepAlive } from '@/utils/sse.util';
+import { CredentialThrottle } from '@/common/throttle.config';
 import { User } from '@/common/decorators/user.decorator';
 import { Audience } from '@/common/decorators/audience.decorator';
 import { Public } from '@/common/decorators/public.decorator';
 import { StreamAuthService } from '@/common/jwt/stream-auth.service';
 import type { Webhook } from '@payos/node';
+import { appError } from '@common/errors/app-error';
 
 @Controller('transactions')
 @ApiTags('Transactions')
@@ -100,6 +114,26 @@ export class BookingProcessController {
     return await this.bookingProcessService.cancelBooking(payload, userId);
   }
 
+  @Put('refund-account')
+  @Audience('client')
+  @CredentialThrottle()
+  @ApiOperation({
+    summary: 'Correct the refund account after an administrator asked for it',
+  })
+  @ApiResponse({ status: 200, description: 'Refund waits for approval again' })
+  @ApiResponse({ status: 400, description: 'Bank account is not valid' })
+  @ApiResponse({ status: 404, description: 'No refund for this customer' })
+  @ApiResponse({ status: 409, description: 'No correction was requested' })
+  public async updateRefundAccount(
+    @User('id') userId: number,
+    @Body() payload: UpdateRefundAccountDto,
+  ) {
+    return await this.bookingProcessService.updateRefundAccount(
+      userId,
+      payload,
+    );
+  }
+
   @Public()
   @Sse('stream')
   @ApiOperation({ summary: 'Stream payment updates to the payment owner' })
@@ -123,7 +157,7 @@ export class BookingProcessController {
     const ownerUserId =
       await this.bookingProcessService.getPaymentOwnerId(paymentId);
     if (ownerUserId === null || ownerUserId !== session.userId) {
-      throw new ForbiddenException('Cannot access this payment stream');
+      throw appError('PAYMENT_STREAM_FORBIDDEN');
     }
 
     const revocation$ = this.streamAuthService.createRevocationSignal(
@@ -131,14 +165,14 @@ export class BookingProcessController {
       session.jti,
     );
 
+    const expired$ = session.expiresAt
+      ? timer(new Date(session.expiresAt))
+      : NEVER;
+
     return fromEvent(this.eventEmitter, `payment.${paymentId}`).pipe(
-      takeUntil(revocation$),
-      map(
-        (data) =>
-          ({
-            data,
-          }) as MessageEvent,
-      ),
+      map((data) => ({ data }) as MessageEvent),
+      mergeWith(keepAlive()),
+      takeUntil(merge(revocation$, expired$)),
     );
   }
 }

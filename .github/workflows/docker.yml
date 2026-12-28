@@ -1,0 +1,96 @@
+name: docker
+
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - docker-compose.yml
+      - docker/**
+      - package*.json
+      - src/**
+      - .github/workflows/docker.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash # stops when a command in a pipe fails
+
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      # The compose file expects the three repositories side by side.
+      - uses: actions/checkout@v5
+        with:
+          path: be-datn
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: cmtan04/DATN_FE
+          ref: develop
+          path: fe-datn
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: cmtan04/DATN_CMS
+          ref: develop
+          path: cms-datn
+          persist-credentials: false
+
+      # Throwaway values: nothing here can reach payOS, mail or Cloudinary.
+      - name: Write a test .env
+        working-directory: be-datn
+        run: |
+          {
+            for key in DB_PASSWORD JWT_ACCESS_SECRET JWT_REFRESH_SECRET QR_TICKET_SECRET; do
+              echo "$key=$(openssl rand -hex 24)"
+            done
+            for key in PAYOS_CLIENT_ID PAYOS_API_KEY PAYOS_CHECKSUM_KEY CLOUDINARY_CLOUD_NAME CLOUDINARY_API_KEY CLOUDINARY_API_SECRET; do
+              echo "$key=ci-dummy"
+            done
+          } > .env
+
+      - name: Build and start everything
+        working-directory: be-datn
+        run: docker compose --progress plain up --build --detach 2>&1 | tee "$RUNNER_TEMP/up.log"
+
+      - name: Check the backend and both web apps
+        run: |
+          get() { curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors "$1"; }
+          get http://localhost:8080/auth/health | tee /dev/stderr | grep -q '"status":"OK"'
+          get 'http://localhost:8080/locations?page=1&limit=5' | tee /dev/stderr | jq -e . > /dev/null
+          for port in 5173 5174; do
+            get "http://localhost:$port/" | grep -q '<div id="root"'
+            get "http://localhost:$port/any/deep/link" | grep -q '<div id="root"'
+          done
+          # A broken bundle still serves index.html, so let a browser render it.
+          for page in 5173/home 5174/login; do
+            google-chrome --headless --no-sandbox --virtual-time-budget=15000 --dump-dom "http://localhost:$page" > page.html
+            echo "$page: $(wc -c < page.html) bytes"
+            if grep -q '<div id="root"></div>' page.html; then
+              echo "::error::$page is blank"
+              exit 1
+            fi
+          done
+
+      - name: Show state and logs
+        if: always()
+        working-directory: be-datn
+        run: |
+          docker compose ps --all
+          docker compose images
+          docker compose logs --no-color --tail=80 migrate backend
+
+      # Readable on the pull request without opening the full log.
+      - name: Summarize a failure
+        if: failure()
+        working-directory: be-datn
+        run: |
+          note() { printf '::error title=%s::%s\n' "$1" "$(tail -c 3000 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')"; }
+          tail -n 40 "$RUNNER_TEMP/up.log" | note 'compose up'
+          docker compose logs --no-color --no-log-prefix --tail=30 migrate backend | note 'migrate and backend'

@@ -47,6 +47,9 @@ export class TBRefundRequest extends BaseEntity {
   })
   accountNumber: string;
 
+  @Column({ type: 'varchar', length: 6, nullable: true })
+  bankBin?: string | null;
+
   @Column({
     type: 'varchar',
     length: 100,
@@ -80,4 +83,15 @@ export class TBRefundRequest extends BaseEntity {
 
   @Column({ type: 'timestamp', nullable: true, comment: 'Thoi diem xu ly' })
   processedAt?: Date | null;
+
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  transferReference?: string | null;
+
+  /** Admin who holds this refund to pay it by hand. */
+  @Column({ type: 'int', nullable: true })
+  manualBy?: number | null;
+
+  /** A transfer failed or the account was questioned: keep out of approve-all. */
+  @Column({ type: 'boolean', nullable: false, default: false })
+  needsReview: boolean;
 }

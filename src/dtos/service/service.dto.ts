@@ -1,6 +1,12 @@
-import { Trim } from '@/common/validators/validators';
-import { ApiProperty } from '@nestjs/swagger';
-import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
+import { OptionalNotNull, Trim } from '@/common/validators/validators';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  IsBoolean,
+  IsNotEmpty,
+  IsString,
+  Matches,
+  MaxLength,
+} from 'class-validator';
 
 export class CreateServiceRequestDto {
   @ApiProperty({ example: 'Wifi' })
@@ -9,9 +15,43 @@ export class CreateServiceRequestDto {
   @IsNotEmpty()
   @MaxLength(50)
   name: string;
+
+  @ApiPropertyOptional({ example: 'wifi', description: 'Icon code of the CMS' })
+  @OptionalNotNull()
+  @Matches(/^[a-z0-9-]{1,30}$/)
+  icon?: string;
 }
 
-export interface ServiceResponseDto {
+export class UpdateServiceRequestDto {
+  @ApiPropertyOptional({ example: 'Wifi' })
+  @OptionalNotNull()
+  @Trim()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(50)
+  name?: string;
+
+  @ApiPropertyOptional({ example: 'wifi', description: 'Icon code of the CMS' })
+  @OptionalNotNull()
+  @Matches(/^[a-z0-9-]{1,30}$/)
+  icon?: string;
+
+  @ApiPropertyOptional()
+  @OptionalNotNull()
+  @IsBoolean()
+  isActive?: boolean;
+}
+
+export class ServiceResponseDto {
+  @ApiProperty()
   id: number;
+
+  @ApiProperty()
   name: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  icon: string | null;
+
+  @ApiProperty()
+  isActive: boolean;
 }

@@ -1,4 +1,8 @@
-import { BookingStatus, BookingType } from '@assets/enum/payment.enum';
+import {
+  BookingStatus,
+  BookingType,
+  NoShowState,
+} from '@assets/enum/payment.enum';
 import { Column, Entity, Index } from 'typeorm';
 import { BaseEntity } from './base.entity';
 
@@ -91,4 +95,31 @@ export class TBBooking extends BaseEntity {
 
   @Column({ type: 'datetime', nullable: true })
   cancelledAt: Date | null;
+
+  /** The guest, or an admin when it differs from userId; null: the system. */
+  @Column({ type: 'int', nullable: true })
+  cancelledBy: number | null;
+
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  cancelReason: string | null;
+
+  /** Only set while status is NO_SHOW. */
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  noShowState: NoShowState | null;
+
+  @Column({ type: 'datetime', nullable: true })
+  noShowAt: Date | null;
+
+  /** Owner who reported it; null when closed by the system: no share then. */
+  @Column({ type: 'int', nullable: true })
+  noShowBy: number | null;
+
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  arrivalNote: string | null;
+
+  @Column({ type: 'int', nullable: true })
+  noShowDecidedBy: number | null;
+
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  noShowDecisionNote: string | null;
 }
