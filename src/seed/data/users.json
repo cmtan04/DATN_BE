@@ -31,7 +31,7 @@
     "status": 0,
     "isEmailVerified": true,
     "isApplyingForOwner": false,
-    "ownerRequestStatus": 2,
+    "ownerRequestStatus": 0,
     "profile": {
       "fullName": "User Test",
       "avatarUrl": "https://i.pravatar.cc/300?u=user-test",
@@ -42,7 +42,7 @@
     "email": "caotan@test.com",
     "userRole": 1,
     "status": 0,
-    "isEmailVerified": false,
+    "isEmailVerified": true,
     "isApplyingForOwner": false,
     "ownerRequestStatus": 2,
     "profile": {
