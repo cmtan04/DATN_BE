@@ -1,10 +1,34 @@
 import { Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import {
+  applicationDefault,
+  cert,
+  getApps,
+  initializeApp,
+} from 'firebase-admin/app';
+import { getMessaging } from 'firebase-admin/messaging';
 import { NotificationType } from '@/assets/enum/notification.enum';
 import { NotificationRepository } from '@/repositories/notification.repository';
 import {
   FcmNotificationGateway,
   NotificationPushService,
 } from './notification-push.service';
+
+jest.mock('firebase-admin/app', () => ({
+  applicationDefault: jest.fn(() => ({ type: 'adc' })),
+  cert: jest.fn((account: unknown) => ({ type: 'cert', account })),
+  getApps: jest.fn(() => []),
+  initializeApp: jest.fn((options: unknown, name: string) => ({
+    name,
+    options,
+  })),
+}));
+
+jest.mock('firebase-admin/messaging', () => ({
+  getMessaging: jest.fn(() => ({
+    send: jest.fn().mockResolvedValue('msg-id-1'),
+  })),
+}));
 
 describe('NotificationPushService', () => {
   const device = {
@@ -167,5 +191,92 @@ describe('NotificationPushService', () => {
     await service.dispatch(notification);
     expect(devices.listFcmRecipients).not.toHaveBeenCalled();
     expect(gateway.send).not.toHaveBeenCalled();
+  });
+});
+
+describe('FcmNotificationGateway', () => {
+  const sampleMessage = {
+    token: 'device-token',
+    notification: { title: 't', body: 'b' },
+  };
+  const mockSend = jest.fn().mockResolvedValue('msg-id-1');
+  const mockApplicationDefault = applicationDefault as jest.Mock;
+  const mockCert = cert as jest.Mock;
+  const mockGetApps = getApps as jest.Mock;
+  const mockInitializeApp = initializeApp as jest.Mock;
+  const mockGetMessaging = getMessaging as jest.Mock;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockSend.mockResolvedValue('msg-id-1');
+    mockGetApps.mockReturnValue([]);
+    mockGetMessaging.mockReturnValue({ send: mockSend });
+    mockApplicationDefault.mockReturnValue({ type: 'adc' });
+    mockCert.mockImplementation((account: unknown) => ({
+      type: 'cert',
+      account,
+    }));
+    mockInitializeApp.mockImplementation((options: unknown, name: string) => ({
+      name,
+      options,
+    }));
+  });
+
+  const makeGateway = (values: Record<string, string | undefined>) =>
+    new FcmNotificationGateway({
+      get: jest.fn((key: string) => values[key]),
+    } as unknown as ConfigService);
+
+  it('decodes STAYHUB_FCM_CREDENTIALS_BASE64 in memory via cert()', async () => {
+    const serviceAccount = {
+      project_id: 'demo',
+      client_email: 'a@b.iam.gserviceaccount.com',
+      private_key: 'pem',
+    };
+    const encoded = Buffer.from(
+      JSON.stringify(serviceAccount),
+      'utf8',
+    ).toString('base64');
+
+    const gateway = makeGateway({ STAYHUB_FCM_CREDENTIALS_BASE64: encoded });
+    await expect(gateway.send(sampleMessage)).resolves.toBe('msg-id-1');
+
+    expect(mockCert).toHaveBeenCalledWith(serviceAccount);
+    expect(mockApplicationDefault).not.toHaveBeenCalled();
+    expect(mockInitializeApp).toHaveBeenCalledWith(
+      { credential: { type: 'cert', account: serviceAccount } },
+      'stayhub-uc02-notifications',
+    );
+    expect(mockSend).toHaveBeenCalledWith(sampleMessage);
+  });
+
+  it('falls back to applicationDefault() when STAYHUB_FCM_CREDENTIALS_BASE64 is missing or blank', async () => {
+    for (const value of [undefined, '   ']) {
+      jest.clearAllMocks();
+      mockGetApps.mockReturnValue([]);
+      const gateway = makeGateway({ STAYHUB_FCM_CREDENTIALS_BASE64: value });
+      await gateway.send(sampleMessage);
+
+      expect(mockApplicationDefault).toHaveBeenCalledTimes(1);
+      expect(mockCert).not.toHaveBeenCalled();
+      expect(mockInitializeApp).toHaveBeenCalledWith(
+        { credential: { type: 'adc' } },
+        'stayhub-uc02-notifications',
+      );
+    }
+  });
+
+  it('reuses existing Firebase app without initializing credentials again', async () => {
+    const existingApp = { name: 'stayhub-uc02-notifications' };
+    mockGetApps.mockReturnValue([existingApp]);
+    const gateway = makeGateway({
+      STAYHUB_FCM_CREDENTIALS_BASE64: 'invalid-should-not-be-read',
+    });
+
+    await expect(gateway.send(sampleMessage)).resolves.toBe('msg-id-1');
+    expect(mockInitializeApp).not.toHaveBeenCalled();
+    expect(mockCert).not.toHaveBeenCalled();
+    expect(mockApplicationDefault).not.toHaveBeenCalled();
+    expect(mockGetMessaging).toHaveBeenCalledWith(existingApp);
   });
 });
