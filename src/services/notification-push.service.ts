@@ -1,7 +1,14 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { OnEvent } from '@nestjs/event-emitter';
-import { applicationDefault, getApps, initializeApp } from 'firebase-admin/app';
+import {
+  applicationDefault,
+  cert,
+  Credential,
+  getApps,
+  initializeApp,
+  ServiceAccount,
+} from 'firebase-admin/app';
 import { getMessaging, Message } from 'firebase-admin/messaging';
 import { NotificationType } from '@/assets/enum/notification.enum';
 import { NotificationResponseDto } from '@/dtos/notification.dto';
@@ -36,8 +43,19 @@ export class FcmNotificationGateway {
   public async send(message: Message): Promise<string> {
     const app =
       getApps().find((candidate) => candidate.name === firebaseApp) ??
-      initializeApp({ credential: applicationDefault() }, firebaseApp);
+      initializeApp({ credential: this.resolveCredential() }, firebaseApp);
     return getMessaging(app).send(message);
+  }
+
+  private resolveCredential(): Credential {
+    const encoded = this.config
+      .get<string>('STAYHUB_FCM_CREDENTIALS_BASE64')
+      ?.trim();
+    if (!encoded) return applicationDefault();
+    const parsed = JSON.parse(
+      Buffer.from(encoded, 'base64').toString('utf8'),
+    ) as ServiceAccount;
+    return cert(parsed);
   }
 }
 
