@@ -23,6 +23,7 @@ import { ScheduleModule } from '@nestjs/schedule';
 import { MailModule } from './modules/mail.module';
 import { PaymentModule } from './modules/payment.module';
 import { BookingProcessModule } from './modules/bookingProcess.module';
+import { SupportModule } from './modules/support.module';
 import { addTransactionalDataSource } from 'typeorm-transactional';
 import { DataSource } from 'typeorm';
 import { OwnerModule } from './modules/owner.module';
@@ -64,6 +65,7 @@ import { THROTTLER_OPTIONS } from './common/throttle.config';
     OtpModule,
     BookingModule,
     BookingProcessModule,
+    SupportModule,
     MailModule,
   ],
   controllers: [],

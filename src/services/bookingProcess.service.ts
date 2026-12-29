@@ -150,6 +150,8 @@ export class BookingProcessService {
     payload: CheckoutPaymentRequestDto,
     allowReplacement: boolean,
   ): Promise<CheckoutPaymentResponseDto> {
+    const returnUrl = this.paymentRedirectUrl('PAYOS_RETURN_URL');
+    const cancelUrl = this.paymentRedirectUrl('PAYOS_CANCEL_URL');
     const { booking, payment } = await this.prepareCheckoutData(
       userId,
       payload,
@@ -157,7 +159,13 @@ export class BookingProcessService {
     const holdExpiresAt = this.assertActiveHold(booking);
     const details =
       payment.checkoutDetails ??
-      (await this.createCheckoutLink(booking, payment, allowReplacement));
+      (await this.createCheckoutLink(
+        booking,
+        payment,
+        allowReplacement,
+        returnUrl,
+        cancelUrl,
+      ));
     if (!details) return this.checkoutOnce(userId, payload, false);
     return {
       ...details,
@@ -167,20 +175,50 @@ export class BookingProcessService {
     };
   }
 
+  private errorCodeOf(error: unknown): string | null {
+    if (!(error instanceof HttpException)) return null;
+    const res = error.getResponse();
+    if (
+      typeof res === 'object' &&
+      res !== null &&
+      'code' in res &&
+      typeof (res as { code?: unknown }).code === 'string'
+    ) {
+      return (res as { code: string }).code;
+    }
+    return null;
+  }
+
+  private async releaseUnusedCheckoutAttempt(
+    bookingId: number,
+    payment: TBPayment,
+  ): Promise<void> {
+    if (await this.retireUnpaidAttempt(bookingId, payment)) {
+      await this.paymentService.markLinkClosed(payment.id);
+    }
+  }
+
   private async createCheckoutLink(
     booking: TBBooking,
     payment: TBPayment,
     allowReplacement: boolean,
+    returnUrl: string,
+    cancelUrl: string,
   ): Promise<CreatePayosPaymentLinkResponse | null> {
     const [latest] = await this.paymentService.findPayments({ id: payment.id });
     if (latest?.checkoutDetails && latest.status === PaymentStatus.UNPAID)
       return latest.checkoutDetails;
     if (!latest || latest.checkoutClaimId !== payment.checkoutClaimId)
       throw appError('PAYMENT_LINK_CREATING');
-    const buyer: User = await this.userService.getCurrentUser(booking.userId);
-    const returnUrl = this.paymentRedirectUrl('PAYOS_RETURN_URL');
-    const cancelUrl = this.paymentRedirectUrl('PAYOS_CANCEL_URL');
-    const holdExpiresAt = this.assertActiveHold(booking);
+    let buyer: User;
+    let holdExpiresAt: Date;
+    try {
+      buyer = await this.userService.getCurrentUser(booking.userId);
+      holdExpiresAt = this.assertActiveHold(booking);
+    } catch (error) {
+      await this.releaseUnusedCheckoutAttempt(booking.id, payment);
+      throw error;
+    }
     const orderCode = payment.payosOrderCode ?? payment.id;
     let details: CreatePayosPaymentLinkResponse;
     try {
@@ -211,6 +249,15 @@ export class BookingProcessService {
       });
       if (current?.checkoutDetails && current.status === PaymentStatus.UNPAID)
         return current.checkoutDetails;
+      const code = this.errorCodeOf(error);
+      if (
+        code === 'PAYMENT_GATEWAY_REJECTED' ||
+        code === 'PAYMENT_GATEWAY_UNAUTHORIZED' ||
+        code === 'PAYMENT_GATEWAY_FORBIDDEN'
+      ) {
+        await this.releaseUnusedCheckoutAttempt(booking.id, payment);
+        throw error;
+      }
       if (
         allowReplacement &&
         (await this.retireUnrecoverableLink(booking.id, payment, orderCode))
@@ -238,7 +285,7 @@ export class BookingProcessService {
   private paymentRedirectUrl(
     key: 'PAYOS_RETURN_URL' | 'PAYOS_CANCEL_URL',
   ): string {
-    const configured = this.config.get<string>(key);
+    const configured = this.config.get<string>(key)?.trim();
     const value =
       configured ||
       (this.config.get<string>('NODE_ENV') === 'production'
@@ -324,7 +371,10 @@ export class BookingProcessService {
     try {
       status = (await this.paymentGateway.retrievePaymentLink(orderCode))
         .status;
-    } catch {
+    } catch (error) {
+      if (this.errorCodeOf(error) === 'PAYMENT_GATEWAY_NOT_FOUND') {
+        await this.releaseUnusedCheckoutAttempt(bookingId, payment);
+      }
       return false;
     }
     if (!['PENDING', 'CANCELLED', 'EXPIRED', 'FAILED'].includes(status))
