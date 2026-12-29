@@ -28,12 +28,14 @@ export class MailService {
     to: string,
     subject: string,
     html: string,
+    replyTo?: string,
   ): Promise<void> {
     const mailOptions = {
       from: `"Hệ thống" <${process.env.NODEMAILER_USER}>`,
       to,
       subject,
       html,
+      ...(replyTo ? { replyTo } : {}),
     };
 
     try {

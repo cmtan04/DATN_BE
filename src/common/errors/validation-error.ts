@@ -52,6 +52,8 @@ const LABELS: Record<string, string | undefined> = {
   rejectReason: 'Lý do từ chối',
   lockReason: 'Lý do khóa',
   cancelReason: 'Lý do hủy',
+  topic: 'Chủ đề',
+  bookingCode: 'Mã đặt phòng',
 };
 
 /** class-validator's own sentence: "[each value in] [nested property] x must…" */

@@ -887,4 +887,136 @@ describe('UC-02 booking transitions', () => {
     expect(bookings.lockBooking).toHaveBeenCalledWith(booking.id);
     expect(bookings.updateBookingStatus).not.toHaveBeenCalled();
   });
+
+  it('fails fast in production without PayOS redirect URLs and never creates a payment lock', async () => {
+    const prodService = new BookingProcessService(
+      { manager } as unknown as DataSource,
+      bookings as unknown as BookingService,
+      payments as unknown as PaymentService,
+      payos,
+      users as unknown as UserService,
+      writer as unknown as NotificationWriter,
+      events,
+      new HoldSlotCacheService(),
+      new ConfigService({ NODE_ENV: 'production' }),
+      emails as never,
+    );
+
+    await expect(
+      prodService.createCheckout(booking.userId, {
+        bookingCode: booking.bookingCode,
+      }),
+    ).rejects.toMatchObject({ status: 500 });
+    await expect(
+      prodService.createCheckout(booking.userId, {
+        bookingCode: booking.bookingCode,
+      }),
+    ).rejects.toMatchObject({ status: 500 });
+
+    expect(bookings.findBooking).not.toHaveBeenCalled();
+    expect(bookings.lockBooking).not.toHaveBeenCalled();
+    expect(payments.createPayment).not.toHaveBeenCalled();
+    expect(payments.savePayment).not.toHaveBeenCalled();
+  });
+
+  it('trims whitespace around PayOS redirect URLs', async () => {
+    const trimmedService = new BookingProcessService(
+      { manager } as unknown as DataSource,
+      bookings as unknown as BookingService,
+      payments as unknown as PaymentService,
+      payos,
+      users as unknown as UserService,
+      writer as unknown as NotificationWriter,
+      events,
+      new HoldSlotCacheService(),
+      new ConfigService({
+        NODE_ENV: 'production',
+        PAYOS_RETURN_URL: '  https://stayhub.cmtan.dev/checkout/success  ',
+        PAYOS_CANCEL_URL: '  https://stayhub.cmtan.dev/payment/cancelled  ',
+      }),
+      emails as never,
+    );
+    bookings.findBooking.mockResolvedValue(booking);
+    payments.getBookingDeposit.mockResolvedValue(15);
+    const created = { ...payment, amount: 15, checkoutClaimId: 'claim-1' };
+    payments.createPayment.mockResolvedValue(created);
+    payments.findPayments.mockResolvedValue([created]);
+    users.getCurrentUser.mockResolvedValue({ email: 'buyer@example.test' });
+    payos.createPaymentLink.mockResolvedValue({
+      orderCode: payment.id,
+      qrCode: 'fixture',
+    });
+
+    await trimmedService.createCheckout(booking.userId, {
+      bookingCode: booking.bookingCode,
+    });
+
+    expect(payos.createPaymentLink).toHaveBeenCalledWith(
+      expect.objectContaining({
+        returnUrl: 'https://stayhub.cmtan.dev/checkout/success',
+        cancelUrl: 'https://stayhub.cmtan.dev/payment/cancelled',
+      }),
+    );
+  });
+
+  it.each([
+    'PAYMENT_GATEWAY_UNAUTHORIZED',
+    'PAYMENT_GATEWAY_REJECTED',
+  ] as const)(
+    'releases the unpaid payment immediately when PayOS rejects with %s',
+    async (code) => {
+      bookings.findBooking.mockResolvedValue(booking);
+      payments.getBookingDeposit.mockResolvedValue(15);
+      const created = { ...payment, amount: 15, checkoutClaimId: 'claim-1' };
+      payments.createPayment.mockResolvedValue(created);
+      payments.findPayments.mockResolvedValue([created]);
+      users.getCurrentUser.mockResolvedValue({ email: 'buyer@example.test' });
+      payos.createPaymentLink.mockRejectedValue(appError(code));
+
+      await expect(
+        service.createCheckout(booking.userId, {
+          bookingCode: booking.bookingCode,
+        }),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ code }),
+      });
+
+      expect(payments.updatePaymentStatus).toHaveBeenCalledWith(
+        { id: payment.id },
+        PaymentStatus.CANCELLED,
+      );
+      expect(payments.markLinkClosed).toHaveBeenCalledWith(payment.id);
+    },
+  );
+
+  it('releases the unpaid payment when PayOS confirms the order was not created', async () => {
+    bookings.findBooking.mockResolvedValue(booking);
+    payments.getBookingDeposit.mockResolvedValue(15);
+    const created = { ...payment, amount: 15, checkoutClaimId: 'claim-1' };
+    payments.createPayment.mockResolvedValue(created);
+    payments.findPayments.mockResolvedValue([created]);
+    users.getCurrentUser.mockResolvedValue({ email: 'buyer@example.test' });
+    payos.createPaymentLink.mockRejectedValue(
+      appError('PAYMENT_GATEWAY_UNREACHABLE'),
+    );
+    payos.retrievePaymentLink.mockRejectedValue(
+      appError('PAYMENT_GATEWAY_NOT_FOUND'),
+    );
+
+    await expect(
+      service.createCheckout(booking.userId, {
+        bookingCode: booking.bookingCode,
+      }),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        code: 'PAYMENT_GATEWAY_UNREACHABLE',
+      }),
+    });
+
+    expect(payments.updatePaymentStatus).toHaveBeenCalledWith(
+      { id: payment.id },
+      PaymentStatus.CANCELLED,
+    );
+    expect(payments.markLinkClosed).toHaveBeenCalledWith(payment.id);
+  });
 });
